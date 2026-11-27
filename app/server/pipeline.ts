@@ -14,6 +14,7 @@ import { classificarResposta, destinoDaResposta, prazoRetornoValido, type Classe
 import { propagarTodas } from '../shared/rules.js';
 import {
   CANAIS_CONTATO,
+  STATUS_COBRANCA_TERMINAL,
   TIPOS_DOCUMENTO,
   type CamposObservados,
   type Cobranca,
@@ -22,6 +23,7 @@ import {
   type PropostaMapeamento,
   type Sinal,
 } from '../shared/model.js';
+import { avisarOperador } from './sinais-operador.js';
 import { camposPorFonte, docDataParaPayload } from '../shared/projection.js';
 import { cobrancaDaReferencia } from './cobranca.js';
 import type { Limites } from './config.js';
@@ -465,6 +467,10 @@ export async function processarRespostaEml(
         venceEm: prazo!,
       });
       await resposta(classe, { dkim: dkim.resultado, venceEm: prazo, compromissoId: comp.id });
+      // RF4/RF5: o fluxo dorme no prazo do degrau; sem o aviso ele so
+      // descobre a promessa no proximo vencimento dele. O aviso so acorda —
+      // quem decide e a escada, relendo o compromisso vigente.
+      avisarOperador({ workspaceId: store.workspace, pedidoId, fonte: 'email_transportadora' });
       return true;
     }
     case 'revisao_compromisso': {
@@ -517,7 +523,9 @@ export async function processarRespostaEml(
 // Idempotente: a segunda aceitacao nao repete o evento.
 async function satisfazerCobranca(store: LedgerStore, canal: CanalSSE, cobranca: Cobranca): Promise<void> {
   const atual = await store.cobrancaPorId(cobranca.id);
-  if (!atual || atual.status === 'respondida') return;
+  // Terminal nunca renasce: resposta tardia a cobranca cancelada/erro vale
+  // recebimento (o resposta_cobranca ja esta gravado), nao satisfacao.
+  if (!atual || STATUS_COBRANCA_TERMINAL.has(atual.status)) return;
   await store.atualizarCobranca(cobranca.id, { respondida: true });
   await store.encerrarCompromissosDaCobranca(cobranca.id);
   const ev = await store.append(atual.pedidoId, 'cobranca_respondida', {
@@ -588,7 +596,17 @@ export async function aprovarRevisao(
   // RF9: a declaracao de e-mail pausa a escada como WhatsApp e ligacao —
   // a aprovacao sinaliza e acorda o fluxo do mesmo jeito.
   const ehDeclaracao = doOperador || p.fonte === 'email_transportadora';
-  const compromisso = compromissoDoItem(p.dados);
+  // Promessa mista com campos e declaracao: classificarResposta da prioridade
+  // ao fato informado. Tratar como promessa pura aqui descartaria os campos
+  // na aprovacao (achado da revisao da 0019); o retorno prometido so vira
+  // compromisso quando nao ha campo observado nenhum.
+  const temCampos = Object.values(p.campos ?? {}).some((v) => v !== undefined && v !== null);
+  const baseCompromisso = temCampos ? null : compromissoDoItem(p.dados);
+  // A promessa nasce quando a resposta entra na fila, nao quando o analista
+  // aprova: documento que chega entre os dois instantes ja cumpre o retorno.
+  const tsItem = item['ts'];
+  const prometidoEm = tsItem instanceof Date ? tsItem.toISOString() : typeof tsItem === 'string' ? tsItem : null;
+  const compromisso = baseCompromisso === null ? null : { ...baseCompromisso, prometidoEm };
   const confianca = (item['payload'] as { confianca?: unknown }).confianca;
   const doc: DocData = {
     fonte: p.fonte,
@@ -618,7 +636,9 @@ export async function aprovarRevisao(
       const cobrancaId = cobrancaIdDoDados(p.dados);
       if (cobrancaId !== null) {
         const atual = await tx.cobrancaPorId(cobrancaId);
-        if (atual && atual.status !== 'respondida') {
+        // Mesma regra de satisfazerCobranca: cancelada/erro_envio nao
+        // voltam a respondida por aprovacao tardia.
+        if (atual && !STATUS_COBRANCA_TERMINAL.has(atual.status)) {
           await tx.atualizarCobranca(cobrancaId, { respondida: true });
           await tx.encerrarCompromissosDaCobranca(cobrancaId);
           gravados.push(
@@ -723,35 +743,11 @@ export async function enfileirarDeclaracaoOperador(
   });
 }
 
-// Aviso em memoria para acordar o fluxo do caso antes do proximo tick
-// (o DBOS.send so acelera; a fonte da verdade e a tabela operador_sinais e
-// o ledger). Ouvinte que lanca nao derruba a aprovacao.
-export interface AvisoOperador {
-  workspaceId: string;
-  pedidoId: string;
-  revisaoId: number;
-  fonte: string;
-}
-
-const ouvintesOperador = new Set<(aviso: AvisoOperador) => void>();
-
-export function ouvirSinaisOperador(fn: (aviso: AvisoOperador) => void): () => void {
-  ouvintesOperador.add(fn);
-  return () => ouvintesOperador.delete(fn);
-}
-
-// Exportado para a rota de rejeicao (spec 0019, RF6): o item descartado
-// tambem acorda o operador — a resposta foi lida como nao utilizavel e o
-// fluxo volta a contar o tempo que ja passou.
-export function avisarOperador(aviso: AvisoOperador): void {
-  for (const fn of ouvintesOperador) {
-    try {
-      fn(aviso);
-    } catch {
-      // o sinal duravel ja esta gravado
-    }
-  }
-}
+// O mecanismo mora em sinais-operador.ts (modulo sem import do pipeline, o
+// que deixa pendencia.ts acordar o fluxo sem ciclo). Reexporta para quem
+// importa daqui.
+export { avisarOperador, ouvirSinaisOperador } from './sinais-operador.js';
+export type { AvisoOperador } from './sinais-operador.js';
 
 // Aprovacao do item de layout desconhecido (RF11/T124): a proposta aceita
 // roda o parser deterministico linha a linha (a LLM propos coluna -> campo,

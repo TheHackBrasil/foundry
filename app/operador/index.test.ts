@@ -9,9 +9,19 @@ import pg from 'pg';
 import Fastify from 'fastify';
 import { afterAll, describe, expect, it } from 'vitest';
 import { DBOS } from '@dbos-inc/dbos-sdk';
-import { createDb, type Db } from '../server/db.js';
+import { createDb, createLiteDb, type Db } from '../server/db.js';
 import { LedgerStore } from '../server/store.js';
-import { configOperadorDoEnv, iniciarOperador, registrarOperador, type ConfigOperador, type LancadorOperador } from './index.js';
+import {
+  alvoDaConfig,
+  assumirCasosPendentes,
+  configOperadorDoEnv,
+  iniciarOperador,
+  registrarOperador,
+  type AlvoOperador,
+  type ConfigOperador,
+  type LancadorOperador,
+} from './index.js';
+import type { EntradaFluxoCaso } from './fluxo/caso.js';
 
 const BASE = process.env['DATABASE_URL'] ?? 'postgres://foundry:foundry@localhost:5432/foundry';
 const NOME_BANCO = 'foundry_teste_operador';
@@ -85,6 +95,86 @@ describe('configuracao do operador', () => {
     });
     expect(semVersao.estado).toBe('sem_versao');
     expect(l.lancados).toBe(0);
+  });
+});
+
+// O assumiu vale para o ciclo corrente do caso (spec 0019, RF12): o sufixo
+// do fluxoId guarda o ciclo e a recorrencia pede fluxo novo. Banco PGlite,
+// alvo com fluxo falso que so registra as aberturas.
+describe('assumirCasosPendentes: um assumiu por ciclo', () => {
+  const PEDIDO = '35260123456789000123550010000000011000000019';
+
+  const alvoFalso = (aberturas: EntradaFluxoCaso[]): AlvoOperador => ({
+    fluxo: () => ({
+      abrir: async (e: EntradaFluxoCaso) => {
+        aberturas.push(e);
+        return {
+          aberto: true as const,
+          fluxoId: `${e.workspace}:${e.pedidoId}:${e.seqOrigem}:${e.ciclo}`,
+          handle: null as never,
+        };
+      },
+      acordar: async () => {},
+      aprovar: async () => {},
+      acordarPedido: async () => 0,
+    }),
+    ...alvoDaConfig(
+      configOperadorDoEnv({
+        OPERADOR_ATIVO: '1',
+        OPERADOR_VERSAO: 't',
+        DATABASE_URL: 'postgres://x/y',
+        OPERADOR_WORKSPACES: 'w1',
+      }),
+      'seed',
+    ),
+  });
+
+  it('assumiu do ciclo anterior nao segura a recorrencia; o do ciclo novo segura', async () => {
+    const store = new LedgerStore(await createLiteDb(), 'w1');
+    await store.init();
+    await store.append(PEDIDO, 'nfe', { fonte: 'nfe', campos: { status: 'emitida' }, dados: {} });
+    const ab = await store.append(PEDIDO, 'pendencia_aberta', { motivo: 'sem_atualizacao', token: 't' });
+    const casoId = `${PEDIDO}:${ab.seq}`;
+    await store.append(PEDIDO, 'operador_assumiu', {
+      casoId,
+      fluxoId: `w1:${PEDIDO}:${ab.seq}:1`,
+      gatilho: 'pendencia_aberta',
+      politica: {},
+    });
+    const aberturas: EntradaFluxoCaso[] = [];
+    const alvo = alvoFalso(aberturas);
+
+    expect(await assumirCasosPendentes(alvo, store)).toBe(0); // ciclo 1 ja assumido
+
+    await store.append(PEDIDO, 'caso_resolvido', { casoId, texto: 'ok' });
+    await store.append(PEDIDO, 'caso_recorrencia', { casoId, motivo: 'sem_atualizacao' });
+    expect(await assumirCasosPendentes(alvo, store)).toBe(1);
+    expect(aberturas[0]!.ciclo).toBe(2);
+
+    // O fluxo real grava o seu assumiu com o fluxoId do ciclo 2 — o
+    // proximo tick nao abre de novo.
+    await store.append(PEDIDO, 'operador_assumiu', {
+      casoId,
+      fluxoId: `w1:${PEDIDO}:${ab.seq}:2`,
+      gatilho: 'pendencia_aberta',
+      politica: {},
+    });
+    expect(await assumirCasosPendentes(alvo, store)).toBe(0);
+    expect(aberturas).toHaveLength(1);
+  });
+
+  it('operador_assumiu sem ciclo legivel no fluxoId segura o caso inteiro (legado)', async () => {
+    const store = new LedgerStore(await createLiteDb(), 'w1');
+    await store.init();
+    await store.append(PEDIDO, 'nfe', { fonte: 'nfe', campos: { status: 'emitida' }, dados: {} });
+    const ab = await store.append(PEDIDO, 'pendencia_aberta', { motivo: 'sem_atualizacao', token: 't' });
+    const casoId = `${PEDIDO}:${ab.seq}`;
+    // Legado ou gravado a mao: sem sufixo de ciclo no fluxoId.
+    await store.append(PEDIDO, 'operador_assumiu', { casoId, fluxoId: 'fluxo-velho', gatilho: 'pendencia_aberta' });
+    await store.append(PEDIDO, 'caso_resolvido', { casoId, texto: 'ok' });
+    await store.append(PEDIDO, 'caso_recorrencia', { casoId, motivo: 'sem_atualizacao' });
+    const aberturas: EntradaFluxoCaso[] = [];
+    expect(await assumirCasosPendentes(alvoFalso(aberturas), store)).toBe(0);
   });
 });
 

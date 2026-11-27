@@ -13,8 +13,8 @@ import type { PedidoResumo } from '../api.ts';
 import { listarRevisao } from '../apiOps.ts';
 import { comporInsights, comporMesa, type Insight, type ItemMesa } from '../insights.ts';
 import { chaveCurta, formatarMomento } from '../format.ts';
-import { listarCasos, listarCobrancas, listarMetricas, listarPlanos } from '../operacao/api.ts';
-import type { CasoLista, CobrancaLista } from '../operacao/dominio.ts';
+import { listarCasos, listarCobrancas, listarCompromissos, listarMetricas, listarPlanos } from '../operacao/api.ts';
+import type { CasoLista, CobrancaLista, CompromissoLista } from '../operacao/dominio.ts';
 import { useMovimentoReduzido } from '../shaders/index.ts';
 import { IconeMais, IconePausa, IconeRetomar, IconeSeta } from './icones.tsx';
 import '../insights.css';
@@ -79,6 +79,7 @@ interface FontesMesa {
   casos: Fonte<CasoLista[]>;
   metricas: Fonte<Metricas>;
   cobrancas: Fonte<CobrancaLista[]>;
+  compromissos: Fonte<CompromissoLista[]>;
   revisao: Fonte<ItemRevisao[]>;
   planos: Fonte<Map<string, PlanoContatoProjetado[]>>;
 }
@@ -87,6 +88,7 @@ const ROTULO_FONTE: Record<keyof FontesMesa, string> = {
   casos: 'a fila de casos',
   metricas: 'as métricas',
   cobrancas: 'as cobranças',
+  compromissos: 'os compromissos de retorno',
   revisao: 'a fila de revisão',
   planos: 'os planos de contato',
 };
@@ -381,20 +383,22 @@ export function EntradaInsights({
     casos: { estado: 'carregando' },
     metricas: { estado: 'carregando' },
     cobrancas: { estado: 'carregando' },
+    compromissos: { estado: 'carregando' },
     revisao: { estado: 'carregando' },
     planos: { estado: 'carregando' },
   });
   const [recarregando, setRecarregando] = useState(false);
   const fetchSeq = useRef(0);
 
-  // Quatro GETs em paralelo + fanout de planos por caso ativo da sessão.
+  // Cinco GETs em paralelo + fanout de planos por caso ativo da sessão.
   // Cada fonte cai no próprio estado: parcial explícito, nunca tela quebrada.
   const carregar = useCallback(async () => {
     const seq = ++fetchSeq.current;
-    const [rCasos, rMetricas, rCobrancas, rRevisao] = await Promise.allSettled([
+    const [rCasos, rMetricas, rCobrancas, rCompromissos, rRevisao] = await Promise.allSettled([
       listarCasos(),
       listarMetricas(),
       listarCobrancas(),
+      listarCompromissos(),
       listarRevisao(),
     ]);
     if (seq !== fetchSeq.current) return;
@@ -446,6 +450,12 @@ export function EntradaInsights({
             : { status: 'rejected', reason: rCobrancas.reason },
           prev.cobrancas,
         ),
+        compromissos: paraFonte(
+          rCompromissos.status === 'fulfilled'
+            ? { status: 'fulfilled', value: rCompromissos.value.compromissos }
+            : { status: 'rejected', reason: rCompromissos.reason },
+          prev.compromissos,
+        ),
         revisao: paraFonte(
           rRevisao.status === 'fulfilled'
             ? { status: 'fulfilled', value: rRevisao.value.itens }
@@ -465,12 +475,13 @@ export function EntradaInsights({
   const casos = fontes.casos.estado === 'ok' ? fontes.casos.dados : [];
   const metricas = fontes.metricas.estado === 'ok' ? fontes.metricas.dados : null;
   const cobrancas = fontes.cobrancas.estado === 'ok' ? fontes.cobrancas.dados : [];
+  const compromissos = fontes.compromissos.estado === 'ok' ? fontes.compromissos.dados : [];
   const revisao = fontes.revisao.estado === 'ok' ? fontes.revisao.dados : [];
   const planosPorCaso = fontes.planos.estado === 'ok' ? fontes.planos.dados : new Map<string, PlanoContatoProjetado[]>();
 
   const mesa = useMemo(
-    () => comporMesa({ casos, cobrancas, revisao, planosPorCaso, agora: new Date().toISOString() }),
-    [casos, cobrancas, revisao, planosPorCaso],
+    () => comporMesa({ casos, cobrancas, compromissos, revisao, planosPorCaso, agora: new Date().toISOString() }),
+    [casos, cobrancas, compromissos, revisao, planosPorCaso],
   );
 
   const insights = useMemo(() => comporInsights(pedidos, casos, metricas), [pedidos, casos, metricas]);
@@ -537,9 +548,9 @@ export function EntradaInsights({
         <SecaoMesa
           titulo="Em acompanhamento"
           itens={mesa.acompanhamentos}
-          fontes={['cobrancas', 'planos']}
+          fontes={['cobrancas', 'compromissos', 'planos']}
           fontesMesa={fontes}
-          vazio="Nenhum contato nem cobrança em curso. Quando o operador trabalhar ou uma cobrança sair, aparece aqui."
+          vazio="Nenhum contato, cobrança ou retorno prometido em curso. Quando o operador trabalhar ou a transportadora prometer retorno, aparece aqui."
           carregandoNota="Lendo o que está em curso…"
         />
         <SecaoMesa

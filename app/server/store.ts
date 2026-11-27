@@ -649,16 +649,17 @@ export class LedgerStore {
     return this.criarCobrancaPendente(pedidoId, contatoId, destinatario, expiraEm, casoId);
   }
 
-  // Spec 0017, RF13: o caso ja teve a sua cobranca, em qualquer status. O
-  // vinculo e o caso_id (T705). Cobranca anterior a coluna (caso_id nulo)
-  // segue a regra antiga por tempo: nascida na abertura do caso ou depois.
-  // Sem esse recuo, cada caso aberto de uma base antiga ganharia uma
-  // cobranca nova no primeiro tick depois do deploy.
-  async cobrancaDoCaso(pedidoId: string, casoId: string, abertoEm: string): Promise<boolean> {
+  // Spec 0017, RF13: o caso ja teve a sua cobranca, em qualquer status,
+  // dentro do ciclo corrente. O terceiro argumento e o inicio do ciclo
+  // (caso.cicloInicioEm): cobranca anterior a reabertura e do episodio que
+  // fechou — ciclo novo merece cobranca propria (spec 0019, RF12). Caso sem
+  // cicloInicioEm passa a abertura. Cobranca anterior a coluna (caso_id
+  // nulo) conta pelo mesmo marco, como antes.
+  async cobrancaDoCaso(pedidoId: string, casoId: string, cicloInicioEm: string): Promise<boolean> {
     const rows = await this.db.query(
       `SELECT 1 AS n FROM cobrancas WHERE workspace_id = $1 AND pedido_id = $2
-       AND (caso_id = $3 OR (caso_id IS NULL AND criada_em >= $4)) LIMIT 1`,
-      [this.workspace, pedidoId, casoId, abertoEm],
+       AND (caso_id = $3 OR caso_id IS NULL) AND criada_em >= $4 LIMIT 1`,
+      [this.workspace, pedidoId, casoId, cicloInicioEm],
     );
     return rows.length > 0;
   }
@@ -1060,11 +1061,15 @@ export class LedgerStore {
     return r ? { tipo: r.tipo, conteudo: Buffer.from(r.conteudo) } : null;
   }
 
-  // Cobranca mais recente ligada ao caso pelo caso_id (T705), em qualquer status.
-  async cobrancaPorCasoId(pedidoId: string, casoId: string): Promise<Cobranca | null> {
+  // Cobranca mais recente ligada ao caso pelo caso_id (T705), em qualquer
+  // status. `desdeEm` limita ao ciclo corrente do caso: sem ele, a cobranca
+  // terminal do episodio anterior seria devolvida como se fosse a do caso
+  // reaberto (spec 0019, RF12).
+  async cobrancaPorCasoId(pedidoId: string, casoId: string, desdeEm?: string): Promise<Cobranca | null> {
     const rows = await this.db.query<Record<string, unknown>>(
-      `SELECT * FROM cobrancas WHERE workspace_id = $1 AND pedido_id = $2 AND caso_id = $3 ORDER BY id DESC LIMIT 1`,
-      [this.workspace, pedidoId, casoId],
+      `SELECT * FROM cobrancas WHERE workspace_id = $1 AND pedido_id = $2 AND caso_id = $3
+       AND ($4::timestamptz IS NULL OR criada_em >= $4) ORDER BY id DESC LIMIT 1`,
+      [this.workspace, pedidoId, casoId, desdeEm ?? null],
     );
     return rows[0] ? this.cobrancaRow(rows[0]) : null;
   }
@@ -1101,7 +1106,11 @@ export class LedgerStore {
   }
 
   // Promessa mais nova substitui a aberta do mesmo caso (ou do pedido,
-  // quando a promessa nao aponta caso): encerra as anteriores e insere.
+  // quando a promessa nao aponta caso): encerra as anteriores e insere. O
+  // par UPDATE+INSERT vai na mesma tx sob a trava do pedido (a mesma de
+  // appendVarios): sem isso, duas promessas lidas em paralelo — uma pelo
+  // IMAP autenticado e outra pela revisao — deixam as duas abertas. Quem ja
+  // chama dentro de uma tx (aprovarRevisao) so junta a dela.
   async criarCompromisso(c: {
     pedidoId: string;
     cobrancaId?: number | null;
@@ -1109,29 +1118,46 @@ export class LedgerStore {
     tentativaChave?: string | null;
     canal: string;
     evidenciaHash?: string | null;
+    // Instante em que a contraparte fez a promessa (ou em que a mensagem
+    // entrou), nao o instante da aprovacao humana. Null cai no default now().
+    prometidoEm?: string | null;
     venceEm: string;
   }): Promise<Compromisso> {
-    await this.db.query(
-      `UPDATE compromissos SET encerrado_em = now()
-       WHERE workspace_id = $1 AND pedido_id = $2 AND encerrado_em IS NULL
-         AND caso_id IS NOT DISTINCT FROM $3`,
-      [this.workspace, c.pedidoId, c.casoId ?? null],
-    );
+    return this.transaction(async (tx) => {
+      await tx.travarPedido(c.pedidoId);
+      await tx.db.query(
+        `UPDATE compromissos SET encerrado_em = now()
+         WHERE workspace_id = $1 AND pedido_id = $2 AND encerrado_em IS NULL
+           AND caso_id IS NOT DISTINCT FROM $3`,
+        [this.workspace, c.pedidoId, c.casoId ?? null],
+      );
+      const rows = await tx.db.query<Record<string, unknown>>(
+        `INSERT INTO compromissos (workspace_id, pedido_id, cobranca_id, caso_id, tentativa_chave, canal, evidencia_hash, prometido_em, vence_em)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8::timestamptz, now()), $9) RETURNING *`,
+        [
+          this.workspace,
+          c.pedidoId,
+          c.cobrancaId ?? null,
+          c.casoId ?? null,
+          c.tentativaChave ?? null,
+          c.canal,
+          c.evidenciaHash ?? null,
+          c.prometidoEm ?? null,
+          c.venceEm,
+        ],
+      );
+      return tx.compromissoRow(rows[0]!);
+    });
+  }
+
+  // Mesa permanente da entrada (spec 0019, RF15): os compromissos abertos
+  // dos workspaces visiveis, ordenados pelo vencimento real da promessa.
+  async listarCompromissosAbertos(): Promise<Compromisso[]> {
     const rows = await this.db.query<Record<string, unknown>>(
-      `INSERT INTO compromissos (workspace_id, pedido_id, cobranca_id, caso_id, tentativa_chave, canal, evidencia_hash, vence_em)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
-      [
-        this.workspace,
-        c.pedidoId,
-        c.cobrancaId ?? null,
-        c.casoId ?? null,
-        c.tentativaChave ?? null,
-        c.canal,
-        c.evidenciaHash ?? null,
-        c.venceEm,
-      ],
+      `SELECT * FROM compromissos WHERE workspace_id = ANY($1) AND encerrado_em IS NULL ORDER BY vence_em, id`,
+      [this.visiveis()],
     );
-    return this.compromissoRow(rows[0]!);
+    return rows.map((r) => this.compromissoRow(r));
   }
 
   async compromissosAbertosDoPedido(pedidoId: string): Promise<Compromisso[]> {

@@ -187,8 +187,9 @@ export async function estadoCasoDoStore(
 
 // Compromissos de retorno (spec 0019, RF4-RF5): do caso ou do pedido sem
 // caso. Caso fechado cancela os abertos; documento novo depois da promessa
-// cumpre o retorno. Vencido e so lido uma vez pela escada (consumido_em);
-// vigente devolve o tempo ate o prazo prometido.
+// cumpre o retorno. Vencido so e consumido quando a escada decide subir
+// por ele (consumirRetornoVencido): a leitura comum deixa o aviso inteiro
+// para a pausa passar. Vigente devolve o tempo ate o prazo prometido.
 async function estadoDosCompromissos(
   s: LedgerStore,
   pedidoId: string,
@@ -196,7 +197,7 @@ async function estadoDosCompromissos(
   eventos: readonly Evento[],
   casoFechado: boolean,
   opcoes: { consumirRetornoVencido?: boolean },
-): Promise<Pick<EstadoCasoFluxo, 'compromisso' | 'compromissoRestanteMs'>> {
+): Promise<Pick<EstadoCasoFluxo, 'compromisso' | 'compromissoRestanteMs' | 'compromissosVencidosIds'>> {
   const abertos = (await s.compromissosAbertosDoPedido(pedidoId)).filter(
     (c) => c.casoId === casoId || c.casoId === undefined,
   );
@@ -218,12 +219,31 @@ async function estadoDosCompromissos(
   const vencidos = restam.filter((c) => c.consumidoEm === undefined && Date.parse(c.venceEm) <= agora);
   if (vencidos.length > 0) {
     if (opcoes.consumirRetornoVencido) await s.consumirCompromissosVencidos(vencidos.map((c) => c.id));
-    return { compromisso: 'vencido' };
+    return { compromisso: 'vencido', compromissosVencidosIds: vencidos.map((c) => c.id) };
   }
   return {
     compromisso: 'vigente',
     compromissoRestanteMs: Math.max(0, Math.min(...restam.map((c) => Date.parse(c.venceEm))) - agora),
   };
+}
+
+// Consome so os vencimentos que a leitura da decisao viu. O recorte por
+// pedido/caso impede que um id fora do contexto feche promessa alheia; o
+// filtro de vencimento repete a condicao original.
+export async function consumirRetornosVencidosDoStore(
+  raiz: LedgerStore,
+  workspace: string,
+  pedidoId: string,
+  casoId: string,
+  ids: readonly number[],
+): Promise<void> {
+  if (ids.length === 0) return;
+  const s = raiz.paraWorkspace(workspace);
+  const agora = Date.now();
+  const abertos = (await s.compromissosAbertosDoPedido(pedidoId)).filter(
+    (c) => ids.includes(c.id) && (c.casoId === casoId || c.casoId === undefined) && Date.parse(c.venceEm) <= agora,
+  );
+  await s.consumirCompromissosVencidos(abertos.map((c) => c.id));
 }
 
 // Ligacao (RF17): o contato so termina quando a ligacao_concluida chega pelo
@@ -281,6 +301,8 @@ export function portasDoServidor(o: OpcoesPortasServidor): PortasFluxo {
     contadores: (consulta) => contadoresDoStore(o.raiz, consulta),
     destinosPermitidos: async () => (typeof o.destinosPermitidos === 'function' ? o.destinosPermitidos() : o.destinosPermitidos),
     estadoCaso: (workspace, pedidoId, casoId, opcoes) => estadoCasoDoStore(o.raiz, workspace, pedidoId, casoId, opcoes),
+    consumirRetornosVencidos: (workspace, pedidoId, casoId, ids) =>
+      consumirRetornosVencidosDoStore(o.raiz, workspace, pedidoId, casoId, ids),
     planoContato: (workspace, pedidoId, planoId) => planoDoStore(o.raiz, workspace, pedidoId, planoId),
     guardarEvidencia: (workspace, hash, tipo, conteudo) =>
       o.raiz.paraWorkspace(workspace).guardarEvidencia(hash, tipo, conteudo, new Date(agora() + retencaoMs)),

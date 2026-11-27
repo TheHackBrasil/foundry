@@ -12,7 +12,7 @@ import type {
 import type { ItemLinhaTempo, PlanoContatoProjetado } from '../../../shared/casos.ts';
 import type { EstimativaCusto } from '../../../shared/custo.ts';
 import { ErroApi } from '../api.ts';
-import type { CasoLista, CobrancaLista } from './dominio.ts';
+import type { CasoLista, CobrancaLista, CompromissoLista } from './dominio.ts';
 
 async function pedirJson<T>(caminho: string, init?: RequestInit): Promise<T> {
   let resposta: Response;
@@ -75,6 +75,9 @@ export const listarMetricas = (): Promise<{ metricas: Metricas }> => pedirJson('
 
 export const listarCobrancas = (): Promise<{ cobrancas: CobrancaLista[] }> =>
   pedirJson('/api/cobrancas');
+
+export const listarCompromissos = (): Promise<{ compromissos: CompromissoLista[] }> =>
+  pedirJson('/api/compromissos');
 
 export interface RespostaEnvioCobranca {
   ok?: boolean;

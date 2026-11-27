@@ -286,6 +286,10 @@ export function portasPadrao(config: ConfigOperador, db: Db, ledger: PortasFluxo
         compromisso: 'nenhuma',
       };
     },
+    async consumirRetornosVencidos() {
+      // A porta padrao nao enxerga a tabela compromissos; como ela tambem
+      // devolve sempre 'nenhuma' em estadoCaso, nunca ha vencido para consumir.
+    },
     async planoContato(workspace, pedidoId, planoId) {
       const eventos = await new LedgerStore(db, workspace).eventosDoPedido(pedidoId);
       return projetarPlanosContato(eventos).find((p) => p.planoId === planoId) ?? null;
@@ -343,11 +347,27 @@ export async function assumirCasosPendentes(alvo: AlvoOperador, store: LedgerSto
   for (const p of await store.listarPedidos()) {
     if (p.workspaceId !== store.workspace) continue;
     const eventos = await store.eventosDoPedido(p.pedidoId);
+    // Um assumiu vale para o ciclo que estava corrente quando o fluxo
+    // abriu — o ciclo e o sufixo do fluxoId (ws:pedido:seq:ciclo). Caso
+    // reaberto pela recorrencia pede fluxo novo (spec 0019, RF12); evento
+    // sem ciclo legivel (legado/manual) segura o caso inteiro, como antes.
     const assumidos = new Set(
-      eventos.filter((e) => e.tipo === 'operador_assumiu').map((e) => (e.payload as { casoId?: unknown }).casoId),
+      eventos.filter((e) => e.tipo === 'operador_assumiu').flatMap((e) => {
+        const pay = e.payload as { casoId?: unknown; fluxoId?: unknown };
+        const casoId = typeof pay.casoId === 'string' ? pay.casoId : null;
+        if (!casoId) return [];
+        const ciclo = /:(\d+)$/.exec(typeof pay.fluxoId === 'string' ? pay.fluxoId : '')?.[1] ?? '?';
+        return [`${casoId}#${ciclo}`];
+      }),
     );
     for (const caso of projetarCasos(eventos)) {
-      if (caso.origem !== 'pendencia' || caso.status === 'resolvido' || assumidos.has(caso.id)) continue;
+      if (
+        caso.origem !== 'pendencia' ||
+        caso.status === 'resolvido' ||
+        assumidos.has(`${caso.id}#${caso.ciclos + 1}`) ||
+        assumidos.has(`${caso.id}#?`)
+      )
+        continue;
       const r = await fluxo.abrir(alvo.entradaDoCaso(store.workspace, caso, 'pendencia_aberta', 'transportadora'));
       if (r.aberto) abertos += 1;
     }

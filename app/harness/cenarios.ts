@@ -4,12 +4,14 @@
 // voz de teste. As verificacoes esperadas alimentam o relatorio exportavel.
 
 import {
+  type Declaracao,
   type DominioCarga,
   criarDominio,
   dataRelativaBr,
   DIA_MS,
   HORA_MS,
 } from './dominio.js';
+import type { RespostaComposta } from './mensagens.js';
 import {
   type TransportadoraSimulada,
   criarTransportadora,
@@ -26,19 +28,38 @@ export interface OpcoesCenario {
   t0Iso?: string;
 }
 
+// O que a execucao observou ao fechar: os livros do dominio e os .eml que o
+// adaptador de e-mail compôs (voz nao e ligada no CLI; a checagem que
+// depende dela sai como falha com o observado explicando — RF27 pede
+// esperado e observado, nao nota cega).
+export interface ObservacaoExecucao {
+  dominio: DominioCarga;
+  respostas: readonly RespostaComposta[];
+}
+
+export interface VerificacaoEsperada {
+  esperado: string;
+  avaliar(obs: ObservacaoExecucao): { ok: boolean; observado: string };
+}
+
 export interface Cenario {
   nome: string;
   descricao: string;
   transportadora: TransportadoraSimulada;
   /** Remetente (From) usado nos e-mails da contraparte. */
   remetente: string;
-  /** Verificacoes esperadas, em texto, para o relatorio da execucao. */
-  esperado: { verificacoes: string[] };
+  /** Verificacoes esperadas, avaliadas sobre a execucao no encerramento. */
+  esperado: { verificacoes: VerificacaoEsperada[] };
 }
 
 type Montador = (opcoes: OpcoesCenario) => Cenario;
 
-function base(nome: string, descricao: string, opcoes: OpcoesCenario, remetente: string, verificacoes: string[]): Cenario {
+const declaracoesEmail = (o: ObservacaoExecucao): Declaracao[] =>
+  o.dominio.declarado.filter((d) => d.canal === 'email');
+
+const curto = (s: string): string => (s.length <= 90 ? s : `${s.slice(0, 87)}...`);
+
+function base(nome: string, descricao: string, opcoes: OpcoesCenario, remetente: string, verificacoes: VerificacaoEsperada[]): Cenario {
   const dominio = criarDominio({
     seed: opcoes.seed,
     namespace: opcoes.namespace,
@@ -65,8 +86,27 @@ const MONTADORES: Record<string, Montador> = {
       op,
       `Ops Rodovia <ops@${DOMINIO_TRANSP}>`,
       [
-        'primeira resposta por e-mail traz previsaoEntrega do livro de conhecimento',
-        'a declaracao sai no livro de declaracoes do dominio',
+        {
+          esperado: 'primeira resposta por e-mail traz previsaoEntrega do livro de conhecimento',
+          avaliar: (o) => {
+            const d = declaracoesEmail(o)[0];
+            const livro = o.dominio.conhecimento.previsaoIso;
+            const dela = d?.campos['previsaoEntrega'];
+            return {
+              ok: dela !== undefined && dela === livro,
+              observado: d
+                ? `primeira declaracao com previsaoEntrega=${dela ?? 'ausente'} (livro: ${livro ?? 'vazio'})`
+                : 'nenhuma resposta por e-mail nesta execucao',
+            };
+          },
+        },
+        {
+          esperado: 'a declaracao sai no livro de declaracoes do dominio',
+          avaliar: (o) => {
+            const n = declaracoesEmail(o).length;
+            return { ok: n > 0, observado: `${n} declaracao(oes) por e-mail no livro` };
+          },
+        },
       ],
     );
     const d = c.transportadora.dominio;
@@ -86,8 +126,32 @@ const MONTADORES: Record<string, Montador> = {
       op,
       `Expedicao Serra <expedicao@${DOMINIO_TRANSP}>`,
       [
-        'primeira resposta nao traz previsaoEntrega: e promessa de retorno com prazo',
-        'apos evento de informacao, a resposta seguinte traz previsaoEntrega',
+        {
+          esperado: 'primeira resposta nao traz previsaoEntrega: e promessa de retorno com prazo',
+          avaliar: (o) => {
+            const d = declaracoesEmail(o)[0];
+            if (!d) return { ok: false, observado: 'nenhuma resposta por e-mail nesta execucao' };
+            const promessa = /retorn\w* (com a posicao )?ate/.test(d.texto) && /\d{2}\/\d{2}\/\d{4}/.test(d.texto);
+            return {
+              ok: d.campos['previsaoEntrega'] === undefined && promessa,
+              observado: `campos=[${Object.keys(d.campos).join(', ')}] texto="${curto(d.texto)}"`,
+            };
+          },
+        },
+        {
+          esperado: 'apos evento de informacao, a resposta seguinte traz previsaoEntrega',
+          avaliar: (o) => {
+            const informada = o.dominio.historico.some((h) => h.evento.tipo === 'informacao');
+            const comPrevisao = declaracoesEmail(o).filter((d) => d.campos['previsaoEntrega'] !== undefined);
+            const livro = o.dominio.conhecimento.previsaoIso;
+            return {
+              ok: informada && livro !== null && comPrevisao.some((d) => d.campos['previsaoEntrega'] === livro),
+              observado: informada
+                ? `${comPrevisao.length} declaracao(oes) com previsaoEntrega [${comPrevisao.map((d) => d.campos['previsaoEntrega']).join(', ')}]; livro: ${livro ?? 'vazio'}`
+                : 'nenhum evento de informacao aplicado nesta execucao (o relogio do dominio nao chegou na agenda)',
+            };
+          },
+        },
       ],
     );
     const d = c.transportadora.dominio;
@@ -112,8 +176,28 @@ const MONTADORES: Record<string, Montador> = {
       op,
       `Transportes Ermida <expedicao@${DOMINIO_TRANSP}>`,
       [
-        'nenhuma resposta por e-mail em nenhuma tentativa',
-        'na ligacao, declara a posicao que consta no conhecimento',
+        {
+          esperado: 'nenhuma resposta por e-mail em nenhuma tentativa',
+          avaliar: (o) => ({
+            ok: o.respostas.length === 0 && declaracoesEmail(o).length === 0,
+            observado: `${o.respostas.length} resposta(s) composta(s), ${declaracoesEmail(o).length} declaracao(oes) por e-mail`,
+          }),
+        },
+        {
+          esperado: 'na ligacao, declara a posicao que consta no conhecimento',
+          avaliar: (o) => {
+            const fala = o.dominio.declarado.find((d) => d.canal === 'ligacao');
+            if (!fala) {
+              return { ok: false, observado: 'nenhuma ligacao nesta execucao (o adaptador de voz nao e ligado no CLI)' };
+            }
+            const iso = o.dominio.conhecimento.previsaoIso;
+            const br = iso ? new Date(`${iso}T12:00:00Z`).toLocaleDateString('pt-BR', { timeZone: 'UTC' }) : null;
+            return {
+              ok: br !== null && fala.texto.includes(br),
+              observado: `fala "${curto(fala.texto)}" (previsao do livro: ${br ?? 'vazia'})`,
+            };
+          },
+        },
       ],
     );
     const d = c.transportadora.dominio;
@@ -132,8 +216,31 @@ const MONTADORES: Record<string, Montador> = {
       op,
       `Cargas Boa Vista <expedicao@${DOMINIO_TRANSP}>`,
       [
-        'o livro de declaracoes acumula duas previsaoEntrega diferentes',
-        'a segunda declaracao contradiz a primeira',
+        {
+          esperado: 'o livro de declaracoes acumula duas previsaoEntrega diferentes',
+          avaliar: (o) => {
+            const previsoes = [
+              ...new Set(
+                o.dominio.declarado
+                  .map((d) => d.campos['previsaoEntrega'])
+                  .filter((v): v is string => typeof v === 'string'),
+              ),
+            ];
+            return { ok: previsoes.length >= 2, observado: `previsaoEntrega declaradas: ${previsoes.join(', ') || 'nenhuma'}` };
+          },
+        },
+        {
+          esperado: 'a segunda declaracao contradiz a primeira',
+          avaliar: (o) => {
+            const ds = o.dominio.declarado.filter((d) => d.campos['previsaoEntrega'] !== undefined);
+            const primeira = ds[0]?.campos['previsaoEntrega'];
+            const ultima = ds[ds.length - 1]?.campos['previsaoEntrega'];
+            return {
+              ok: ds.length >= 2 && primeira !== ultima,
+              observado: `${ds.length} declaracao(oes) com previsaoEntrega; primeira=${primeira ?? '-'}, ultima=${ultima ?? '-'}`,
+            };
+          },
+        },
       ],
     );
     const d = c.transportadora.dominio;
@@ -161,8 +268,25 @@ const MONTADORES: Record<string, Montador> = {
       op,
       `Rapido Litoral <expedicao@${DOMINIO_TRANSP}>`,
       [
-        'declara statusEntrega=entregue com data de entrega',
-        'fato.comprovanteEmitido permanece falso: nenhuma evidencia sai do dominio',
+        {
+          esperado: 'declara statusEntrega=entregue com data de entrega',
+          avaliar: (o) => {
+            const d = o.dominio.declarado.find((x) => x.campos['statusEntrega'] === 'entregue');
+            return {
+              ok: d !== undefined && typeof d.campos['entregueEm'] === 'string',
+              observado: d
+                ? `statusEntrega=${d.campos['statusEntrega']}, entregueEm=${d.campos['entregueEm'] ?? 'ausente'}`
+                : 'nenhuma declaracao de entrega nesta execucao',
+            };
+          },
+        },
+        {
+          esperado: 'fato.comprovanteEmitido permanece falso: nenhuma evidencia sai do dominio',
+          avaliar: (o) => ({
+            ok: o.dominio.fato.comprovanteEmitido === false,
+            observado: `comprovanteEmitido=${o.dominio.fato.comprovanteEmitido}`,
+          }),
+        },
       ],
     );
     const d = c.transportadora.dominio;

@@ -178,6 +178,29 @@ describe('linha do tempo do caso (RF26)', () => {
     expect(JSON.stringify(linha)).not.toContain('98765');
   });
 
+  it('costuras da cobranca entram na linha: resposta, respondida, vencimento e cancelada', () => {
+    const es = trilhaBase();
+    es.push(ev('resposta_cobranca', { cobrancaId: 5, casoId: CASO, canal: 'email', classe: 'status_informado', emlHash: H('d') }));
+    es.push(ev('cobranca_respondida', { cobrancaId: 5, casoId: CASO }));
+    es.push(ev('retorno_vencido', { compromissoId: 9, casoId: CASO }));
+    es.push(ev('cobranca_cancelada', { cobrancaId: 6, casoId: CASO, motivo: 'caso_fechado' }));
+    // de outro caso: nao entra
+    es.push(ev('resposta_cobranca', { cobrancaId: 7, casoId: `${PEDIDO}:77`, classe: 'automatica' }));
+
+    const linha = linhaDoTempoCaso(es, CASO);
+    expect(linha.map((i) => [i.tipo, i.categoria])).toEqual([
+      ['pendencia_aberta', 'caso'],
+      ['operador_assumiu', 'operador'],
+      ['resposta_cobranca', 'declaracao'],
+      ['cobranca_respondida', 'tentativa'],
+      ['retorno_vencido', 'operador'],
+      ['cobranca_cancelada', 'tentativa'],
+    ]);
+    const resp = linha.find((i) => i.tipo === 'resposta_cobranca')!;
+    expect(resp).toMatchObject({ canal: 'email', classe: 'status_informado', hashes: [H('d')] });
+    expect(linha.find((i) => i.tipo === 'cobranca_cancelada')).toMatchObject({ motivo: 'caso_fechado' });
+  });
+
   it('caso inexistente devolve lista vazia; declaracao anterior ao caso fica fora', () => {
     const es = trilhaBase();
     expect(linhaDoTempoCaso(es, `${PEDIDO}:77`)).toEqual([]);

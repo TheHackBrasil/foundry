@@ -116,6 +116,7 @@ export function iniciarRelatorio(o: {
         commit: relatorio.commit,
         inicioIso: relatorio.inicioIso,
         fimIso: relatorio.fimIso,
+        esperados: relatorio.esperado.length,
         total: relatorio.resultados.length,
         aprovadas: relatorio.resultados.filter((r) => r.ok).length,
         eventos: relatorio.eventos,

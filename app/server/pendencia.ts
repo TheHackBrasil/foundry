@@ -8,6 +8,7 @@ import { CASOS_ATIVOS, casoDaExcecao, identidadeDaPendencia, pendenciaRecorrente
 import { consolidarCampos, camposPorFonte } from '../shared/projection.js';
 import { TIPOS_DOCUMENTO, type Caso, type Evento } from '../shared/model.js';
 import { configCobrancaDoEnv, criarCobrancaParaPendencia, enviarCobranca } from './cobranca.js';
+import { avisarOperador } from './sinais-operador.js';
 import type { LedgerStore } from './store.js';
 import type { CanalSSE } from './sse.js';
 
@@ -98,10 +99,12 @@ export function detectarPendencias(
 }
 
 // Spec 0017, RF13: a cobranca so nasce com caso de pendencia aberto (status
-// diferente de 'resolvido' na projecao) e uma vez por caso, ligada a ele
-// pelo caso_id (T705). Caso que ja teve a sua (respondida, expirada,
-// erro_envio ou ainda aberta) nao ganha outra; caso novo ganha a primeira.
-// Pedido entregue ou cancelado nao pede status.
+// diferente de 'resolvido' na projecao) e uma vez por caso e por ciclo,
+// ligada a ele pelo caso_id (T705). Caso que ja teve a sua no ciclo
+// corrente (respondida, expirada, erro_envio ou ainda aberta) nao ganha
+// outra; reaberto pela recorrencia, a cobranca do episodio anterior nao
+// cobre o ciclo novo (spec 0019, RF12). Pedido entregue ou cancelado nao
+// pede status.
 export async function casoSemCobranca(
   store: LedgerStore,
   pedidoId: string,
@@ -110,7 +113,7 @@ export async function casoSemCobranca(
   if (pedidoEncerrado(eventos)) return null;
   const abertos = projetarCasos(eventos).filter((c) => c.origem === 'pendencia' && c.status !== 'resolvido');
   for (const caso of abertos) {
-    if (!(await store.cobrancaDoCaso(pedidoId, caso.id, caso.abertoEm))) return caso;
+    if (!(await store.cobrancaDoCaso(pedidoId, caso.id, caso.cicloInicioEm ?? caso.abertoEm))) return caso;
   }
   return null;
 }
@@ -255,9 +258,14 @@ export async function verificarWorkspace(
   // Cobrancas sem resposta expiram: a pendencia segue visivel, o reenvio e
   // manual e respeita a janela (RF5, caso de borda da spec).
   for (const ev of await expirarCobrancasComEvento(store, agora)) canal.evento(ev, store.workspace);
-  // RF5 da 0019: o compromisso vencido vira retorno_vencido uma vez; a
-  // escalada e do fluxo, acordado pelo sinal ou pelo proprio timeout.
-  for (const ev of await vencerCompromissosComEvento(store, agora)) canal.evento(ev, store.workspace);
+  // RF5 da 0019: o compromisso vencido vira retorno_vencido uma vez e ja
+  // acorda o fluxo do pedido — a escalada e dele, sem contato duplicado
+  // (quem acorda so rele o estado e sobe de degrau).
+  const vencidos = await vencerCompromissosComEvento(store, agora);
+  for (const ev of vencidos) canal.evento(ev, store.workspace);
+  for (const pedidoId of new Set(vencidos.map((ev) => ev.pedidoId))) {
+    avisarOperador({ workspaceId: store.workspace, pedidoId, fonte: 'compromisso' });
+  }
   if (gatilho) {
     await gatilho(store).catch((e) =>
       console.error(`pendencias: gatilho do operador falhou (${e instanceof Error ? e.message : e})`),

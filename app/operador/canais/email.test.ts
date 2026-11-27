@@ -67,6 +67,19 @@ describe('canal de e-mail do operador (T742)', () => {
     expect(await canal.consultar(pedido.chave)).toEqual(r);
   });
 
+  it('consulta nao aceita cobranca do ciclo anterior como envio do caso reaberto', async () => {
+    const canal = criarCanalEmail({ raiz, expiraHoras: 72, remetente, smtp: SMTP });
+    const enviada = await canal.enviar(pedido);
+    expect(enviada.status).toBe('aceito');
+    await ws.append(CHAVE, 'caso_resolvido', { casoId, texto: 'resolvido' });
+    await ws.append(CHAVE, 'caso_recorrencia', { casoId, motivo: 'sem_atualizacao' });
+    await ws.append(CHAVE, 'contato_iniciado', { chave: pedido.chave, casoId, canal: 'email', fornecedor: canal.fornecedor });
+
+    // A cobranca enviada do primeiro ciclo existe, mas o e-mail do ciclo
+    // reaberto nunca saiu: a consulta nao pode transformar queda em aceite.
+    expect(await canal.consultar(pedido.chave)).toEqual({ status: 'desconhecido' });
+  });
+
   it('sem SMTP recusa declarado; erro de envio nao renasce', async () => {
     const semSmtp = criarCanalEmail({ raiz, expiraHoras: 72, remetente: null, smtp: null });
     expect(await semSmtp.enviar(pedido)).toEqual({ status: 'recusado', motivo: 'smtp_indisponivel' });

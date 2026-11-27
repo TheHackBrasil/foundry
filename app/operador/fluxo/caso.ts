@@ -82,9 +82,13 @@ export interface EstadoCasoFluxo {
   declaracao: 'nenhuma' | 'em_revisao' | 'aceita';
   // Compromisso de retorno da contraparte (spec 0019): 'vencido' dispara a
   // subida de degrau uma so vez; quem le com consumirRetornoVencido marca
-  // consumido_em na mesma leitura.
+  // consumido_em na mesma leitura — o laco de espera so consome depois de
+  // decidir subir por ele.
   compromisso?: EstadoCompromisso;
   compromissoRestanteMs?: number;
+  // Ids dos vencidos vistos pela leitura que decidiu: o consumo posterior
+  // mira exatamente eles, sem queimar sinal nem promessa que venceu depois.
+  compromissosVencidosIds?: number[];
   // Fim do contato do degrau (na ligacao, fim da chamada). null: ainda nao
   // terminou. Ausente: vale o instante do aceite.
   fimContatoMs?: number | null;
@@ -131,11 +135,15 @@ export interface PortasFluxo {
     pedidoId: string,
     casoId: string,
     // consumirRetornoVencido: a leitura marca consumido_em nos compromissos
-    // vencidos (spec 0019); so o laco de espera do degrau passa true; a
-    // espera de aprovacao le sem consumir.
+    // vencidos (spec 0019); so o passo que efetivamente sobe por
+    // retorno_vencido passa true — a leitura que decide vai sem a opcao.
     opcoes?: { consumirRetornoVencido?: boolean },
   ): Promise<EstadoCasoFluxo>;
   // Plano projetado do ledger (relido a cada vez que o fluxo acorda).
+  // Consumo cirurgico dos vencimentos que fundamentaram a decisao de subir
+  // (spec 0019, RF5). Separado de estadoCaso: reler o estado inteiro aqui
+  // marcava sinais de declaracao como lidos sem usa-los.
+  consumirRetornosVencidos(workspace: string, pedidoId: string, casoId: string, ids: readonly number[]): Promise<void>;
   planoContato(workspace: string, pedidoId: string, planoId: string): Promise<PlanoContatoProjetado | null>;
   // Roteiro preenchido e outras evidencias: fora do ledger (RF25).
   guardarEvidencia(workspace: string, hash: string, tipo: string, conteudo: Buffer): Promise<void>;
@@ -586,10 +594,11 @@ export function registrarFluxoCaso(portas: PortasFluxo): FluxoCaso {
       let esperaS = 0;
       for (;;) {
         if (esperaS > 0) await DBOS.recv<unknown>(TOPICO_ACORDAR, { timeoutSeconds: esperaS });
-        // consumirRetornoVencido: a leitura que decide ja marca consumido_em,
-        // entao a subida pelo mesmo vencimento nao repete (spec 0019, RF5).
+        // Leitura sem consumir (spec 0019, RF5): marcar consumido_em aqui
+        // queimava o vencimento antes da decisao — uma declaracao em
+        // revisao pausava a escada e o mesmo compromisso nao escalava mais.
         const estado = await DBOS.runStep(
-          () => portas.estadoCaso(entrada.workspace, entrada.pedidoId, entrada.casoId, { consumirRetornoVencido: true }),
+          () => portas.estadoCaso(entrada.workspace, entrada.pedidoId, entrada.casoId),
           { name: 'estadoCaso' },
         );
         const agora = await DBOS.runStep(async () => portas.agora(), { name: 'agora' });
@@ -610,6 +619,21 @@ export function registrarFluxoCaso(portas: PortasFluxo): FluxoCaso {
         );
         if (passo.acao === 'encerrar') return encerrar(passo.para, passo.motivo);
         if (passo.acao === 'subir') {
+          // O consumo acontece so quando a escada decide subir pelo
+          // vencimento: a mesma promessa nao escala duas vezes e a pausa
+          // nao perde o aviso (RF5).
+          if (passo.motivo === 'retorno_vencido') {
+            await DBOS.runStep(
+              () =>
+                portas.consumirRetornosVencidos(
+                  entrada.workspace,
+                  entrada.pedidoId,
+                  entrada.casoId,
+                  estado.compromissosVencidosIds ?? [],
+                ),
+              { name: 'consumirRetornoVencido' },
+            );
+          }
           await escalar(canal, passo.para, passo.motivo, passo.pulos);
           degrau = passo.para;
           motivoDegrau = passo.motivo;

@@ -236,6 +236,10 @@ export interface Caso {
   // deterministica; ausente quando quem fechou foi o analista ou o parceiro.
   resolvidoPor?: 'motor';
   ciclos: number; // reaberturas
+  // Inicio do ciclo corrente: ts da abertura ou da ultima reabertura que
+  // contou ciclo (caso_reaberto, caso_recorrencia sobre resolvido). E o
+  // marco que separa "a cobranca do episodio anterior" da do ciclo novo.
+  cicloInicioEm?: string;
   // Spec 0019, RF12: vezes que a mesma excecao canonica voltou neste caso
   // (eventos caso_recorrencia), sem abrir caso novo.
   recorrencias?: number;
@@ -267,6 +271,16 @@ export const STATUS_COBRANCA = [
   'erro_envio',
   'cancelada',
 ] as const;
+
+// Nenhum destes volta a outro estado: resposta tardia registra recebimento
+// (resposta_cobranca) mas nao satisfaz nem reabre a cobranca. 'expirada'
+// fica de fora de proposito: a resposta que chega depois do prazo casa e
+// satisfaz (spec 0017, RF27 — casa inclusive depois da expiracao).
+export const STATUS_COBRANCA_TERMINAL: ReadonlySet<StatusCobranca> = new Set([
+  'respondida',
+  'erro_envio',
+  'cancelada',
+]);
 
 export interface Cobranca {
   id: number;

@@ -172,7 +172,7 @@ describe('comporInsights: dedup de sessao', () => {
 import { comporMesa, type EntradasMesa } from './insights.ts';
 import type { ItemRevisao } from '../../shared/model.ts';
 import type { PlanoContatoProjetado } from '../../shared/casos.ts';
-import type { CobrancaLista } from './operacao/dominio.ts';
+import type { CobrancaLista, CompromissoLista } from './operacao/dominio.ts';
 
 const AGORA = '2026-11-26T12:00:00Z';
 const DENTRO = '2026-11-26T02:00:00Z'; // 10h atrás: dentro da janela de 24h
@@ -214,9 +214,25 @@ const plano = (planoId: string, casoId: string, estado: string): PlanoContatoPro
   atualizadoEm: DENTRO,
 });
 
+
+
+const comp = (id: number, casoId: string, extra: Partial<CompromissoLista> = {}): CompromissoLista => ({
+  id,
+  pedidoId: 'P1',
+  workspaceId: 's-demo',
+  casoId,
+  canal: 'email',
+  prometidoEm: DENTRO,
+  venceEm: '2026-11-27T12:00:00Z',
+  criadoEm: DENTRO,
+  daSessao: true,
+  ...extra,
+});
+
 const entradas = (extra: Partial<EntradasMesa> = {}): EntradasMesa => ({
   casos: [],
   cobrancas: [],
+  compromissos: [],
   revisao: [],
   planosPorCaso: new Map(),
   agora: AGORA,
@@ -304,4 +320,29 @@ describe('comporMesa', () => {
     expect(m.acompanhamentos).toEqual([]);
     expect(m.mudancas).toEqual([]);
   });
+
+  it('compromisso aberto entra em acompanhamento com prazo e deep link do caso', () => {
+    const m = comporMesa(
+      entradas({
+        casos: [casoDiv('P1:3', 'P1', { daSessao: true })],
+        compromissos: [comp(7, 'P1:3')],
+      }),
+    );
+    const item = m.acompanhamentos.find((i) => i.id === 'compromisso-7');
+    expect(item?.titulo).toBe('Retorno prometido pela transportadora');
+    expect(item?.detalhe).toContain('retorno prometido');
+    expect(item?.href).toBe('#/operacao/caso/P1%3A3');
+    expect(item?.em).toBe('2026-11-27T12:00:00Z');
+  });
+
+  it('compromisso vencido continua visivel ate a escada consumir', () => {
+    const m = comporMesa(
+      entradas({
+        casos: [casoDiv('P1:3', 'P1', { daSessao: true })],
+        compromissos: [comp(8, 'P1:3', { venceEm: '2026-11-26T11:00:00Z' })],
+      }),
+    );
+    expect(m.acompanhamentos.find((i) => i.id === 'compromisso-8')?.titulo).toBe('Retorno prometido vencido');
+  });
+
 });

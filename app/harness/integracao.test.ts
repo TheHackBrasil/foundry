@@ -53,7 +53,11 @@ import { criarServidorSmtp, type ServidorSmtp } from './servidor-smtp.js';
 
 const PEDIDO = '35260211222333000181550010000048211000004821';
 const EMAIL_TRANSP = 'ops@transp-sim.dev';
-const FONE_TRANSP = '+5511999990000';
+// O banco de teste nao e limpo entre runs e o contador de tentativas do dia
+// soma por destino E.164 entre workspaces (RF9): fone fixo reaproveitado
+// estourava o limite da politica na sexta execucao do mesmo dia.
+const DIGITOS_FONE = randomUUID().replace(/\D/g, '').padEnd(8, '0').slice(0, 8);
+const FONE_TRANSP = `+55119${DIGITOS_FONE}`;
 
 // --- doubles declarados ---------------------------------------------------------
 
@@ -278,8 +282,9 @@ describe('integracao: pendencia -> cobranca -> SMTP -> persona -> revisao -> fec
       expect((await b.store.cobrancaPorId(c1.cobrancaId))!.status).toBe('enviada');
 
       // A informacao chega para a contraparte. O retorno acontece na mesma
-      // thread, sem segunda cobranca: o compromisso segura a escada e o
-      // contato nao duplica.
+      // thread, sem segunda cobranca: a cobranca aberta continua a mesma e
+      // nenhum e-mail novo sai no tick (a escada que leria o compromisso
+      // e DBOS — coberta na Parte B, nao nesta rodada sobre PGlite).
       b.cenario.transportadora.dominio.avancar(13 * 3_600_000);
       const enviosAntes = b.smtp.recebidas.length;
       await verificarWorkspace(b.store, b.canal, new Date(), { horasSemAtualizacao: 1 });

@@ -1130,6 +1130,14 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
     },
   );
 
+  // Compromissos abertos da mesa permanente (spec 0019, RF15): mesma
+  // visibilidade dos casos e cobrancas, com marcacao explicita da seed.
+  app.get('/api/compromissos', async (req) => {
+    const sessao = store.paraWorkspace(req.workspace);
+    const compromissos = await sessao.listarCompromissosAbertos();
+    return { compromissos: compromissos.map((c) => ({ ...c, daSessao: c.workspaceId === req.workspace })) };
+  });
+
   // Cobrancas de status (spec 0010): a fila visivel mostra sessao + seed;
   // o envio e so da sessao dona, com janela anti-spam (RF5).
   app.get('/api/cobrancas', async (req) => {
