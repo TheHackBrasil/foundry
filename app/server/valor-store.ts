@@ -2,13 +2,17 @@
 // workspace na chave e nunca reescrevem events; os fatos sensiveis ao tempo
 // tambem sao espelhados no ledger pelas rotas.
 
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { AcaoSetor, DadoOperacional, DecisaoOperacional, NovaDecisaoInput } from '../shared/decisao.js';
 import { conclusaoExigeEvidencia, validarCampoOperacional, validarTipoDecisao } from '../shared/decisao.js';
 import type { CanalContato, Parte } from '../shared/model.js';
-import type { ContatoTransportadora, Transportadora, Viagem } from '../shared/transportadoras.js';
+import type { ContatoTransportadora, SolicitacaoViagem, Transportadora, Viagem } from '../shared/transportadoras.js';
 import { cnpjValido, normalizarCnpj } from '../shared/transportadoras.js';
 import type { Db } from './db.js';
+
+// 'workspace': so as solicitacoes do store; 'todos': a caixa IMAP do sistema,
+// que casa a thread da viagem em qualquer workspace pelo Message-ID.
+export type EscopoSolicitacaoViagem = 'workspace' | 'todos';
 
 export const DDL_VALOR = `
 CREATE TABLE IF NOT EXISTS dados_operacionais (
@@ -118,6 +122,36 @@ CREATE TABLE IF NOT EXISTS compartilhamentos_dossie (
   PRIMARY KEY (workspace_id, id)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS compartilhamentos_token ON compartilhamentos_dossie (token_hash);
+-- Solicitacao de posicao por viagem (spec 0020, RF33): a mensagem logica que
+-- cobre varias cargas da mesma viagem. Uma aberta por viagem, garantido por
+-- indice parcial; tentativas sobe a cada envio confirmado e ancora o
+-- Message-ID deterministico da thread.
+CREATE TABLE IF NOT EXISTS solicitacoes_viagem (
+  id BIGSERIAL,
+  workspace_id TEXT NOT NULL,
+  viagem_id TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pendente' CHECK (status IN ('pendente','pendente_envio','enviada','erro_envio','encerrada')),
+  message_id TEXT NULL,
+  segredo_msgid TEXT NULL,
+  motivo TEXT NULL,
+  tentativas INT NOT NULL DEFAULT 0,
+  criado_em TIMESTAMPTZ NOT NULL DEFAULT now(),
+  enviada_em TIMESTAMPTZ NULL,
+  PRIMARY KEY (workspace_id, id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS solicitacoes_viagem_aberta
+  ON solicitacoes_viagem (workspace_id, viagem_id) WHERE status IN ('pendente','pendente_envio','enviada');
+CREATE INDEX IF NOT EXISTS solicitacoes_viagem_msgid ON solicitacoes_viagem (message_id);
+-- Liga cada carga da viagem a cobranca propria dela dentro da solicitacao:
+-- a mensagem e uma so, a coleta de cada pedido continua individual.
+CREATE TABLE IF NOT EXISTS solicitacoes_viagem_cargas (
+  workspace_id TEXT NOT NULL,
+  solicitacao_id BIGINT NOT NULL,
+  pedido_id TEXT NOT NULL,
+  cobranca_id BIGINT NOT NULL,
+  associado_em TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (workspace_id, solicitacao_id, pedido_id)
+);
 `;
 
 function iso(v: unknown): string | null {
@@ -168,6 +202,20 @@ function paraContatoTransportadora(r: Record<string, unknown>): ContatoTransport
 
 function paraViagem(r: Record<string, unknown>): Viagem {
   return { id: String(r.id), workspaceId: String(r.workspace_id), transportadoraId: String(r.transportadora_id), codigo: String(r.codigo), tipo: String(r.tipo) as Viagem['tipo'], criadoEm: reqIso(r.criado_em) };
+}
+
+function paraSolicitacaoViagem(r: Record<string, unknown>): SolicitacaoViagem {
+  return {
+    id: Number(r.id),
+    workspaceId: String(r.workspace_id),
+    viagemId: String(r.viagem_id),
+    status: String(r.status) as SolicitacaoViagem['status'],
+    messageId: texto(r.message_id) ?? undefined,
+    motivo: texto(r.motivo) ?? undefined,
+    tentativas: Number(r.tentativas ?? 0),
+    criadaEm: reqIso(r.criado_em),
+    enviadaEm: iso(r.enviada_em) ?? undefined,
+  };
 }
 
 export class ValorStore {
@@ -359,6 +407,156 @@ export class ValorStore {
       [this.workspace, viagemId, pedidoId, chaveNfe],
     );
     return rows.length > 0;
+  }
+
+  async cargasDaViagem(viagemId: string): Promise<Array<{ pedidoId: string; chaveNfe: string | null }>> {
+    const rows = await this.db.query<Record<string, unknown>>(
+      `SELECT * FROM viagens_cargas WHERE workspace_id=$1 AND viagem_id=$2 ORDER BY associado_em`,
+      [this.workspace, viagemId],
+    );
+    return rows.map((r) => ({ pedidoId: String(r.pedido_id), chaveNfe: texto(r.chave_nfe) }));
+  }
+
+  // Cria a solicitacao aberta da viagem; idempotente pelo indice parcial: a
+  // corrida entre dois criadores cai no ON CONFLICT e rele a que ganhou
+  // (mesmo desenho de criarCobrancaPendente). Nunca fecha nem reabre nada:
+  // quem orquestra decide encerrar a anterior quando toda carga fechou.
+  async criarSolicitacaoViagem(viagemId: string): Promise<{ solicitacao: SolicitacaoViagem; criada: boolean }> {
+    const rows = await this.db.query<Record<string, unknown>>(
+      `INSERT INTO solicitacoes_viagem (workspace_id,viagem_id,segredo_msgid)
+       VALUES ($1,$2,$3)
+       ON CONFLICT (workspace_id, viagem_id) WHERE status IN ('pendente','pendente_envio','enviada')
+       DO NOTHING RETURNING *`,
+      [this.workspace, viagemId, randomBytes(8).toString('hex')],
+    );
+    if (rows.length > 0) return { solicitacao: paraSolicitacaoViagem(rows[0]!), criada: true };
+    const aberta = await this.solicitacaoAbertaDaViagem(viagemId);
+    if (aberta) return { solicitacao: aberta, criada: false };
+    // Corrida perdeu e a vencedora fechou entre o INSERT e a releitura.
+    return this.criarSolicitacaoViagem(viagemId);
+  }
+
+  async solicitacaoViagem(id: number): Promise<SolicitacaoViagem | null> {
+    const rows = await this.db.query<Record<string, unknown>>(
+      `SELECT * FROM solicitacoes_viagem WHERE workspace_id=$1 AND id=$2`,
+      [this.workspace, id],
+    );
+    return rows[0] ? paraSolicitacaoViagem(rows[0]) : null;
+  }
+
+  async solicitacaoAbertaDaViagem(viagemId: string): Promise<SolicitacaoViagem | null> {
+    const rows = await this.db.query<Record<string, unknown>>(
+      `SELECT * FROM solicitacoes_viagem WHERE workspace_id=$1 AND viagem_id=$2
+       AND status IN ('pendente','pendente_envio','enviada') ORDER BY id DESC LIMIT 1`,
+      [this.workspace, viagemId],
+    );
+    return rows[0] ? paraSolicitacaoViagem(rows[0]) : null;
+  }
+
+  async solicitacoesDaViagem(viagemId: string): Promise<SolicitacaoViagem[]> {
+    const rows = await this.db.query<Record<string, unknown>>(
+      `SELECT * FROM solicitacoes_viagem WHERE workspace_id=$1 AND viagem_id=$2 ORDER BY id DESC`,
+      [this.workspace, viagemId],
+    );
+    return rows.map(paraSolicitacaoViagem);
+  }
+
+  // Vinculo carga <-> cobranca dentro da solicitacao, idempotente: repetir a
+  // preparacao nao duplica a linha nem troca a cobranca ja ligada.
+  async vincularCargaSolicitacao(solicitacaoId: number, pedidoId: string, cobrancaId: number): Promise<void> {
+    await this.db.query(
+      `INSERT INTO solicitacoes_viagem_cargas (workspace_id,solicitacao_id,pedido_id,cobranca_id)
+       VALUES ($1,$2,$3,$4) ON CONFLICT (workspace_id,solicitacao_id,pedido_id) DO NOTHING`,
+      [this.workspace, solicitacaoId, pedidoId, cobrancaId],
+    );
+  }
+
+  async cargasDaSolicitacao(solicitacaoId: number): Promise<Array<{ pedidoId: string; cobrancaId: number }>> {
+    const rows = await this.db.query<Record<string, unknown>>(
+      `SELECT * FROM solicitacoes_viagem_cargas WHERE workspace_id=$1 AND solicitacao_id=$2 ORDER BY associado_em`,
+      [this.workspace, solicitacaoId],
+    );
+    return rows.map((r) => ({ pedidoId: String(r.pedido_id), cobrancaId: Number(r.cobranca_id) }));
+  }
+
+  async atualizarSolicitacaoViagem(
+    id: number,
+    campos: { status?: SolicitacaoViagem['status']; messageId?: string; motivo?: string; incrementarTentativa?: boolean; enviada?: boolean },
+  ): Promise<boolean> {
+    const sets: string[] = [];
+    const vals: unknown[] = [this.workspace, id];
+    let i = 3;
+    if (campos.status !== undefined) {
+      sets.push(`status = $${i++}`);
+      vals.push(campos.status);
+    }
+    if (campos.messageId !== undefined) {
+      sets.push(`message_id = $${i++}`);
+      vals.push(campos.messageId);
+    }
+    if (campos.motivo !== undefined) {
+      sets.push(`motivo = $${i++}`);
+      vals.push(campos.motivo);
+    }
+    if (campos.incrementarTentativa === true) sets.push('tentativas = tentativas + 1');
+    if (campos.enviada === true) sets.push('enviada_em = now()');
+    if (sets.length === 0) return false;
+    const rows = await this.db.query(
+      `UPDATE solicitacoes_viagem SET ${sets.join(', ')} WHERE workspace_id=$1 AND id=$2 RETURNING id`,
+      vals,
+    );
+    return rows.length > 0;
+  }
+
+  async encerrarSolicitacaoViagem(id: number): Promise<boolean> {
+    return this.atualizarSolicitacaoViagem(id, { status: 'encerrada' });
+  }
+
+  // Segredo do Message-ID da thread; a primeira leitura grava e as seguintes
+  // mantem, como no segredo da cobranca (spec 0017, T712).
+  async segredoDaSolicitacaoViagem(id: number): Promise<string | null> {
+    const rows = await this.db.query<{ segredo_msgid: string }>(
+      `UPDATE solicitacoes_viagem SET segredo_msgid = COALESCE(segredo_msgid, $3)
+       WHERE workspace_id=$1 AND id=$2 RETURNING segredo_msgid`,
+      [this.workspace, id, randomBytes(8).toString('hex')],
+    );
+    return rows[0]?.segredo_msgid ?? null;
+  }
+
+  // Matching resposta -> thread da viagem pelo Message-Id gravado no envio.
+  // Sem filtro de status: resposta tardia a thread encerrada ainda casa, e a
+  // satisfacao individual de cada cobranca decide o que vale (mesma regra da
+  // cobranca depois da expiracao, spec 0017 RF27).
+  async solicitacaoPorMessageId(messageId: string, escopo: EscopoSolicitacaoViagem = 'workspace'): Promise<SolicitacaoViagem | null> {
+    const rows = await this.db.query<Record<string, unknown>>(
+      `SELECT * FROM solicitacoes_viagem WHERE message_id=$1
+       AND ($2::text IS NULL OR workspace_id=$2) ORDER BY id DESC LIMIT 1`,
+      [messageId, escopo === 'todos' ? null : this.workspace],
+    );
+    return rows[0] ? paraSolicitacaoViagem(rows[0]) : null;
+  }
+
+  async solicitacaoPorSegredo(id: number, segredo: string, escopo: EscopoSolicitacaoViagem = 'workspace'): Promise<SolicitacaoViagem | null> {
+    const rows = await this.db.query<Record<string, unknown>>(
+      `SELECT * FROM solicitacoes_viagem WHERE id=$1 AND segredo_msgid=$2
+       AND ($3::text IS NULL OR workspace_id=$3)`,
+      [id, segredo, escopo === 'todos' ? null : this.workspace],
+    );
+    return rows[0] ? paraSolicitacaoViagem(rows[0]) : null;
+  }
+
+  // Referencia textual viagem:<codigo>: codigo nao e unico entre
+  // transportadoras, entao a resposta so casa quando exatamente uma
+  // solicitacao aberta aparece no recorte; mais de uma e ambiguidade.
+  async solicitacoesAbertasPorCodigoViagem(codigo: string): Promise<SolicitacaoViagem[]> {
+    const rows = await this.db.query<Record<string, unknown>>(
+      `SELECT s.* FROM solicitacoes_viagem s JOIN viagens v
+         ON v.workspace_id = s.workspace_id AND v.id = s.viagem_id
+       WHERE s.workspace_id=$1 AND v.codigo=$2 AND s.status IN ('pendente','pendente_envio','enviada')
+       ORDER BY s.id`,
+      [this.workspace, codigo],
+    );
+    return rows.map(paraSolicitacaoViagem);
   }
 
   async criarCompartilhamento(input: { casoId: string; pedidoId: string; criadoPor: string; expiraEm?: string | null }): Promise<{ id: string; token: string }> {
