@@ -11,7 +11,7 @@ import { verificarCadeia, type VerificacaoCadeia } from './chain.js';
 import { estadoEntrega, type EstadoEntrega } from './entrega.js';
 import { payloadPublico } from './comprovante.js';
 import { documentoComprovaEntrega, camposDoDocumento, eventoEDocumento } from './evidencia.js';
-import { TIPOS_DOCUMENTO, type CamposObservados, type Caso, type Evento, type Parte } from './model.js';
+import { CAMPOS_VIGIADOS, FONTES_DOCUMENTO, TIPOS_DOCUMENTO, type CamposObservados, type Caso, type Evento, type Parte } from './model.js';
 
 export interface EventoDossie {
   seq: number;
@@ -165,16 +165,42 @@ const ROTULO_DOC: Record<string, string> = {
   status_declarado: 'Declaração de status',
 };
 
-function declaracoesDoDossie(eventos: readonly Evento[]): DeclaracaoDossie[] {
+function fonteDoDocumento(ev: Evento): string {
+  const fonte = (ev.payload as { fonte?: unknown }).fonte;
+  // Fonte e vocabulario fechado, nao texto livre. Valor inesperado vira
+  // 'desconhecida' em vez de atravessar uma string potencialmente sensivel.
+  return typeof fonte === 'string' && (FONTES_DOCUMENTO as readonly string[]).includes(fonte) ? fonte : 'desconhecida';
+}
+
+// Campos declarados no dossie publico sao DTO explicito dos campos
+// operacionais vigiados. Mesmo que um evento malformado traga chave extra em
+// `campos`, ela nao atravessa; strings operacionais passam pela mesma
+// redacao de contato do restante do dossie.
+function camposDoDossie(campos: CamposObservados, compartilhado: boolean): CamposObservados {
+  if (!compartilhado) return campos;
+  const out: CamposObservados = {};
+  for (const campo of CAMPOS_VIGIADOS) {
+    const valor = campos[campo];
+    if (valor === undefined) continue;
+    if (campo === 'pesoTotal' || campo === 'volumes') {
+      if (typeof valor === 'number' && Number.isFinite(valor)) out[campo] = valor;
+    } else if (typeof valor === 'string') {
+      out[campo] = redigirTextoPublico(valor);
+    }
+  }
+  return out;
+}
+
+function declaracoesDoDossie(eventos: readonly Evento[], compartilhado: boolean): DeclaracaoDossie[] {
   const docs = new Set<string>(TIPOS_DOCUMENTO);
   return eventos
     .filter((ev) => docs.has(ev.tipo))
     .map((ev) => ({
       seq: ev.seq ?? 0,
       tipo: ev.tipo,
-      fonte: typeof (ev.payload as { fonte?: unknown }).fonte === 'string' ? String((ev.payload as { fonte?: unknown }).fonte) : 'desconhecida',
+      fonte: fonteDoDocumento(ev),
       ts: ev.ts,
-      campos: camposDoDocumento(ev),
+      campos: camposDoDossie(camposDoDocumento(ev), compartilhado),
       comprovaEntrega: documentoComprovaEntrega(ev),
     }));
 }
@@ -183,7 +209,7 @@ function documentosDoDossie(eventos: readonly Evento[]): DocumentoDossie[] {
   return eventos.filter(eventoEDocumento).map((ev) => ({
     seq: ev.seq ?? 0,
     tipo: ev.tipo,
-    fonte: typeof (ev.payload as { fonte?: unknown }).fonte === 'string' ? String((ev.payload as { fonte?: unknown }).fonte) : 'desconhecida',
+    fonte: fonteDoDocumento(ev),
     ts: ev.ts,
     rotulo: ROTULO_DOC[ev.tipo] ?? `Documento ${ev.tipo}`,
   }));
@@ -294,7 +320,7 @@ export function montarDossie(input: {
     narrativa: trilha
       .filter((e) => ['divergencia', 'pendencia_aberta', 'caso_atribuido', 'caso_resolvido', 'caso_reaberto', 'decisao_registrada', 'acao_concluida', 'comprovante_vinculado'].includes(e.tipo))
       .map((e) => `${e.ts}: ${e.resumo}`),
-    declaracoes: declaracoesDoDossie(input.eventos),
+    declaracoes: declaracoesDoDossie(input.eventos, input.compartilhado === true),
     documentos: documentosDoDossie(input.eventos),
     pendencias: pendenciasDoDossie(caso, entrega, decisoes, acoes).map(redigir),
     entrega,

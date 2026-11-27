@@ -138,6 +138,13 @@ describe('dossie compartilhado nao vaza sentinela em nenhum campo', () => {
     expect(dossie.trilha.find((e) => e.tipo === 'status_declarado')?.payloadOmitido).toBe(true);
     // Documento fiscal sem contato no payload segue visivel para a narrativa.
     expect(dossie.trilha.find((e) => e.tipo === 'nfe')?.payloadOmitido).toBeUndefined();
+    // Mesmo um evento malformado com contato dentro de `campos` nao atravessa
+    // as declaracoes publicas: so os campos vigiados entram, redigidos.
+    const malformado = ev('planilha', { fonte: 'planilha', campos: { status: `pendente ${EMAIL}`, extra: EMAIL }, dados: {} });
+    const publicoMalformado = montarDossie({ caso: casoSentinela(), eventos: [malformado], decisoes: [], acoes: [], compartilhado: true });
+    expect(JSON.stringify(publicoMalformado.declaracoes)).not.toContain(EMAIL);
+    expect(publicoMalformado.declaracoes[0]!.campos.status).toContain('[e-mail redigido]');
+    expect(JSON.stringify(publicoMalformado.declaracoes[0]!.campos)).not.toContain('extra');
     // workspaceId das decisoes/acoes internas nao atravessa o DTO.
     expect(json).not.toContain('"workspaceId"');
     expect(json).not.toContain('ws-sentinela-interna');
