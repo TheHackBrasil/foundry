@@ -12,11 +12,11 @@ const item = (extra: Partial<ItemFilaOperacional> = {}): ItemFilaOperacional => 
   problema: 'Entrega declarada sem comprovante',
   prazo: '2026-11-27T12:00:00Z',
   responsavel: 'transportadora',
-  ultimaAcao: '2026-11-27T10:00:00Z',
+  ultimaAcao: 'pendencia_aberta',
   decisaoHumanaPendente: true,
   janelaOperacional: null,
   cta: 'vincular_comprovante',
-  fontesIncompletas: ['cte'],
+  fontesIncompletas: ['cte_ausente', 'janela_operacional_desconhecida'],
   motivoPrioridade: ['há uma decisão humana pendente', 'o prazo está vencido'],
   prioridade: {
     pontuacao: 180,
@@ -39,11 +39,14 @@ describe('adaptação da fila server-side', () => {
     expect(v.cta.href).toBe('#/casos/caso/caso-1');
     expect(v.nivel).toBe('decisao_vencida');
     expect(v.prazo?.vencido).toBe(true);
+    expect(v.ultimaAcao).toBe('Última atualização: pendência aberta');
   });
 
   it('marca fontes incompletas como detalhe explícito', () => {
     const v = adaptarItemFilaServidor(item());
-    expect(v.detalhe).toContain('Fontes ainda incompletas: cte');
+    expect(v.detalhe).toContain('Fontes ainda incompletas: CT-e ainda não recebido; janela de recebimento ainda não informada');
+    expect(v.detalhe).not.toContain('cte_ausente');
+    expect(v.detalhe).not.toContain('janela_operacional_desconhecida');
   });
 
   it('mantém aviso de configuração consolidado com destino de correção', () => {
@@ -51,12 +54,14 @@ describe('adaptação da fila server-side', () => {
       codigo: 'smtp_ausente',
       titulo: 'SMTP ausente',
       detalhe: 'Cobranças não saem sem SMTP.',
-      destinoCorrecao: '#/admin',
+      destinoCorrecao: '#/parceiros',
       pedidosAfetados: ['P1', 'P2'],
       ocorrencias: 4,
     });
     expect(v.quantas).toBe(4);
-    expect(v.cta.href).toBe('#/admin');
+    expect(v.cta.href).toBe('#/parceiros');
+    expect(v.detalhe).toContain('Cadastre ou revise o contato da transportadora em Parceiros');
+    expect(v.detalhe).not.toContain('#/parceiros');
     expect(v.detalhe).toContain('2 pedidos afetados');
   });
 });

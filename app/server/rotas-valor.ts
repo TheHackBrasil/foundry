@@ -141,14 +141,18 @@ export function registrarRotasValor(app: FastifyInstance, ctx: Ctx): void {
       const dados = await valorWs.dadosOperacionais(p.pedidoId);
       const dado = (campo: string) => dados.find((d) => d.campo === campo)?.valor ?? null;
       const casos = projetarCasos(eventos).filter((c) => c.status !== 'resolvido');
-      for (const cob of cobrancas.filter((c) => c.pedidoId === p.pedidoId && c.status === 'pendente_envio')) {
-        const smtp = /SMTP nao configurado/i.test(cob.motivo ?? '');
-        avisosBrutos.push({
-          codigo: smtp ? 'smtp_ausente' : 'contato_email_ausente',
-          detalhe: cob.motivo ?? 'cobrança pendente de envio',
-          destinoCorrecao: smtp ? 'servidor:SMTP_HOST,SMTP_FROM' : '#/operacao',
-          pedidoId: p.pedidoId,
-        });
+      // Exemplos publicos da seed sao somente leitura para o visitante: uma
+      // falha de contato neles nao pode virar tarefa de correcao da sessao.
+      if (p.workspaceId !== ctx.seedWs) {
+        for (const cob of cobrancas.filter((c) => c.pedidoId === p.pedidoId && c.status === 'pendente_envio')) {
+          const smtp = /SMTP nao configurado/i.test(cob.motivo ?? '');
+          avisosBrutos.push({
+            codigo: smtp ? 'smtp_ausente' : 'contato_email_ausente',
+            detalhe: cob.motivo ?? 'cobrança pendente de envio',
+            destinoCorrecao: smtp ? 'servidor:SMTP_HOST,SMTP_FROM' : '#/parceiros',
+            pedidoId: p.pedidoId,
+          });
+        }
       }
       for (const caso of casos) {
         const decisoes = await valorWs.decisoesDoCaso(caso.id);

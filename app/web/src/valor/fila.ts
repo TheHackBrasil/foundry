@@ -29,11 +29,51 @@ function nivelVisual(item: ItemFilaOperacional): NivelPrioridade {
   return 'decisao';
 }
 
+
+const ROTULO_FONTE_INCOMPLETA: Record<string, string> = {
+  cte_ausente: 'CT-e ainda não recebido',
+  janela_operacional_desconhecida: 'janela de recebimento ainda não informada',
+};
+
+function fontesIncompletasLegiveis(fontes: readonly string[]): string[] {
+  const vistos = new Set<string>();
+  for (const fonte of fontes) {
+    // Fallback seguro: codigo novo do servidor nunca vaza como enum na fila.
+    vistos.add(ROTULO_FONTE_INCOMPLETA[fonte] ?? 'uma fonte operacional ainda não informada');
+  }
+  return [...vistos];
+}
+
+const ROTULO_ULTIMA_ACAO: Record<string, string> = {
+  divergencia: 'divergência registrada',
+  pendencia_aberta: 'pendência aberta',
+  status_declarado: 'declaração de status recebida',
+  cobranca_enviada: 'cobrança enviada',
+  resposta_cobranca: 'resposta da transportadora recebida',
+  retorno_vencido: 'retorno prometido vencido',
+  decisao_registrada: 'decisão operacional registrada',
+  acao_setor: 'ação operacional criada',
+  acao_ciencia: 'ciência registrada',
+  acao_concluida: 'ação concluída',
+  comprovante_vinculado: 'comprovante vinculado',
+  caso_resolvido: 'caso concluído',
+  carga_associada: 'carga associada à viagem',
+  nfe: 'NF-e recebida',
+  cte: 'CT-e recebido',
+  cce: 'carta de correção recebida',
+  planilha: 'planilha recebida',
+  pdf: 'documento PDF recebido',
+};
+
+function ultimaAcaoLegivel(tipo: string): string {
+  return ROTULO_ULTIMA_ACAO[tipo] ?? 'atualização operacional registrada';
+}
+
 function detalheDoItem(item: ItemFilaOperacional): string {
   const partes = [`Pedido ${chaveCurta(item.pedidoId)}.`];
   if (item.destino && item.destino !== item.empresa) partes.push(`Destino: ${item.destino}.`);
   if (item.fontesIncompletas.length > 0) {
-    partes.push(`Fontes ainda incompletas: ${item.fontesIncompletas.join(', ')}.`);
+    partes.push(`Fontes ainda incompletas: ${fontesIncompletasLegiveis(item.fontesIncompletas).join('; ')}.`);
   }
   return partes.join(' ');
 }
@@ -56,7 +96,7 @@ export function adaptarItemFilaServidor(item: ItemFilaOperacional): ItemTrabalho
         }
       : null,
     responsavel: item.responsavel,
-    ultimaAcao: item.ultimaAcao ? `Último evento conhecido: ${item.ultimaAcao}` : null,
+    ultimaAcao: item.ultimaAcao ? `Última atualização: ${ultimaAcaoLegivel(item.ultimaAcao)}` : null,
     motivoPrioridade: item.motivoPrioridade.length > 0 ? item.motivoPrioridade.join('; ') : 'Prioridade informada pelo servidor sem motivo legível.',
     cta: {
       rotulo: ctaRotulo,
@@ -67,12 +107,18 @@ export function adaptarItemFilaServidor(item: ItemFilaOperacional): ItemTrabalho
   };
 }
 
+function correcaoLegivel(destino: string): string {
+  if (destino === 'servidor:SMTP_HOST,SMTP_FROM') return 'Corrija SMTP_HOST e SMTP_FROM no servidor.';
+  if (destino === '#/parceiros') return 'Cadastre ou revise o contato da transportadora em Parceiros.';
+  return 'Abra a superfície de correção indicada.';
+}
+
 export function adaptarAvisoServidor(aviso: AvisoConfiguracaoConsolidado): AvisoConfig {
   const destinoEhLink = aviso.destinoCorrecao.startsWith('#/');
   const pedidos = aviso.pedidosAfetados.length;
   return {
     titulo: aviso.titulo,
-    detalhe: `${aviso.detalhe} ${pedidos} ${pedidos === 1 ? 'pedido afetado' : 'pedidos afetados'}. Correção: ${aviso.destinoCorrecao}.`,
+    detalhe: `${aviso.detalhe} ${pedidos} ${pedidos === 1 ? 'pedido afetado' : 'pedidos afetados'}. ${correcaoLegivel(aviso.destinoCorrecao)}`,
     quantas: aviso.ocorrencias,
     cta: {
       rotulo: destinoEhLink ? 'Abrir correção' : 'Ver cobranças afetadas',

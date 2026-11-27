@@ -250,6 +250,14 @@
 
 @media (max-width: 420px) {
   .op-dupla { grid-template-columns: 1fr; }
+
+  /* O selo longo de somente leitura ocupa a propria linha e quebra texto;
+     nunca fica cortado na borda do caso em 320/390 px. */
+  .op-caso-topo > .pilula-sutil {
+    flex-basis: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 
 .op-fat-lista {
