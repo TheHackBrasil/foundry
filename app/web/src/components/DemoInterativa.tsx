@@ -26,7 +26,7 @@ export function DemoInterativa({ aoAnunciar }: { aoAnunciar: (texto: string) => 
       setCenario(c);
       setEstado('ok');
     } catch (e) {
-      if (e instanceof ErroApi && e.status === 404) setEstado('sem_cenario');
+      if (e instanceof ErroApi && (e.status === 404 || e.status === 403)) setEstado('sem_cenario');
       else {
         setErro(mensagemDe(e));
         setEstado('erro');
