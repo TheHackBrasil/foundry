@@ -247,3 +247,86 @@ describe('spec 0017 T711: cobranca uma vez por caso de pendencia aberto', () => 
     expect(await cobrancas(store)).toHaveLength(1);
   });
 });
+
+// Costuras da spec 0019 no tick: o retorno prometido vencido vira evento
+// uma vez (RF5) e o caso fechado cancela o que ainda nao saiu (RF7).
+describe('spec 0019: retorno vencido e fechamento do caso no tick', () => {
+  it('compromisso vencido grava retorno_vencido uma vez', async () => {
+    const store = ws('retorno-venc');
+    await nfe(store, ha(1));
+    await store.criarCompromisso({
+      pedidoId: PEDIDO,
+      casoId: 'caso:x',
+      canal: 'email',
+      venceEm: new Date(Date.now() - 1000).toISOString(),
+    });
+    await tick(store);
+    const eventos = await store.eventosDoPedido(PEDIDO);
+    expect(eventos.filter((e) => e.tipo === 'retorno_vencido')).toHaveLength(1);
+    await tick(store);
+    expect((await store.eventosDoPedido(PEDIDO)).filter((e) => e.tipo === 'retorno_vencido')).toHaveLength(1);
+  });
+
+  it('caso resolvido cancela cobranca pendente e compromisso aberto dele', async () => {
+    const store = ws('cancela-fechado');
+    await nfe(store, ha(48));
+    await tick(store); // abre pendencia e a cobranca pendente do caso
+    const caso = projetarCasos(await store.eventosDoPedido(PEDIDO)).find((c) => c.origem === 'pendencia')!;
+    const [cobranca] = await cobrancas(store);
+    expect(cobranca!.casoId).toBe(caso.id);
+    expect(['pendente', 'pendente_envio']).toContain(cobranca!.status);
+    await store.criarCompromisso({
+      pedidoId: PEDIDO,
+      casoId: caso.id,
+      canal: 'email',
+      venceEm: daqui(24).toISOString(),
+    });
+
+    await store.append(PEDIDO, 'caso_resolvido', { casoId: caso.id, texto: 'transportadora respondeu' });
+    await tick(store);
+
+    const fechada = await store.cobrancaPorId(cobranca!.id);
+    expect(fechada?.status).toBe('cancelada');
+    expect(fechada?.motivo).toBe('caso_fechado');
+    expect(await store.compromissosAbertosDoPedido(PEDIDO)).toHaveLength(0);
+    const eventos = await store.eventosDoPedido(PEDIDO);
+    expect(
+      eventos.some(
+        (e) => e.tipo === 'cobranca_cancelada' && e.payload['cobrancaId'] === cobranca!.id && e.payload['casoId'] === caso.id,
+      ),
+    ).toBe(true);
+    // idempotente: mais ticks nao repetem o cancelamento
+    await tick(store);
+    expect((await store.eventosDoPedido(PEDIDO)).filter((e) => e.tipo === 'cobranca_cancelada')).toHaveLength(1);
+  });
+
+  it('mesmo episodio parado nao reabre; documento depois da resolucao e recorrencia', async () => {
+    const store = ws('pend-recorre');
+    await nfe(store, ha(48));
+    await tick(store);
+    const caso = projetarCasos(await store.eventosDoPedido(PEDIDO)).find((c) => c.origem === 'pendencia')!;
+    await store.append(PEDIDO, 'caso_resolvido', { casoId: caso.id, texto: 'resolvido fora do sistema' });
+
+    // Mesmo episodio ainda parado: a resolucao manual vale, nao reabre.
+    await tick(store);
+    let depois = projetarCasos(await store.eventosDoPedido(PEDIDO)).find((c) => c.id === caso.id)!;
+    expect(depois.status).toBe('resolvido');
+    expect(depois.recorrencias ?? 0).toBe(0);
+
+    // Episodio novo: chegou documento, o pedido parou de novo — a mesma
+    // excecao canonica volta e reabre o caso principal.
+    await store.append(PEDIDO, 'status_declarado', {
+      fonte: 'email_transportadora',
+      campos: { status: 'em_transito' },
+      dados: {},
+    });
+    await tick(store, daqui(48));
+    depois = projetarCasos(await store.eventosDoPedido(PEDIDO)).find((c) => c.id === caso.id)!;
+    expect(depois.status).toBe('aberto');
+    expect(depois.ciclos).toBe(1);
+    expect(depois.recorrencias).toBe(1);
+    const evs = await store.eventosDoPedido(PEDIDO);
+    expect(evs.filter((e) => e.tipo === 'pendencia_aberta')).toHaveLength(1); // sem duplicata
+    expect(evs.filter((e) => e.tipo === 'caso_recorrencia')).toHaveLength(1);
+  });
+});

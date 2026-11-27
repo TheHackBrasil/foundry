@@ -4,7 +4,7 @@
 import { randomBytes } from 'node:crypto';
 import { GENESIS_HASH, hashEvento, verificarCadeia, type VerificacaoCadeia } from '../shared/chain.js';
 import { TIPOS_DOCUMENTO } from '../shared/model.js';
-import type { CanalContato, Cobranca, Contato, Evento, ItemRevisao, Parte, PropostaMapeamento } from '../shared/model.js';
+import type { CanalContato, Cobranca, Compromisso, Contato, Evento, ItemRevisao, Parte, PropostaMapeamento } from '../shared/model.js';
 import type { EstadoKillSwitch } from '../operador/politica.js';
 import { CONTATOS_SEED } from './contatos.js';
 import type { Db } from './db.js';
@@ -139,6 +139,44 @@ CREATE INDEX IF NOT EXISTS cobrancas_msgid ON cobrancas (workspace_id, message_i
 ALTER TABLE cobrancas ADD COLUMN IF NOT EXISTS caso_id TEXT NULL;
 ALTER TABLE cobrancas ADD COLUMN IF NOT EXISTS segredo_msgid TEXT NULL;
 CREATE INDEX IF NOT EXISTS cobrancas_msgid_global ON cobrancas (message_id);
+
+-- Spec 0019, RF8: uma cobranca aberta por pedido e garantia do banco, nao
+-- so da aplicacao. O indice parcial cobre so os status abertos; base com
+-- duplicata antiga e deduplicada (fecha a mais velha como 'cancelada')
+-- antes do indice subir, senao o CREATE UNIQUE falharia. Status novos que
+-- contarem como aberta precisam entrar nos dois lugares.
+UPDATE cobrancas SET status = 'cancelada', motivo = 'dedupe_cobranca_aberta'
+  WHERE id IN (
+    SELECT id FROM (
+      SELECT id, row_number() OVER (PARTITION BY workspace_id, pedido_id ORDER BY id DESC) AS rn
+      FROM cobrancas WHERE status IN ('pendente','pendente_envio','enviada')
+    ) t WHERE rn > 1
+  );
+CREATE UNIQUE INDEX IF NOT EXISTS cobrancas_aberta_unica
+  ON cobrancas (workspace_id, pedido_id) WHERE status IN ('pendente','pendente_envio','enviada');
+
+-- Compromissos de retorno (spec 0019, RF4-RF5): a promessa da contraparte
+-- com vencimento, evidencia e o vinculo com a cobranca ou tentativa que a
+-- pediu. Aberto = encerrado_em nulo. vencido_em marca o retorno_vencido ja
+-- gravado; consumido_em marca a escalada ja feita pela escada; os dois
+-- impedem evento e escalada duplicados.
+CREATE TABLE IF NOT EXISTS compromissos (
+  id             BIGSERIAL PRIMARY KEY,
+  workspace_id   TEXT NOT NULL DEFAULT 'seed',
+  pedido_id      TEXT NOT NULL,
+  cobranca_id    BIGINT NULL,
+  caso_id        TEXT NULL,
+  tentativa_chave TEXT NULL,
+  canal          TEXT NOT NULL,
+  evidencia_hash TEXT NULL,
+  prometido_em   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  vence_em       TIMESTAMPTZ NOT NULL,
+  vencido_em     TIMESTAMPTZ NULL,
+  consumido_em   TIMESTAMPTZ NULL,
+  encerrado_em   TIMESTAMPTZ NULL,
+  criado_em      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS compromissos_abertos ON compromissos (workspace_id, pedido_id) WHERE encerrado_em IS NULL;
 
 -- Evidencias (spec 0010): o .eml bruto que gerou um status_declarado fica
 -- enderecado pelo proprio hash (emlHash do claim). Nao entra em rota publica
@@ -583,11 +621,14 @@ export class LedgerStore {
     expiraEm: Date,
     casoId: string | null = null,
   ): Promise<{ cobranca: Cobranca; criada: boolean }> {
-    const aberta = await this.cobrancaAbertaDoPedido(pedidoId);
-    if (aberta) return { cobranca: aberta, criada: false };
+    // RF8: a unicidade e do indice parcial, nao de um check-then-insert — a
+    // corrida entre dois criadores nao consegue abrir duas cobrancas. O
+    // perdedor cai no ON CONFLICT e rele a aberta que ganhou.
     const rows = await this.db.query<Record<string, unknown>>(
       `INSERT INTO cobrancas (workspace_id, pedido_id, contato_id, destinatario, expira_em, criada_em, caso_id, segredo_msgid)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       ON CONFLICT (workspace_id, pedido_id) WHERE status IN ('pendente','pendente_envio','enviada')
+       DO NOTHING RETURNING *`,
       [
         this.workspace,
         pedidoId,
@@ -599,7 +640,13 @@ export class LedgerStore {
         randomBytes(8).toString('hex'),
       ],
     );
-    return { cobranca: this.cobrancaRow(rows[0]!), criada: true };
+    if (rows.length > 0) return { cobranca: this.cobrancaRow(rows[0]!), criada: true };
+    const aberta = await this.cobrancaAbertaDoPedido(pedidoId);
+    if (aberta) return { cobranca: aberta, criada: false };
+    // Corrida perdeu e a vencedora ja fechou (cancelada, respondida ou
+    // expirada entre o INSERT e a releitura): tenta criar de novo; agora
+    // o indice nao segura mais linha aberta e o insert passa.
+    return this.criarCobrancaPendente(pedidoId, contatoId, destinatario, expiraEm, casoId);
   }
 
   // Spec 0017, RF13: o caso ja teve a sua cobranca, em qualquer status. O
@@ -1022,13 +1069,149 @@ export class LedgerStore {
     return rows[0] ? this.cobrancaRow(rows[0]) : null;
   }
 
-  // Resposta de canal sem assinatura ainda na revisao: pausa a escada (RF18).
+  // Resposta de canal sem assinatura ainda na revisao: pausa a escada
+  // (RF18 da spec 0017; e-mail entra junto, spec 0019 RF9).
   async declaracaoEmRevisao(pedidoId: string): Promise<boolean> {
     const rows = await this.db.query(
       `SELECT 1 AS n FROM review_queue WHERE workspace_id = $1 AND status = 'pendente'
        AND payload->>'pedidoId' = $2 AND payload->>'fonte' = ANY($3::text[]) LIMIT 1`,
-      [this.workspace, pedidoId, ['whatsapp_transportadora', 'ligacao_transportadora']],
+      [this.workspace, pedidoId, ['whatsapp_transportadora', 'ligacao_transportadora', 'email_transportadora']],
     );
     return rows.length > 0;
+  }
+
+  // Compromissos de retorno (spec 0019, RF4-RF5).
+  private compromissoRow(r: Record<string, unknown>): Compromisso {
+    return {
+      id: r['id'] as number,
+      pedidoId: r['pedido_id'] as string,
+      workspaceId: r['workspace_id'] as string,
+      cobrancaId: r['cobranca_id'] === null || r['cobranca_id'] === undefined ? undefined : Number(r['cobranca_id']),
+      casoId: (r['caso_id'] as string | null) ?? undefined,
+      tentativaChave: (r['tentativa_chave'] as string | null) ?? undefined,
+      canal: r['canal'] as string,
+      evidenciaHash: (r['evidencia_hash'] as string | null) ?? undefined,
+      prometidoEm: new Date(r['prometido_em'] as string).toISOString(),
+      venceEm: new Date(r['vence_em'] as string).toISOString(),
+      vencidoEm: r['vencido_em'] ? new Date(r['vencido_em'] as string).toISOString() : undefined,
+      consumidoEm: r['consumido_em'] ? new Date(r['consumido_em'] as string).toISOString() : undefined,
+      encerradoEm: r['encerrado_em'] ? new Date(r['encerrado_em'] as string).toISOString() : undefined,
+      criadoEm: new Date(r['criado_em'] as string).toISOString(),
+    };
+  }
+
+  // Promessa mais nova substitui a aberta do mesmo caso (ou do pedido,
+  // quando a promessa nao aponta caso): encerra as anteriores e insere.
+  async criarCompromisso(c: {
+    pedidoId: string;
+    cobrancaId?: number | null;
+    casoId?: string | null;
+    tentativaChave?: string | null;
+    canal: string;
+    evidenciaHash?: string | null;
+    venceEm: string;
+  }): Promise<Compromisso> {
+    await this.db.query(
+      `UPDATE compromissos SET encerrado_em = now()
+       WHERE workspace_id = $1 AND pedido_id = $2 AND encerrado_em IS NULL
+         AND caso_id IS NOT DISTINCT FROM $3`,
+      [this.workspace, c.pedidoId, c.casoId ?? null],
+    );
+    const rows = await this.db.query<Record<string, unknown>>(
+      `INSERT INTO compromissos (workspace_id, pedido_id, cobranca_id, caso_id, tentativa_chave, canal, evidencia_hash, vence_em)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
+      [
+        this.workspace,
+        c.pedidoId,
+        c.cobrancaId ?? null,
+        c.casoId ?? null,
+        c.tentativaChave ?? null,
+        c.canal,
+        c.evidenciaHash ?? null,
+        c.venceEm,
+      ],
+    );
+    return this.compromissoRow(rows[0]!);
+  }
+
+  async compromissosAbertosDoPedido(pedidoId: string): Promise<Compromisso[]> {
+    const rows = await this.db.query<Record<string, unknown>>(
+      `SELECT * FROM compromissos WHERE workspace_id = $1 AND pedido_id = $2 AND encerrado_em IS NULL ORDER BY id`,
+      [this.workspace, pedidoId],
+    );
+    return rows.map((r) => this.compromissoRow(r));
+  }
+
+  // Compromissos do caso (ou do pedido sem caso), abertos; a linha do
+  // tempo do caso e a API de detalhe leem daqui.
+  async compromissosDoCaso(pedidoId: string, casoId: string): Promise<Compromisso[]> {
+    const rows = await this.db.query<Record<string, unknown>>(
+      `SELECT * FROM compromissos WHERE workspace_id = $1 AND pedido_id = $2 AND encerrado_em IS NULL
+       AND (caso_id = $3 OR caso_id IS NULL) ORDER BY id`,
+      [this.workspace, pedidoId, casoId],
+    );
+    return rows.map((r) => this.compromissoRow(r));
+  }
+
+  async encerrarCompromisso(id: number): Promise<void> {
+    await this.db.query(
+      `UPDATE compromissos SET encerrado_em = now() WHERE workspace_id = $1 AND id = $2 AND encerrado_em IS NULL`,
+      [this.workspace, id],
+    );
+  }
+
+  // Satisfacao da cobranca encerra as promessas ligadas a ela; fechamento
+  // do caso encerra as do caso e as do pedido sem caso (RF7).
+  async encerrarCompromissosDaCobranca(cobrancaId: number): Promise<void> {
+    await this.db.query(
+      `UPDATE compromissos SET encerrado_em = now() WHERE workspace_id = $1 AND cobranca_id = $2 AND encerrado_em IS NULL`,
+      [this.workspace, cobrancaId],
+    );
+  }
+
+  async encerrarCompromissosDoCaso(pedidoId: string, casoId: string): Promise<void> {
+    await this.db.query(
+      `UPDATE compromissos SET encerrado_em = now()
+       WHERE workspace_id = $1 AND pedido_id = $2 AND encerrado_em IS NULL
+         AND (caso_id = $3 OR caso_id IS NULL)`,
+      [this.workspace, pedidoId, casoId],
+    );
+  }
+
+  // Vencimento com evidencia (RF5): marca vencido_em e devolve as linhas;
+  // uma so passa pelo filtro, entao retorno_vencido nao sai duplicado.
+  async vencerCompromissos(agora: Date): Promise<Compromisso[]> {
+    const rows = await this.db.query<Record<string, unknown>>(
+      `UPDATE compromissos SET vencido_em = now()
+       WHERE workspace_id = $1 AND encerrado_em IS NULL AND vencido_em IS NULL AND vence_em <= $2
+       RETURNING *`,
+      [this.workspace, agora.toISOString()],
+    );
+    return rows.map((r) => this.compromissoRow(r)).sort((a, b) => a.id - b.id);
+  }
+
+  // consumido_em + encerrado_em: a escada ja subiu por este vencimento, o
+  // compromisso cumpriu o papel e fecha o ciclo — a leitura seguinte ve
+  // 'nenhuma' e a mesma promessa nao escala duas vezes.
+  async consumirCompromissosVencidos(ids: number[]): Promise<void> {
+    if (ids.length === 0) return;
+    await this.db.query(
+      `UPDATE compromissos SET consumido_em = now(), encerrado_em = now()
+       WHERE workspace_id = $1 AND id = ANY($2) AND encerrado_em IS NULL AND consumido_em IS NULL`,
+      [this.workspace, ids],
+    );
+  }
+
+  // RF7: o caso fechou: cobrancas pendentes dele (esperando aprovacao ou
+  // envio) viram 'cancelada', terminal. Enviadas continuam aguardando o
+  // prazo natural; devolve as canceladas para o evento cobranca_cancelada.
+  async cancelarCobrancasPendentesDoCaso(pedidoId: string, casoId: string): Promise<Cobranca[]> {
+    const rows = await this.db.query<Record<string, unknown>>(
+      `UPDATE cobrancas SET status = 'cancelada', motivo = 'caso_fechado'
+       WHERE workspace_id = $1 AND pedido_id = $2 AND caso_id = $3
+         AND status IN ('pendente','pendente_envio') RETURNING *`,
+      [this.workspace, pedidoId, casoId],
+    );
+    return rows.map((r) => this.cobrancaRow(r));
   }
 }

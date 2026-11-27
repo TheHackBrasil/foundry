@@ -189,7 +189,12 @@ describe('spec 0017 T713: IMAP casa a cobranca de qualquer workspace so pelo Mes
     // A caixa IMAP e do sistema: chega pelo store da seed.
     const ok = await responderImap(seed, new CanalSSE(), emlResposta({ inReplyTo: messageId }), { resolverDkim, extrator });
     expect(ok).toBe(true);
-    expect((await sessao.cobrancaPorId(cobranca.id))!.status).toBe('respondida');
+    // Spec 0019 (RF2): o recebimento e registrado no workspace dono, mas a
+    // cobranca so fecha quando a declaracao e aceita — aqui ela espera a
+    // revisao e segue expirada.
+    expect((await sessao.cobrancaPorId(cobranca.id))!.status).toBe('expirada');
+    const eventosSessao = await sessao.eventosDoPedido(CHAVE);
+    expect(eventosSessao.some((e) => e.tipo === 'resposta_cobranca')).toBe(true);
     const fila = await sessao.listarRevisao();
     expect(fila).toHaveLength(1);
     expect(fila[0]!['motivo']).toBe('dkim_nao_verificado');

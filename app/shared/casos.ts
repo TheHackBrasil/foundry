@@ -2,6 +2,7 @@
 // 'divergencia' ou 'pendencia_aberta' (id = pedidoId:seq) e transita pelos
 // eventos caso_*. Nenhum estado mutavel: reimportar a trilha reproduz tudo.
 
+import { projetarExcecoes } from './excecoes.js';
 import {
   TIPOS_DOCUMENTO,
   type Caso,
@@ -45,6 +46,7 @@ function abrirCaso(ev: Evento): Caso {
         : undefined,
     abertoEm: ev.ts,
     ciclos: 0,
+    recorrencias: 0,
   };
 }
 
@@ -79,6 +81,19 @@ export function projetarCasos(eventos: Evento[]): Caso[] {
         caso.resolvidoEm = undefined;
         caso.resolucao = undefined;
         delete caso.resolvidoPor;
+        break;
+      case 'caso_recorrencia':
+        // Spec 0019, RF12: a mesma excecao canonica voltou. Sobre caso
+        // ativo so agrega; sobre caso resolvido reabre o principal (mais um
+        // ciclo), a resolucao anterior fica no historico do ledger.
+        caso.recorrencias = (caso.recorrencias ?? 0) + 1;
+        if (caso.status === 'resolvido') {
+          caso.status = 'aberto';
+          caso.resolvidoEm = undefined;
+          caso.resolucao = undefined;
+          delete caso.resolvidoPor;
+          caso.ciclos += 1;
+        }
         break;
       case 'caso_resposta_parceiro':
         caso.ultimaRespostaParceiro = {
@@ -130,12 +145,25 @@ function fecha(regra: RegraFechamento, ev: Evento): boolean {
 }
 
 // casoId -> seq da abertura ou da ultima reabertura do caso de pendencia.
+// caso_recorrencia reabre caso resolvido (spec 0019, RF12), entao tambem
+// move o inicio — o mesmo documento nao fecha o caso duas vezes.
 function inicioDosCasos(eventos: Evento[]): Map<string, number> {
   const desde = new Map<string, number>();
+  const resolvido = new Set<string>();
   for (const ev of eventos) {
     const id = ev.tipo === 'pendencia_aberta' ? `${ev.pedidoId}:${ev.seq}` : (ev.payload as PayloadCaso).casoId;
-    const conta = ev.tipo === 'pendencia_aberta' || (ev.tipo === 'caso_reaberto' && typeof id === 'string' && desde.has(id));
-    if (conta && typeof id === 'string') desde.set(id, ev.seq ?? 0);
+    if (ev.tipo === 'pendencia_aberta' && typeof id === 'string') {
+      desde.set(id, ev.seq ?? 0);
+      resolvido.delete(id);
+      continue;
+    }
+    if (typeof id !== 'string' || !desde.has(id)) continue;
+    if (ev.tipo === 'caso_resolvido' || (ev.tipo === 'caso_resposta_parceiro' && (ev.payload as PayloadCaso).acao !== 'contestar')) {
+      resolvido.add(id);
+    } else if (ev.tipo === 'caso_reaberto' || (ev.tipo === 'caso_recorrencia' && resolvido.has(id)) || (ev.tipo === 'caso_resposta_parceiro' && (ev.payload as PayloadCaso).acao === 'contestar')) {
+      desde.set(id, ev.seq ?? 0);
+      resolvido.delete(id);
+    }
   }
   return desde;
 }
@@ -171,12 +199,16 @@ export function tokenDoCaso(eventos: Evento[], caso: Caso): string | undefined {
 const ms = (a: string, b: string): number => new Date(b).getTime() - new Date(a).getTime();
 
 // Metricas so de eventos (RF6): medias por caso e taxa por pedido.
+// Spec 0019, RF13: excecoes* contam a projecao consolidada (uma por
+// identidade canonica); casos* contam ocorrencias — rotulos distintos
+// porque medem coisas distintas.
 export function metricasDosCasos(casos: Caso[], totalPedidos: number): Metricas {
   const comDono = casos.filter((c) => c.assumidoEm !== undefined);
   const resolvidos = casos.filter((c) => c.resolvidoEm !== undefined);
   const media = (nums: number[]): number | null =>
     nums.length === 0 ? null : nums.reduce((a, b) => a + b, 0) / nums.length;
   const pedidosComExcecao = new Set(casos.map((c) => c.pedidoId)).size;
+  const excecoes = projetarExcecoes(casos);
   return {
     totalPedidos,
     pedidosComExcecao,
@@ -186,6 +218,8 @@ export function metricasDosCasos(casos: Caso[], totalPedidos: number): Metricas 
     casosContestados: casos.filter((c) => c.status === 'contestado').length,
     tempoMedioAteDonoMs: media(comDono.map((c) => ms(c.abertoEm, c.assumidoEm!))),
     tempoMedioAteResolverMs: media(resolvidos.map((c) => ms(c.abertoEm, c.resolvidoEm!))),
+    excecoesTotal: excecoes.length,
+    excecoesAbertas: excecoes.filter((e) => e.exigeAcao).length,
   };
 }
 

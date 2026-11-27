@@ -184,3 +184,50 @@ describe('pureza', () => {
     expect(e).toEqual(copia);
   });
 });
+
+// Compromisso de retorno da contraparte (spec 0019, RF4-RF5): vigente
+// substitui o prazo do degrau pelo prazo prometido; vencido sobe uma vez
+// como prazo vencido — sem prazo novo e sem contato duplicado do degrau.
+describe('compromisso de retorno na escada', () => {
+  it('vigente mantem o degrau ate o prazo prometido, nao o prazo do degrau', () => {
+    const passo = proximoPasso(
+      entrada({ decorridoMs: 5 * H, compromisso: 'vigente', compromissoRestanteMs: 2 * H }),
+      config,
+    );
+    expect(passo).toMatchObject({ acao: 'manter', motivo: 'retorno_prometido', restanteMs: 2 * H });
+  });
+
+  it('vencido sobe de degrau com motivo retorno_vencido', () => {
+    const passo = proximoPasso(entrada({ decorridoMs: 2 * H, compromisso: 'vencido' }), config);
+    expect(passo).toMatchObject({ acao: 'subir', de: 'email', para: 'whatsapp', motivo: 'retorno_vencido' });
+    expect(passo.cancelarPendentes).toBe(false);
+  });
+
+  it('vencido no ultimo degrau devolve ao analista', () => {
+    const passo = proximoPasso(entrada({ degrau: 'ligacao', decorridoMs: 0, compromisso: 'vencido' }), config);
+    expect(passo).toMatchObject({ acao: 'encerrar', para: 'analista', motivo: 'escada_esgotada' });
+  });
+
+  it('declaracao em revisao pausa antes de olhar o compromisso', () => {
+    const passo = proximoPasso(entrada({ declaracao: 'em_revisao', compromisso: 'vencido' }), config);
+    expect(passo.acao).toBe('pausar');
+  });
+
+  it('declaracao aceita reinicia antes de olhar o compromisso', () => {
+    const passo = proximoPasso(entrada({ declaracao: 'aceita', compromisso: 'vigente' }), config);
+    expect(passo.acao).toBe('reiniciar');
+  });
+
+  it('caso fechado e optout vencem o compromisso', () => {
+    expect(proximoPasso(entrada({ casoFechado: true, compromisso: 'vencido' }), config).acao).toBe('encerrar');
+    expect(proximoPasso(entrada({ optout: true, compromisso: 'vigente' }), config).acao).toBe('encerrar');
+  });
+
+  it('sem compromisso (nenhuma ou ausente) vale o prazo normal do degrau', () => {
+    expect(proximoPasso(entrada({ decorridoMs: 0, compromisso: 'nenhuma' }), config)).toMatchObject({
+      acao: 'manter',
+      motivo: 'no_prazo',
+    });
+    expect(proximoPasso(entrada({ decorridoMs: 4 * H }), config).acao).toBe('subir');
+  });
+});

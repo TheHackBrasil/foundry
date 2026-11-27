@@ -273,13 +273,17 @@ export function portasPadrao(config: ConfigOperador, db: Db, ledger: PortasFluxo
     contato: (workspace, parte, canal) => new LedgerStore(db, workspace).contatoDaParte(parte, canal),
     contadores: async () => ({ tentativasHojeDestino: Number.NaN, gastoCasoBrl: Number.NaN, gastoDiaBrl: Number.NaN }),
     destinosPermitidos: async () => config.politica.destinosPermitidos,
-    async estadoCaso(workspace, pedidoId, casoId) {
+    // O quarto argumento (consumirRetornoVencido) so faz sentido sobre a
+    // tabela compromissos; a porta padrao nao acessa esse banco e devolve
+    // sempre 'nenhuma'; a leitura real e estadoCasoDoStore.
+    async estadoCaso(workspace, pedidoId, casoId, _opcoes) {
       const eventos = await new LedgerStore(db, workspace).eventosDoPedido(pedidoId);
       const caso = projetarCasos(eventos).find((c) => c.id === casoId);
       return {
         casoFechado: !caso || caso.status === 'resolvido',
         optout: eventos.some((e) => e.tipo === 'contato_optout'),
         declaracao: 'nenhuma',
+        compromisso: 'nenhuma',
       };
     },
     async planoContato(workspace, pedidoId, planoId) {

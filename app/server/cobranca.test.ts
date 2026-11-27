@@ -20,7 +20,7 @@ import {
 import { createLiteDb } from './db.js';
 import { buildServer } from './index.js';
 import { extrairEml } from './ingest/eml.js';
-import { processarRespostaEml } from './pipeline.js';
+import { aprovarRevisao, processarRespostaEml } from './pipeline.js';
 import { CanalSSE } from './sse.js';
 import { LedgerStore } from './store.js';
 import type { Remetente } from './smtp.js';
@@ -232,10 +232,20 @@ describe('spec 0010: resposta vira claim verificavel', () => {
     expect(ok).toBe(true);
     const eventos = await store2.eventosDoPedido(CHAVE);
     expect(eventos.every((e) => e.tipo !== 'status_declarado')).toBe(true);
+    // RF2: o recebimento fica registrado, mas a cobranca so fecha quando a
+    // declaracao e aceita — revisao pendente nao satisfaz a coleta.
+    expect(eventos.some((e) => e.tipo === 'resposta_cobranca' && e.payload['classe'] === 'status_informado')).toBe(true);
+    expect(eventos.every((e) => e.tipo !== 'cobranca_respondida')).toBe(true);
     const fila = await store2.listarRevisao();
     expect(fila).toHaveLength(1);
     expect(fila[0]!['motivo']).toBe('dkim_nao_verificado');
+    expect((await store2.cobrancaPorId(r.cobranca.id))!.status).toBe('enviada');
+    // Aprovada, a declaracao satisfaz a coleta: respondida + evento.
+    await aprovarRevisao(store2, new CanalSSE(), fila[0]!['id'] as number);
     expect((await store2.cobrancaPorId(r.cobranca.id))!.status).toBe('respondida');
+    const depois = await store2.eventosDoPedido(CHAVE);
+    expect(depois.some((e) => e.tipo === 'status_declarado')).toBe(true);
+    expect(depois.some((e) => e.tipo === 'cobranca_respondida' && e.payload['cobrancaId'] === r.cobranca.id)).toBe(true);
   });
 
   it('sem In-Reply-To, a chave de 44 digitos no corpo ainda acha a cobranca aberta', async () => {
@@ -307,6 +317,118 @@ describe('spec 0010: resposta vira claim verificavel', () => {
     expect(ok).toBe(true);
     expect((await store5.cobrancaPorId(r.cobranca.id))!.status).toBe('enviada');
     expect(await store5.listarRevisao()).toHaveLength(0);
+  });
+});
+
+// Taxonomia da resposta (spec 0019, RF1-RF4): o recebimento e sempre
+// registrado; so a declaracao aceita fecha a cobranca; a promessa com
+// prazo valido vira compromisso; a resposta inutil nao trava a escada.
+describe('spec 0019: classes de resposta na cobranca', () => {
+  const MSG = '<classe@foundry.dev>';
+  async function cenario(ws: string) {
+    const store = await storeNova(ws);
+    await contatoEmail(store);
+    const r = await criarCobrancaParaPendencia(store, CHAVE, 72);
+    await store.atualizarCobranca(r.cobranca.id, { status: 'enviada', messageId: MSG });
+    return { store, cobranca: r.cobranca };
+  }
+
+  it('resposta evasiva e pergunta_sem_informacao: registra e nada muda', async () => {
+    const { store, cobranca } = await cenario('ws-cl-evasiva');
+    const raw = emlResposta({ inReplyTo: MSG, corpo: 'vou verificar e te retorno' });
+    const lido = await extrairEml(raw);
+    const ok = await processarRespostaEml(store, new CanalSSE(), raw, lido, {
+      extrator: async () => ({ campos: {}, confianca: 0.4, leitura: { tipo: 'pergunta' } }),
+      resolverDkim,
+    });
+    expect(ok).toBe(true);
+    const eventos = await store.eventosDoPedido(CHAVE);
+    const resp = eventos.find((e) => e.tipo === 'resposta_cobranca')!;
+    expect(resp.payload['classe']).toBe('pergunta_sem_informacao');
+    expect(resp.payload['cobrancaId']).toBe(cobranca.id);
+    expect((await store.cobrancaPorId(cobranca.id))!.status).toBe('enviada');
+    expect(await store.listarRevisao()).toHaveLength(0);
+    expect(eventos.every((e) => e.tipo !== 'status_declarado' && e.tipo !== 'cobranca_respondida')).toBe(true);
+  });
+
+  it('promessa com prazo valido e DKIM vira compromisso; cobranca segue aberta', async () => {
+    const { store, cobranca } = await cenario('ws-cl-promessa');
+    const em7dias = new Date(Date.now() + 7 * 24 * 3600e3).toISOString().slice(0, 10);
+    const raw = await assinarDkim(emlResposta({ inReplyTo: MSG, corpo: `retorno ate ${em7dias}` }));
+    const lido = await extrairEml(raw);
+    const ok = await processarRespostaEml(store, new CanalSSE(), raw, lido, {
+      extrator: async () => ({ campos: {}, confianca: 0.8, leitura: { tipo: 'promessa', retornoAte: em7dias } }),
+      resolverDkim,
+    });
+    expect(ok).toBe(true);
+    const comps = await store.compromissosAbertosDoPedido(CHAVE);
+    expect(comps).toHaveLength(1);
+    expect(comps[0]!.cobrancaId).toBe(cobranca.id);
+    expect(comps[0]!.canal).toBe('email');
+    expect(comps[0]!.evidenciaHash).toMatch(/^[0-9a-f]{64}$/);
+    const eventos = await store.eventosDoPedido(CHAVE);
+    const resp = eventos.find((e) => e.tipo === 'resposta_cobranca')!;
+    expect(resp.payload['classe']).toBe('retorno_prometido');
+    expect(resp.payload['venceEm']).toBe(`${em7dias}T23:59:59.999Z`);
+    expect(resp.payload['compromissoId']).toBe(comps[0]!.id);
+    expect((await store.cobrancaPorId(cobranca.id))!.status).toBe('enviada');
+    expect(await store.listarRevisao()).toHaveLength(0);
+  });
+
+  it('promessa sem prazo valido so registra o recebimento (RF4)', async () => {
+    const { store, cobranca } = await cenario('ws-cl-semprazo');
+    const raw = await assinarDkim(emlResposta({ inReplyTo: MSG, corpo: 'retorno assim que possivel' }));
+    const lido = await extrairEml(raw);
+    const ok = await processarRespostaEml(store, new CanalSSE(), raw, lido, {
+      extrator: async () => ({ campos: {}, confianca: 0.8, leitura: { tipo: 'promessa', retornoAte: 'amanha cedo' } }),
+      resolverDkim,
+    });
+    expect(ok).toBe(true);
+    expect(await store.compromissosAbertosDoPedido(CHAVE)).toHaveLength(0);
+    expect((await store.cobrancaPorId(cobranca.id))!.status).toBe('enviada');
+    expect(await store.listarRevisao()).toHaveLength(0);
+    const eventos = await store.eventosDoPedido(CHAVE);
+    expect(eventos.some((e) => e.tipo === 'resposta_cobranca' && e.payload['classe'] === 'retorno_prometido')).toBe(true);
+  });
+
+  it('promessa sem DKIM vai a revisao; aprovada, vira compromisso', async () => {
+    const { store, cobranca } = await cenario('ws-cl-rev-prom');
+    const em7dias = new Date(Date.now() + 7 * 24 * 3600e3).toISOString().slice(0, 10);
+    const raw = emlResposta({ inReplyTo: MSG, corpo: `retorno ate ${em7dias}` });
+    const lido = await extrairEml(raw);
+    const ok = await processarRespostaEml(store, new CanalSSE(), raw, lido, {
+      extrator: async () => ({ campos: {}, confianca: 0.9, leitura: { tipo: 'promessa', retornoAte: em7dias } }),
+      resolverDkim,
+    });
+    expect(ok).toBe(true);
+    expect(await store.compromissosAbertosDoPedido(CHAVE)).toHaveLength(0);
+    const fila = await store.listarRevisao();
+    expect(fila).toHaveLength(1);
+    const gravados = await aprovarRevisao(store, new CanalSSE(), fila[0]!['id'] as number);
+    expect(gravados).not.toBeNull();
+    const comps = await store.compromissosAbertosDoPedido(CHAVE);
+    expect(comps).toHaveLength(1);
+    expect(comps[0]!.cobrancaId).toBe(cobranca.id);
+    expect(comps[0]!.venceEm).toBe(`${em7dias}T23:59:59.999Z`);
+    // Promessa nao e declaracao: aprovada, nao gera doc nem fecha a cobranca.
+    const eventos = await store.eventosDoPedido(CHAVE);
+    expect(eventos.every((e) => e.tipo !== 'status_declarado' && e.tipo !== 'cobranca_respondida')).toBe(true);
+    expect((await store.cobrancaPorId(cobranca.id))!.status).toBe('enviada');
+  });
+
+  it('extracao indisponivel registra recebimento e abre revisao', async () => {
+    const { store } = await cenario('ws-cl-semextr');
+    const raw = emlResposta({ inReplyTo: MSG, corpo: 'qualquer coisa' });
+    const lido = await extrairEml(raw);
+    const ok = await processarRespostaEml(store, new CanalSSE(), raw, lido, {
+      extrator: async () => null,
+      resolverDkim,
+    });
+    expect(ok).toBe(true);
+    const eventos = await store.eventosDoPedido(CHAVE);
+    expect(eventos.some((e) => e.tipo === 'resposta_cobranca')).toBe(true);
+    const fila = await store.listarRevisao();
+    expect(fila.some((i) => i['motivo'] === 'dkim_nao_verificado')).toBe(true);
   });
 });
 
@@ -445,7 +567,7 @@ describe('spec 0010: rotas /api/cobrancas', () => {
     expect(invalido.statusCode).toBe(400);
   });
 
-  it('resposta .eml pelo /api/ingest fecha a cobranca e abre revisao sem DKIM', async () => {
+  it('resposta .eml pelo /api/ingest registra recebimento e abre revisao sem DKIM', async () => {
     const sessao = s.store.paraWorkspace(ws);
     const r3 = await sessao.criarCobrancaPendente(
       '35260100000000000100550010000099993000099993',
@@ -464,7 +586,11 @@ describe('spec 0010: rotas /api/cobrancas', () => {
     });
     expect(res.statusCode).toBe(200);
     const atual = (await sessao.cobrancaPorId(r3.cobranca.id))!;
-    expect(atual.status).toBe('respondida');
+    // RF2: recebimento registrado; a cobranca so fecha com a declaracao
+    // aceita, e aqui ela esta esperando a revisao.
+    expect(atual.status).toBe('enviada');
+    const eventos3 = await sessao.eventosDoPedido('35260100000000000100550010000099993000099993');
+    expect(eventos3.some((e) => e.tipo === 'resposta_cobranca')).toBe(true);
     // Sem DKIM e sem LLM no teste: revisao, nunca claim silencioso.
     const fila = await sessao.listarRevisao();
     expect(fila.some((i) => i['motivo'] === 'dkim_nao_verificado')).toBe(true);
