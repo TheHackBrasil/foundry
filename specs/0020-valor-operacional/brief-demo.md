@@ -69,7 +69,7 @@ Entrega declarada ou ciência de setor não fecha pendência física sem comprov
 - Cenário interativo programático em `app/harness/demo-interativa.ts:94`: cobrança por SMTP local, promessa insuficiente, retorno na mesma thread, descarte da promessa superada, aprovação da posição e conclusão do caso de atualização. O passo a passo é exposto por `proximaAcao()` e `executarProxima()`.
 - Relógio acelerado sempre rotulado como simulado e nunca como tempo medido em `app/harness/relogio-demo.ts:19`. O passo de retorno avança 13 horas no relógio de domínio e carrega o rótulo em `app/harness/demo-interativa.ts:231`.
 - Entradas de primeiro uso local: NF-e, CT-e sem referência e CT-e divergente, todos sintéticos e gerados em memória, em `app/harness/insumos-primeiro-uso.ts:81`.
-- Primeiro uso real por HTTP loopback em `app/harness/primeiro-uso.ts:20` e `app/harness/primeiro-uso.ts:132`: upload de NF-e, consulta do pedido, cadastro manual da transportadora, CT-e ambíguo em revisão, descarte humano da ambiguidade, CT-e referenciado abrindo divergência e reingestão da mesma NF-e sem duplicar evento ou caso.
+- Primeiro uso real por HTTP loopback em `app/harness/primeiro-uso.ts:32` e `app/harness/primeiro-uso.ts:145`: upload de NF-e, consulta do pedido, cadastro manual da transportadora, CT-e ambíguo em revisão, descarte humano da ambiguidade, CT-e referenciado abrindo divergência e reingestão da mesma NF-e sem duplicar evento ou caso.
 - CLI com `--demo-interativa` e `--primeiro-uso` em `app/harness/harness.ts:68`. Ambos aceitam `--relatorio` e emitem JSONL com `geradoEm` do relógio real do processo.
 - SMTP e IMAP de teste permanecem ligados só em loopback (`app/harness/servidor-smtp.ts:146`, `app/harness/servidor-imap.ts:338`). Nenhum certificado ou porta foi exposto fora de `127.0.0.1`.
 
@@ -106,3 +106,10 @@ Entrega declarada ou ciência de setor não fecha pendência física sem comprov
 ### Skills e modelo
 
 Skills carregadas: `typescript-clean-code`, `antislop`, `humanizer` e `playwright-best-practices`. Playwright não gerou teste porque não houve UI nem fluxo de navegador; a verificação orientada a fluxo ficou em Vitest/HTTP loopback. O texto deste relatório seguiu antislop/humanizer dentro das regras do repo. Não foi possível inspecionar modelo pela API nativa; usei a herança do perfil interno da sessão, SWE-2.1 Max, sem troca de modelo.
+
+### Adendo de revisão, 2026-11-27
+
+- A quota passou a ser consumida pelo cenário interativo: documento inicial, eventos de pendência e cinco passos ficam contados em `app/harness/demo-interativa.ts:106`, `app/harness/demo-interativa.ts:158` e `app/harness/demo-interativa.ts:328`.
+- O primeiro uso injeta operador inerte em `app/harness/primeiro-uso.ts:23`. Assim, mesmo um shell com `OPERADOR_ATIVO` ou credenciais Retell não liga canal real nem registra webhook de voz.
+- O campo do relógio foi renomeado para `esperaRealEquivalenteMs` em `app/harness/relogio-demo.ts:12`, deixando claro que é conversão de salto sintético, não espera medida.
+- O bloqueio de `--upload` agora sai como erro limpo de CLI em `app/harness/harness.ts:176` e `app/harness/harness.ts:276`.
