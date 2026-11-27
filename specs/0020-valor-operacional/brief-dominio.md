@@ -55,3 +55,30 @@ Concluir com evidência `arquivo:linha` por entrega, testes executados com exit 
 
 ## Decisões da frente
 
+
+## Relatório da frente
+
+### Decisões da frente
+
+- Prioridade determinística fica em `app/shared/prioridade.ts:102` e ordenação estável em `app/shared/prioridade.ts:146`. Campos ausentes viram estado desconhecido e não pontuam urgência; SMTP ausente vira um aviso consolidado por código em `app/shared/prioridade.ts:163` e a API aponta correção real em `app/server/rotas-valor.ts:128`.
+- Entrega declarada, ciência e prova ficam separadas em `app/shared/entrega.ts:38`. `confirmar` não fecha pendência de entrega sem comprovante válido (`app/shared/casos.ts:114`); o motor exige declaração e vínculo válido (`app/shared/casos.ts:190`). Conclusão humana de ação com evidência encerra o caso com autoria em `app/server/rotas-valor.ts:265`.
+- Decisões e dados operacionais usam tipos fechados e autoria em `app/shared/decisao.ts`. O schema aditivo e isolado por workspace está em `app/server/valor-store.ts:13`, com tabelas para dados, decisões, ações, transportadoras, contatos, viagens e compartilhamentos. `events` continua append-only; decisões e vínculos também viram eventos.
+- Transportadoras usam CNPJ validado por dígitos e nunca nome parecido (`app/shared/transportadoras.ts:63`). CT-e usa `dados.transportadora` do próprio CT-e, não o emitente da NF-e, em `app/server/pipeline.ts:118`; ausente, inválido ou ambíguo vai à revisão. Cobranças passam a preferir o contato da transportadora vinculada em `app/server/cobranca.ts:41`.
+- O matching de resposta com referências conflitantes não aplica em massa: vira revisão `referencia_ambigua` em `app/server/pipeline.ts`. CRUD, contatos independentes, viagens e cargas estão nas rotas `app/server/rotas-valor.ts:347` e `app/server/rotas-valor.ts:392`.
+- Dossiê separa narrativa, estado probatório e integridade em `app/shared/dossie.ts:70`; a integridade nunca é apresentada como veracidade. Compartilhamento usa escopo `dossie_leitura`, token fora do banco em claro e filtro de segredos/contatos (`app/server/rotas-valor.ts:326`). POST com a mesma credencial falha em `app/server/rotas-valor.ts:343`.
+- Métricas auditáveis ficam em `app/shared/metricas-operacionais.ts:103` e na API `app/server/rotas-valor.ts:417`: unidade, janela, denominador, origem real/seed/demo, composição e rota de drill-down. Retries são deduplicados por caso/cobrança/chave. Custo não entra como impacto real.
+- Namespace de demonstração usa prefixo `demo:` (`app/shared/namespaces.ts:7`). A política recusa demo mesmo com `OPERADOR_WORKSPACES=*` (`app/operador/politica.ts:65`); cobrança SMTP e notificação Nvoip/webhook também bloqueiam efeito real (`app/server/cobranca.ts:140`, `app/server/nvoip.ts:135`).
+
+### Evidências e testes
+
+- `server/valor.test.ts`: 9 testes cobrindo prioridade, entrega sem prova, decisão/ciência/conclusão, dossiê read-only, transportadoras independentes, fila, métricas, CNPJ e demo. Exit 0 em execução isolada.
+- `server/fase1-0017.test.ts` foi atualizado para a nova regra de entrega comprovada.
+- Gates já executados nesta árvore: `cd app && npx tsc --noEmit` exit 0; `node --check scripts/repo-guard.mjs` exit 0; `node scripts/repo-guard.mjs` exit 0; `node scripts/prose-evals.mjs` exit 0.
+- `cd app && npx vitest run shared server operador --maxWorkers=1` exit 0: 45 arquivos passaram, 3 foram pulados; 723 testes passaram e 21 foram pulados.
+
+### Limitações
+
+- Não houve envio externo real nem uso de banco de produção. Testes usaram PGlite local/em memória.
+- A UI e o harness de demonstração pertencem a outras frentes; aqui ficaram contratos e bloqueio de efeitos reais no núcleo.
+- O agrupamento por viagem está persistido e exposto; uma campanha outbound específica por viagem ainda depende da integração da frente de harness/UI com os canais existentes.
+- O modelo executado foi o herdado da sessão pelo subagente embutido; a API nativa não expôs confirmação independente de modelo.
