@@ -8,10 +8,10 @@ import { ehNamespaceDemo } from './namespace-demo.js';
 
 export type OrigemMetrica = 'real' | 'demonstracao' | 'seed_publica' | 'desconhecida';
 
-export function origemDoWorkspace(workspace: string | undefined): OrigemMetrica {
+export function origemDoWorkspace(workspace: string | undefined, seedWorkspace = 'seed'): OrigemMetrica {
   if (workspace === undefined || workspace.trim() === '') return 'desconhecida';
   if (ehNamespaceDemo(workspace)) return 'demonstracao';
-  if (workspace === 'seed') return 'seed_publica';
+  if (workspace === seedWorkspace) return 'seed_publica';
   return 'real';
 }
 
@@ -23,9 +23,9 @@ export interface CasosPorOrigem {
 }
 
 /** Agrupa sem descartar caso sem workspace: origem desconhecida nunca vira real. */
-export function separarCasosPorOrigem(casos: readonly Caso[]): CasosPorOrigem {
+export function separarCasosPorOrigem(casos: readonly Caso[], seedWorkspace = 'seed'): CasosPorOrigem {
   const out: CasosPorOrigem = { real: [], demonstracao: [], seed_publica: [], desconhecida: [] };
-  for (const caso of casos) out[origemDoWorkspace(caso.workspaceId)].push(caso);
+  for (const caso of casos) out[origemDoWorkspace(caso.workspaceId, seedWorkspace)].push(caso);
   return out;
 }
 
@@ -40,8 +40,9 @@ export interface MetricasAuditaveisPorOrigem {
 export function metricasPorOrigem(
   casos: readonly Caso[],
   totalPedidosPorOrigem: Partial<Record<OrigemMetrica, number>>,
+  seedWorkspace = 'seed',
 ): MetricasAuditaveisPorOrigem[] {
-  const grupos = separarCasosPorOrigem(casos);
+  const grupos = separarCasosPorOrigem(casos, seedWorkspace);
   return (Object.keys(grupos) as OrigemMetrica[]).map((origem) => ({
     origem,
     metricas: metricasDosCasos(grupos[origem], totalPedidosPorOrigem[origem] ?? 0),

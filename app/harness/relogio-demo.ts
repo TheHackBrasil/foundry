@@ -9,7 +9,7 @@ export interface UsoRelogioDemo {
   modo: 'real' | 'acelerado';
   fator: number;
   avancoDominioMs: number;
-  esperaRealMs: number;
+  esperaRealEquivalenteMs: number;
   rotulo: string;
   tempoRealMedido: false;
   sintetico: true;
@@ -28,7 +28,7 @@ export function usoRelogioDemo(avancoDominioMs: number, fator = 1): UsoRelogioDe
     modo: acelerado ? 'acelerado' : 'real',
     fator,
     avancoDominioMs,
-    esperaRealMs: Math.round(avancoDominioMs / fator),
+    esperaRealEquivalenteMs: Math.round(avancoDominioMs / fator),
     rotulo: acelerado ? ROTULO_RELOGIO_ACELERADO : 'relogio sem aceleracao artificial',
     tempoRealMedido: false,
     sintetico: true,
