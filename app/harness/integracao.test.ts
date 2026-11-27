@@ -333,7 +333,7 @@ describe('integracao: pendencia -> cobranca -> SMTP -> persona -> revisao -> fec
     }
   });
 
-  it('entrega_sem_comprovante: caracteriza comportamento legado que fecha sem prova fisica', async () => {
+  it('entrega_sem_comprovante: declaracao aceita nao fecha a pendencia fisica sem prova', async () => {
     const b = await baseComPendencia('entrega_sem_comprovante', 'int-ent');
     const deps: DepsResposta = { extrator, resolverDkim };
     try {
@@ -342,16 +342,13 @@ describe('integracao: pendencia -> cobranca -> SMTP -> persona -> revisao -> fec
       const eventos = await b.store.eventosDoPedido(PEDIDO);
       const claim = eventos.find((e) => e.tipo === 'status_declarado')!;
       expect((claim.payload as { campos: { status?: string } }).campos.status).toBe('entregue');
-      // os dois casos de pendencia fecham: sem_atualizacao (declaracao
-      // aceita) e entrega_sem_confirmacao (status entregue). O caso de
-      // divergencia que a data declarada abriu segue para o analista.
+      // sem_atualizacao fecha pela declaracao aceita. entrega_sem_confirmacao
+      // permanece aberta porque declaracao de entrega nao e comprovante valido.
       const pendencias = (await casosDo(b.store)).filter((c) => c.origem === 'pendencia');
       expect(pendencias.length).toBe(2);
-      expect(pendencias.every((c) => c.status === 'resolvido')).toBe(true);
-      expect(eventos.filter((e) => e.tipo === 'caso_resolvido')).toHaveLength(2);
-      // e o dominio continua sem comprovante: a entrega declarada nao virou prova.
-      // Lacuna registrada para valor-dominio: o aceite 0020 exige que essa
-      // pendencia fisica permaneca aberta; este teste so caracteriza o legado.
+      expect(pendencias.find((c) => c.pendencia?.motivo === 'sem_atualizacao')?.status).toBe('resolvido');
+      expect(pendencias.find((c) => c.pendencia?.motivo === 'entrega_sem_confirmacao')?.status).not.toBe('resolvido');
+      expect(eventos.filter((e) => e.tipo === 'caso_resolvido')).toHaveLength(1);
       expect(b.cenario.transportadora.dominio.fato.comprovanteEmitido).toBe(false);
     } finally {
       await b.smtp.encerrar();

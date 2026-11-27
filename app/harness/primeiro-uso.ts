@@ -9,6 +9,7 @@ import { createLiteDb } from '../server/db.js';
 import { buildServer } from '../server/index.js';
 import type { AlvoOperador } from '../operador/index.js';
 import type { Caso, ItemRevisao } from '../shared/model.js';
+import { analisarNamespaceDemo } from '../shared/namespaces.js';
 import { criarInsumosPrimeiroUso, type InsumosPrimeiroUso } from './insumos-primeiro-uso.js';
 
 export interface AppPrimeiroUso {
@@ -61,6 +62,7 @@ function setCookies(res: Response): string[] {
 }
 
 export interface ClientePrimeiroUso {
+  criarSessaoDemo(seed: string): Promise<RespostaHttp>;
   upload(nome: string, conteudo: Buffer): Promise<RespostaHttp>;
   putContato(contato: InsumosPrimeiroUso['contatoTransportadora']): Promise<RespostaHttp>;
   getPedido(pedidoId: string): Promise<RespostaHttp>;
@@ -89,6 +91,13 @@ export function criarClientePrimeiroUso(baseUrl: string): ClientePrimeiroUso {
     return { status: res.status, corpo };
   };
   return {
+    criarSessaoDemo(seed: string) {
+      return requisitar('/api/demo/sessoes', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ seed }),
+      });
+    },
     async upload(nome: string, conteudo: Buffer) {
       const form = new FormData();
       form.append('arquivo', new Blob([new Uint8Array(conteudo)], { type: 'application/octet-stream' }), nome);
@@ -146,6 +155,11 @@ export async function executarPrimeiroUsoReal(
   cliente: ClientePrimeiroUso,
   insumos: InsumosPrimeiroUso = criarInsumosPrimeiroUso(),
 ): Promise<ResultadoPrimeiroUso> {
+  const sessao = await cliente.criarSessaoDemo('primeiro-uso');
+  exigirStatus(sessao, 200, 'criacao da sessao demo');
+  const namespace = String((sessao.corpo as { namespace?: unknown } | null)?.namespace ?? '');
+  if (!analisarNamespaceDemo(namespace).valido) throw new Error(`sessao demo invalida: ${JSON.stringify(sessao.corpo)}`);
+
   const upload1 = await cliente.upload(insumos.nfe.nome, insumos.nfe.conteudo);
   exigirStatus(upload1, 200, 'upload NF-e');
   const pedidoId = insumos.nfe.chave;
@@ -181,7 +195,7 @@ export async function executarPrimeiroUsoReal(
     caso.pedidoId === pedidoId &&
     caso.origem === 'divergencia' &&
     caso.status !== 'resolvido' &&
-    (caso.divergencia?.campo === 'volumes' || caso.divergencia?.campo === 'pesoKg'),
+    (caso.divergencia?.campo === 'volumes' || caso.divergencia?.campo === 'pesoTotal'),
   );
   if (!excecao?.divergencia) throw new Error('CT-e referenciado nao abriu a primeira excecao de divergencia');
 
@@ -196,7 +210,7 @@ export async function executarPrimeiroUsoReal(
   const resultado: ResultadoPrimeiroUso = {
     ok: eventosRepetidos === 0 && casosDepois.length === casosAntes,
     sintetico: true,
-    workspaceIsolado: cliente.workspaceId() !== null && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cliente.workspaceId() ?? ''),
+    workspaceIsolado: cliente.workspaceId() === namespace && analisarNamespaceDemo(cliente.workspaceId() ?? '').valido,
     uploadNfe: {
       pedidoId,
       eventos: Number((upload1.corpo as { eventos?: unknown } | null)?.eventos ?? 0),
@@ -210,6 +224,7 @@ export async function executarPrimeiroUsoReal(
     },
     reingestaoNfe: { eventos: eventosRepetidos, semDuplicacao: eventosRepetidos === 0 && casosDepois.length === casosAntes },
     evidencias: {
+      sessaoDemo: sessao.corpo,
       detalhePedido: detalhe.corpo,
       respostaContato: contato.corpo,
       revisaoOrfao: { id: ambiguo.id, origem: ambiguo.origem },

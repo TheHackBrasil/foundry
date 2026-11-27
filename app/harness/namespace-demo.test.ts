@@ -66,6 +66,7 @@ describe('namespace sintetico da demonstracao', () => {
   it('wildcard de operador nunca habilita adaptador real para namespace demo', () => {
     const demo = criarNamespaceDemo('wildcard');
     expect(workspacePermiteAdaptadorReal(['*'], demo)).toBe(false);
+    expect(workspacePermiteAdaptadorReal(['*'], 'demo-malformado')).toBe(false);
     expect(workspacePermiteAdaptadorReal(['*'], 'operacao-real')).toBe(true);
     expect(workspacePermiteAdaptadorReal([], 'operacao-real')).toBe(false);
     expect(workspacePermiteAdaptadorReal(['operacao-real'], 'operacao-real')).toBe(true);

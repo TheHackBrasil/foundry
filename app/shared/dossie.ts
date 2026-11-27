@@ -36,7 +36,10 @@ export interface DossieCaso {
 function contemChaveSensivel(valor: unknown): boolean {
   if (Array.isArray(valor)) return valor.some(contemChaveSensivel);
   if (valor !== null && typeof valor === 'object') {
-    return Object.entries(valor as Record<string, unknown>).some(([k, v]) => ['token', 'segredo', 'senha', 'authorization'].includes(k.toLowerCase()) || contemChaveSensivel(v));
+    return Object.entries(valor as Record<string, unknown>).some(([k, v]) => {
+      const chave = k.toLowerCase();
+      return ['token', 'segredo', 'senha', 'authorization'].some((sensivel) => chave.includes(sensivel)) || contemChaveSensivel(v);
+    });
   }
   return false;
 }
