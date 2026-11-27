@@ -200,12 +200,14 @@ import {
 } from './dominio.ts';
 
 describe('lerRotaOperacao', () => {
-  it('lê fila, caso e subalvos com id decodificado', () => {
-    expect(lerRotaOperacao('#/operacao')).toEqual({ casoId: null, alvo: null, alvoId: null });
-    expect(lerRotaOperacao('#/operacao/caso/P1%3A3')).toEqual({ casoId: 'P1:3', alvo: null, alvoId: null });
-    expect(lerRotaOperacao('#/operacao/caso/P1%3A3/revisao')).toEqual({ casoId: 'P1:3', alvo: 'revisao', alvoId: null });
-    expect(lerRotaOperacao('#/operacao/caso/P1%3A3/revisao/7')).toEqual({ casoId: 'P1:3', alvo: 'revisao', alvoId: '7' });
-    expect(lerRotaOperacao('#/operacao/caso/P1%3A3/plano/pl-9')).toEqual({ casoId: 'P1:3', alvo: 'plano', alvoId: 'pl-9' });
+  it('lê fila, caso e subalvos com id decodificado, no canônico e no alias', () => {
+    for (const prefixo of ['#/casos', '#/operacao']) {
+      expect(lerRotaOperacao(prefixo)).toEqual({ casoId: null, alvo: null, alvoId: null });
+      expect(lerRotaOperacao(`${prefixo}/caso/P1%3A3`)).toEqual({ casoId: 'P1:3', alvo: null, alvoId: null });
+      expect(lerRotaOperacao(`${prefixo}/caso/P1%3A3/revisao`)).toEqual({ casoId: 'P1:3', alvo: 'revisao', alvoId: null });
+      expect(lerRotaOperacao(`${prefixo}/caso/P1%3A3/revisao/7`)).toEqual({ casoId: 'P1:3', alvo: 'revisao', alvoId: '7' });
+      expect(lerRotaOperacao(`${prefixo}/caso/P1%3A3/plano/pl-9`)).toEqual({ casoId: 'P1:3', alvo: 'plano', alvoId: 'pl-9' });
+    }
   });
   it('ignora rotas de fora da operação', () => {
     expect(lerRotaOperacao('#/')).toBeNull();
@@ -218,23 +220,26 @@ describe('lerRotaOperacao', () => {
 });
 
 describe('links de caso e revisão', () => {
-  it('linkCaso codifica o id e linkCasoAlvo pendura o subalvo', () => {
-    expect(linkCaso('P1:3')).toBe('#/operacao/caso/P1%3A3');
-    expect(linkCasoAlvo('P1:3', 'revisao')).toBe('#/operacao/caso/P1%3A3/revisao');
-    expect(linkCasoAlvo('P1:3', 'plano', 'pl-9')).toBe('#/operacao/caso/P1%3A3/plano/pl-9');
+  it('linkCaso codifica o id e linkCasoAlvo pendura o subalvo no canônico #/casos', () => {
+    expect(linkCaso('P1:3')).toBe('#/casos/caso/P1%3A3');
+    expect(linkCasoAlvo('P1:3', 'revisao')).toBe('#/casos/caso/P1%3A3/revisao');
+    expect(linkCasoAlvo('P1:3', 'plano', 'pl-9')).toBe('#/casos/caso/P1%3A3/plano/pl-9');
     expect(linkRevisao()).toBe('#/revisao');
     expect(linkRevisao(12)).toBe('#/revisao/12');
   });
   it('rotaRevisao pendura no caso, usa rota solta na operação e não navega fora dela', () => {
-    expect(rotaRevisao('#/operacao/caso/P1%3A3')).toBe('#/operacao/caso/P1%3A3/revisao');
-    expect(rotaRevisao('#/operacao/caso/P1%3A3', 7)).toBe('#/operacao/caso/P1%3A3/revisao/7');
+    expect(rotaRevisao('#/casos/caso/P1%3A3')).toBe('#/casos/caso/P1%3A3/revisao');
+    expect(rotaRevisao('#/operacao/caso/P1%3A3')).toBe('#/casos/caso/P1%3A3/revisao');
+    expect(rotaRevisao('#/casos/caso/P1%3A3', 7)).toBe('#/casos/caso/P1%3A3/revisao/7');
+    expect(rotaRevisao('#/casos')).toBe('#/revisao');
     expect(rotaRevisao('#/operacao')).toBe('#/revisao');
     expect(rotaRevisao('#/operacao', 12)).toBe('#/revisao/12');
     expect(rotaRevisao('#/pedido/P1')).toBe('#/pedido/P1');
     expect(rotaRevisao('#/revisao')).toBe('#/revisao');
   });
   it('rotaSairRevisao volta para o caso ou para a entrada', () => {
-    expect(rotaSairRevisao('#/operacao/caso/P1%3A3/revisao')).toBe('#/operacao/caso/P1%3A3');
+    expect(rotaSairRevisao('#/casos/caso/P1%3A3/revisao')).toBe('#/casos/caso/P1%3A3');
+    expect(rotaSairRevisao('#/operacao/caso/P1%3A3/revisao')).toBe('#/casos/caso/P1%3A3');
     expect(rotaSairRevisao('#/revisao')).toBe('#/');
     expect(rotaSairRevisao('#/revisao/4')).toBe('#/');
   });

@@ -11,7 +11,8 @@ import type { PlanoContatoProjetado } from '../../../shared/casos.ts';
 import { CASOS_ATIVOS } from '../../../shared/excecoes.ts';
 import type { PedidoResumo } from '../api.ts';
 import { listarRevisao } from '../apiOps.ts';
-import { comporInsights, comporMesa, type Insight, type ItemMesa } from '../insights.ts';
+import { comporInsights, comporMudancas, type Insight, type ItemMesa } from '../insights.ts';
+import { comporFilaTrabalho, atrasoTexto, type ItemTrabalho, type AvisoConfig } from '../prioridade.ts';
 import { chaveCurta, formatarMomento } from '../format.ts';
 import { listarCasos, listarCobrancas, listarCompromissos, listarMetricas, listarPlanos } from '../operacao/api.ts';
 import type { CasoLista, CobrancaLista, CompromissoLista } from '../operacao/dominio.ts';
@@ -114,6 +115,123 @@ export function ItemMesaLinha({ item }: { item: ItemMesa }) {
   );
 }
 
+// Item da fila de trabalho: o <a> é a linha inteira (deep link específico,
+// RF16/RF19) e o rótulo da CTA aparece como texto de ação — sem botão
+// aninhado em botão. Nível de prioridade vira atributo para o CSS; o motivo
+// da posição é texto visível, não tooltip (RF3).
+function ItemTrabalhoLinha({ item, agoraIso }: { item: ItemTrabalho; agoraIso: string }) {
+  return (
+    <li>
+      <a className="fila-item" href={item.cta.href} data-nivel={item.nivel}>
+        <span className="fila-item-topo">
+          <span className="fila-item-titulo">{item.titulo}</span>
+          {item.exemplo && <span className="pilula-sutil">exemplo da demonstração</span>}
+        </span>
+        {item.empresa && <span className="fila-item-empresa">{item.empresa}</span>}
+        <span className="fila-item-detalhe meta">{item.detalhe}</span>
+        <span className="fila-item-fatos">
+          {item.prazo ? (
+            <time
+              className="fila-item-prazo"
+              data-vencido={item.prazo.vencido ? 'true' : undefined}
+              data-proximo={!item.prazo.vencido && item.prazo.proximo ? 'true' : undefined}
+              dateTime={item.prazo.em}
+            >
+              {item.prazo.rotulo} {formatarMomento(item.prazo.em)}
+              {item.prazo.vencido && ` (${atrasoTexto(item.prazo.em, agoraIso)})`}
+            </time>
+          ) : (
+            <span className="fila-item-prazo meta">Prazo não informado</span>
+          )}
+          {item.responsavel && <span className="meta">Com {item.responsavel}</span>}
+        </span>
+        <span className="fila-item-motivo">{item.motivoPrioridade}</span>
+        {item.ultimaAcao && <span className="meta fila-item-ultima">{item.ultimaAcao}</span>}
+        <span className="fila-item-cta">
+          {item.cta.rotulo}
+          <IconeSeta />
+        </span>
+      </a>
+    </li>
+  );
+}
+
+// Falha de configuração consolidada (RF4): um aviso claro no topo, fora da
+// fila, com ação específica. Nunca esconde o estado real — a fila de casos
+// continua mostrando cada cobrança parada.
+function AvisoConfiguracao({ aviso }: { aviso: AvisoConfig }) {
+  return (
+    <section className="mesa-aviso-config" aria-label="Problema de configuração">
+      <div className="mesa-aviso-config-texto">
+        <strong>{aviso.titulo}</strong>
+        <p className="meta">{aviso.detalhe}</p>
+      </div>
+      <a className="botao-sutil" href={aviso.cta.href}>
+        {aviso.cta.rotulo}
+      </a>
+    </section>
+  );
+}
+
+// A fila dominante da entrada. Estados explícitos: carregando, vazio real,
+// erro parcial por fonte (padrão Fonte<T> já existente) e a lista.
+function FilaTrabalhoSecao({
+  itens,
+  fontesMesa,
+  aguardando,
+  agoraIso,
+}: {
+  itens: ItemTrabalho[];
+  fontesMesa: FontesMesa;
+  aguardando: boolean;
+  agoraIso: string;
+}) {
+  const fontesFila: Array<keyof FontesMesa> = ['revisao', 'planos', 'casos', 'cobrancas', 'compromissos'];
+  const carregando = fontesFila.some((f) => fontesMesa[f].estado === 'carregando') && itens.length === 0;
+  const falhas = fontesFila
+    .map((f) => ({ nome: ROTULO_FONTE[f], f: fontesMesa[f] }))
+    .filter(({ f }) => f.estado === 'erro' || (f.estado === 'ok' && f.aviso))
+    .map(({ nome, f }) =>
+      f.estado === 'erro'
+        ? `Não foi possível ler ${nome}.`
+        : f.estado === 'ok' && f.aviso
+          ? `${nome.charAt(0).toUpperCase()}${nome.slice(1)}: ${f.aviso}`
+          : '',
+    )
+    .filter(Boolean);
+
+  return (
+    <section className="mesa-fila" aria-label="Fila de trabalho por prioridade">
+      {falhas.map((f) => (
+        <p key={f} className="mesa-aviso" role="status">
+          {f}
+        </p>
+      ))}
+      {carregando && (
+        <p className="meta mesa-carga" role="status">
+          <span className="cmd-spinner" aria-hidden="true" /> Montando a fila de trabalho…
+        </p>
+      )}
+      {!carregando && itens.length === 0 && (
+        <p className="meta">
+          {aguardando
+            ? 'Carregando a fila de pedidos…'
+            : fontesFila.some((f) => fontesMesa[f].estado === 'erro')
+              ? 'Parte da fila não pôde ser lida. O que aparece acima é só o que falhou; tente atualizar.'
+              : 'Nada esperando decisão ou ação. Quando uma divergência, revisão ou retorno vencido aparecer, entra aqui.'}
+        </p>
+      )}
+      {itens.length > 0 && (
+        <ol className="fila-itens">
+          {itens.map((i) => (
+            <ItemTrabalhoLinha key={i.id} item={i} agoraIso={agoraIso} />
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}
+
 function SecaoMesa({
   titulo,
   itens,
@@ -121,6 +239,7 @@ function SecaoMesa({
   fontesMesa,
   vazio,
   carregandoNota,
+  ocultarTitulo = false,
 }: {
   titulo: string;
   itens: ItemMesa[];
@@ -128,6 +247,7 @@ function SecaoMesa({
   fontesMesa: FontesMesa;
   vazio: string;
   carregandoNota: string;
+  ocultarTitulo?: boolean;
 }) {
   const carregando = fontes.some((f) => fontesMesa[f].estado === 'carregando') && itens.length === 0;
   const falhas = fontes
@@ -143,7 +263,7 @@ function SecaoMesa({
 
   return (
     <section className="mesa-sec" aria-label={titulo}>
-      <h2 className="mesa-sec-t">{titulo}</h2>
+      {!ocultarTitulo && <h2 className="mesa-sec-t">{titulo}</h2>}
       {falhas.map((f) => (
         <p key={f} className="mesa-aviso" role="status">
           {f}
@@ -479,9 +599,25 @@ export function EntradaInsights({
   const revisao = fontes.revisao.estado === 'ok' ? fontes.revisao.dados : [];
   const planosPorCaso = fontes.planos.estado === 'ok' ? fontes.planos.dados : new Map<string, PlanoContatoProjetado[]>();
 
-  const mesa = useMemo(
-    () => comporMesa({ casos, cobrancas, compromissos, revisao, planosPorCaso, agora: new Date().toISOString() }),
-    [casos, cobrancas, compromissos, revisao, planosPorCaso],
+  // A fila de trabalho é a composição dominante da entrada (spec 0020, RF1):
+  // prazo e decisão humana primeiro, ausente é desconhecido, deep link
+  // específico por item. Mudanças de 24h e acompanhamentos são secundários.
+  const trabalho = useMemo(
+    () =>
+      comporFilaTrabalho({
+        casos,
+        cobrancas,
+        compromissos,
+        revisao,
+        planosPorCaso,
+        pedidos,
+        agora: new Date().toISOString(),
+      }),
+    [casos, cobrancas, compromissos, revisao, planosPorCaso, pedidos],
+  );
+  const mudancas = useMemo(
+    () => comporMudancas(casos, cobrancas, new Date().toISOString()),
+    [casos, cobrancas],
   );
 
   const insights = useMemo(() => comporInsights(pedidos, casos, metricas), [pedidos, casos, metricas]);
@@ -507,10 +643,10 @@ export function EntradaInsights({
     <section className="mesa" aria-labelledby="mesa-t">
       <header className="mesa-cab">
         <div className="mesa-cab-texto">
-          <h1 id="mesa-t">Mesa de trabalho</h1>
+          <h1 id="mesa-t">Fila de trabalho</h1>
           <p className="meta">
-            O que espera a sua decisão, o que o operador acompanha e o que mudou nas últimas 24
-            horas.
+            O que precisa de decisão ou ação, em ordem de prioridade. Prazo vencido e decisão
+            humana vêm primeiro; o motivo de cada posição aparece no item.
           </p>
         </div>
         <div className="mesa-acoes">
@@ -536,31 +672,46 @@ export function EntradaInsights({
         />
       )}
 
-      <div className="mesa-grade">
-        <SecaoMesa
-          titulo="Decisões que esperam você"
-          itens={mesa.decisoes}
-          fontes={['revisao', 'planos', 'casos', 'cobrancas']}
-          fontesMesa={fontes}
-          vazio={aguardando ? 'Carregando a fila de pedidos…' : 'Nada esperando a sua decisão.'}
-          carregandoNota="Lendo filas de decisão…"
-        />
-        <SecaoMesa
-          titulo="Em acompanhamento"
-          itens={mesa.acompanhamentos}
-          fontes={['cobrancas', 'compromissos', 'planos']}
-          fontesMesa={fontes}
-          vazio="Nenhum contato, cobrança ou retorno prometido em curso. Quando o operador trabalhar ou a transportadora prometer retorno, aparece aqui."
-          carregandoNota="Lendo o que está em curso…"
-        />
-        <SecaoMesa
-          titulo="Mudanças nas últimas 24 horas"
-          itens={mesa.mudancas}
-          fontes={['casos', 'cobrancas']}
-          fontesMesa={fontes}
-          vazio="Nenhuma mudança nas últimas 24 horas."
-          carregandoNota="Lendo as mudanças recentes…"
-        />
+      {trabalho.avisoConfig && <AvisoConfiguracao aviso={trabalho.avisoConfig} />}
+
+      <FilaTrabalhoSecao
+        itens={trabalho.fila}
+        fontesMesa={fontes}
+        aguardando={aguardando}
+        agoraIso={new Date().toISOString()}
+      />
+
+      <div className="mesa-secundarias">
+        <details className="mesa-sec-recolhivel">
+          <summary>
+            <span>Em acompanhamento</span>
+            <span className="meta mesa-sec-nota">o operador e as transportadoras trabalhando</span>
+          </summary>
+          <SecaoMesa
+            titulo="Em acompanhamento"
+            ocultarTitulo
+            itens={trabalho.acompanhamentos}
+            fontes={['cobrancas', 'compromissos', 'planos']}
+            fontesMesa={fontes}
+            vazio="Nenhum contato, cobrança ou retorno prometido em curso. Quando o operador trabalhar ou a transportadora prometer retorno, aparece aqui."
+            carregandoNota="Lendo o que está em curso…"
+          />
+        </details>
+        <details className="mesa-sec-recolhivel">
+          <summary>
+            <span>Mudanças nas últimas 24 horas</span>
+            <span className="meta mesa-sec-nota">histórico, não pede ação</span>
+          </summary>
+          <SecaoMesa
+            titulo="Mudanças nas últimas 24 horas"
+            ocultarTitulo
+            itens={mudancas}
+            fontes={['casos', 'cobrancas']}
+            fontesMesa={fontes}
+            vazio="Nenhuma mudança nas últimas 24 horas."
+            carregandoNota="Lendo as mudanças recentes…"
+          />
+        </details>
       </div>
 
       <section className="mesa-pedidos" aria-labelledby="mesa-pedidos-t">
