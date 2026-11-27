@@ -15,6 +15,7 @@ describe('leitura do contrato da demonstração', () => {
 
   it('mostra quota e relógio acelerado como simulados', () => {
     expect(consumoQuota({ passos: 30, documentos: 12 }, { consumo: { passos: 2, documentos: 1 } })).toBe('passos 2/30 · documentos 1/12');
+    expect(consumoQuota({ passos: 30 }, {})).toBe('passos até 30');
     expect(relogioSimulado({ relogio: { simulado: true, fator: 10000 } })).toBe('relógio simulado, fator 10000×');
   });
 

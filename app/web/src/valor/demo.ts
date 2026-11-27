@@ -24,7 +24,7 @@ export function consumoQuota(quota: DemoQuota | undefined, estado: Record<string
   const consumo = estado?.['consumo'] as Record<string, unknown> | undefined;
   const partes = (['passos', 'documentos', 'eventos'] as const)
     .filter((k) => typeof quota[k] === 'number')
-    .map((k) => `${k} ${typeof consumo?.[k] === 'number' ? consumo[k] : 0}/${quota[k]}`);
+    .map((k) => (typeof consumo?.[k] === 'number' ? `${k} ${consumo[k]}/${quota[k]}` : `${k} até ${quota[k]}`));
   return partes.length > 0 ? partes.join(' · ') : null;
 }
 
