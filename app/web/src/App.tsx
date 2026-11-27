@@ -28,6 +28,9 @@ import {
   rotaRevisao,
   rotaSairRevisao,
 } from './operacao/dominio.ts';
+import { paginaDoHash, tarefaDoHash } from './rotas.ts';
+import { PaginaPedidos } from './components/PaginaPedidos.tsx';
+import { PaginaParceiros } from './components/PaginaParceiros.tsx';
 import { rotuloMotivoNotificacao, rotuloParte } from './format.ts';
 import { aplicarTema, temaInicial, type Tema } from './tema.ts';
 import { useIndicadorDeslizante } from './useIndicadorDeslizante.ts';
@@ -39,11 +42,13 @@ export function App() {
   const torre = useTorre();
   // Rotas por hash (specs 0011/0017/0019): o hash inteiro vive neste
   // componente — #/operacao/caso/<id>(/revisao|/plano), #/admin e #/revisao.
+  // Navegação por tarefas (spec 0020, RF18): o hash resolve em página e
+  // tarefa uma única vez, aqui. #/operacao segue como alias de #/casos.
   const [hashAtual, setHashAtual] = useState(() => window.location.hash);
-  const rotaOperacao = hashAtual.startsWith('#/operacao');
-  const rotaAdmin = hashAtual.startsWith('#/admin');
+  const pagina = useMemo(() => paginaDoHash(hashAtual), [hashAtual]);
+  const tarefaAtual = useMemo(() => tarefaDoHash(hashAtual), [hashAtual]);
   const rotaCaso = useMemo(() => lerRotaOperacao(hashAtual), [hashAtual]);
-  const rotaEfetiva = rotaAdmin ? 'admin' : rotaOperacao ? 'operacao' : torre.rota;
+  const rotaEfetiva = pagina === 'torre' ? torre.rota : pagina;
   const [tema, setTema] = useState<Tema>(temaInicial);
   const [menuMobileAberto, setMenuMobileAberto] = useState(false);
   // Revisão aberta pela URL (deep link) ou por ação manual sem trocar a rota
@@ -214,10 +219,12 @@ export function App() {
     [abrirRevisao, torre.anunciar, torre.recarregarAuxiliares],
   );
 
+  // Alvo predefinido (spec 0020, RF20): quem chama de um caso passa o
+  // pedido dele; sem alvo, cai no pedido aberto da torre, como antes.
   const abrirAssistente = useCallback(
-    (comando?: string) => {
+    (comando?: string, pedidoId?: string) => {
       if (comando?.trim()) setComandoInicialIA(comando.trim());
-      torre.irParaAssistente(torre.selecionado);
+      torre.irParaAssistente(pedidoId ?? torre.selecionado);
     },
     [torre.irParaAssistente, torre.selecionado],
   );
@@ -378,25 +385,43 @@ export function App() {
               <a
                 href={hrefTorre}
                 className="rail-nav-link"
-                aria-current={rotaEfetiva === 'torre' ? 'page' : undefined}
+                aria-current={tarefaAtual === 'visao' ? 'page' : undefined}
                 onClick={fecharMenuMobile}
               >
                 <IconeTorre />
-                <span>Torre operacional</span>
+                <span>Visão geral</span>
               </a>
               <a
-                href="#/operacao"
+                href="#/casos"
                 className="rail-nav-link"
-                aria-current={rotaEfetiva === 'operacao' ? 'page' : undefined}
+                aria-current={tarefaAtual === 'casos' ? 'page' : undefined}
                 onClick={fecharMenuMobile}
               >
                 <IconeOperacao />
-                <span>Operação</span>
+                <span>Casos</span>
+              </a>
+              <a
+                href="#/pedidos"
+                className="rail-nav-link"
+                aria-current={tarefaAtual === 'pedidos' ? 'page' : undefined}
+                onClick={fecharMenuMobile}
+              >
+                <IconeTorre />
+                <span>Pedidos</span>
+              </a>
+              <a
+                href="#/parceiros"
+                className="rail-nav-link"
+                aria-current={tarefaAtual === 'parceiros' ? 'page' : undefined}
+                onClick={fecharMenuMobile}
+              >
+                <IconeAgenda />
+                <span>Parceiros</span>
               </a>
               <a
                 href={hrefIA}
                 className="rail-nav-link"
-                aria-current={rotaEfetiva === 'ia' ? 'page' : undefined}
+                aria-current={tarefaAtual === 'assistente' ? 'page' : undefined}
                 onClick={fecharMenuMobile}
               >
                 <IconeAssistente />
@@ -457,16 +482,21 @@ export function App() {
 
           <main id="conteudo" tabIndex={-1} data-rota={rotaEfetiva}>
             <div key={rotaEfetiva} className="rota-palco" data-rota={rotaEfetiva}>
-              {rotaAdmin ? (
+              {pagina === 'admin' ? (
                 <PaginaAdmin />
-              ) : rotaOperacao ? (
+              ) : pagina === 'casos' ? (
                 <PaginaOperacao
                   aoAnunciar={torre.anunciar}
                   aoAbrirNaTorre={torre.irParaTorre}
                   aoAbrirRevisao={abrirRevisao}
+                  aoAbrirAssistente={abrirAssistente}
                   rotaCaso={rotaCaso}
                   pulsoEventoSeq={torre.pulsoEventoSeq}
                 />
+              ) : pagina === 'pedidos' ? (
+                <PaginaPedidos pedidos={torre.pedidos} />
+              ) : pagina === 'parceiros' ? (
+                <PaginaParceiros contatos={torre.contatos} aoAbrirAgenda={() => abrirAgenda()} />
               ) : torre.rota === 'ia' ? (
                 <PaginaAssistenteIA
                   pedidos={listaPedidos}

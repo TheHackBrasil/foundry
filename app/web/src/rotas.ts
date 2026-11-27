@@ -30,10 +30,12 @@ export function tarefaDoHash(hash: string): TarefaNav {
 }
 
 // Qual página renderizar no palco. 'torre' cobre a entrada (Visão geral)
-// e o pedido individual, que seguem na rota raiz da torre.
+// e o pedido individual: #/pedido/<id> é tarefa de Pedidos na navegação,
+// mas a superfície é o painel do pedido na torre.
 export type PaginaNav = 'visao' | 'casos' | 'pedidos' | 'parceiros' | 'assistente' | 'admin' | 'torre';
 
 export function paginaDoHash(hash: string): PaginaNav {
+  if (/^#\/pedido\/[^/?#]+/.test(hash)) return 'torre';
   const tarefa = tarefaDoHash(hash);
   switch (tarefa) {
     case 'admin':
