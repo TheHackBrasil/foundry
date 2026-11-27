@@ -7,7 +7,7 @@
 import type { AlvoFocoGenUI, Metricas, Parte } from '../../shared/model.ts';
 import { estimarCusto } from '../../shared/custo.ts';
 import { deduplicarPedidos, type PedidoResumo } from './api.ts';
-import { chaveCurta, formatarValor, rotuloCampo, rotuloFonte, rotuloParte } from './format.ts';
+import { chaveCurta, formatarMomento, formatarValor, rotuloCampo, rotuloFonte, rotuloParte } from './format.ts';
 import type { CasoLista } from './operacao/dominio.ts';
 
 export type IdInsight = 'divergencias' | 'atraso' | 'tarefas' | 'risco' | 'excecao';
@@ -190,4 +190,255 @@ export function comporInsights(
     insightExcecao(pedidos, casos, metricas),
   ];
   return seq.filter((i): i is Insight => i !== null);
+}
+
+// ---------------------------------------------------------------------------
+// Mesa permanente da entrada (spec 0019, RF15-RF18): decisões humanas,
+// acompanhamentos do operador/cobranças e mudanças nas últimas 24 horas,
+// sempre com deep link específico — nada genérico quando existe alvo mais
+// preciso. Composição pura sobre os GETs reais, sem endpoint novo.
+
+import type { ItemRevisao } from '../../shared/model.ts';
+import type { PlanoContatoProjetado } from '../../shared/casos.ts';
+import { linkCaso, linkCasoAlvo, linkRevisao, tituloCaso } from './operacao/dominio.ts';
+import type { CobrancaLista } from './operacao/dominio.ts';
+import { rotuloMotivo } from './components/DrawerRevisao.tsx';
+import { rotuloCanalOperador } from './operacao/operador.ts';
+
+export interface ItemMesa {
+  id: string;
+  titulo: string;
+  detalhe: string;
+  href: string;
+  em?: string;
+  // Item ligado a exemplo da seed: a ação existe, mas a escrita é da sessão.
+  exemplo?: boolean;
+}
+
+export interface EntradasMesa {
+  casos: readonly CasoLista[];
+  cobrancas: readonly CobrancaLista[];
+  revisao: readonly ItemRevisao[];
+  planosPorCaso: ReadonlyMap<string, readonly PlanoContatoProjetado[]>;
+  // Âncora da janela de "mudanças" — injetável para teste determinístico.
+  agora: string;
+}
+
+export interface Mesa {
+  decisoes: ItemMesa[];
+  acompanhamentos: ItemMesa[];
+  mudancas: ItemMesa[];
+}
+
+const JANELA_MS = 24 * 3_600_000;
+const LIMITE_MUDANCAS = 6;
+
+const naJanela = (em: string | undefined, agoraMs: number): em is string =>
+  typeof em === 'string' && agoraMs - Date.parse(em) <= JANELA_MS && Date.parse(em) <= agoraMs;
+
+// O caso que um pedido pede como âncora de deep link: o ativo mais urgente
+// quando existe, senão o mais relevante do histórico (mesmo urgência da fila).
+function casoDoPedido(casos: readonly CasoLista[], pedidoId: string): CasoLista | undefined {
+  const mesmos = casos.filter((c) => c.pedidoId === pedidoId);
+  return maisUrgente(mesmos.filter((c) => c.status !== 'resolvido')) ?? maisUrgente(mesmos);
+}
+
+const pedidoDoItemRevisao = (item: ItemRevisao): string | null => {
+  const p = item.payload?.['pedidoId'];
+  return typeof p === 'string' && p ? p : null;
+};
+
+const ROTULO_ORIGEM_ITEM: Record<string, string> = {
+  imap: 'E-mail',
+  operador: 'Operador',
+  planilha: 'Planilha',
+  pdf: 'PDF',
+  nfe: 'NF-e',
+  cte: 'CT-e',
+};
+
+const origemDoItem = (item: ItemRevisao): string => ROTULO_ORIGEM_ITEM[item.origem] ?? item.origem;
+
+function decisoesRevisao(ent: EntradasMesa): ItemMesa[] {
+  return ent.revisao
+    .filter((i) => i.status === 'pendente')
+    .map((i) => {
+      const pid = pedidoDoItemRevisao(i);
+      const caso = pid ? casoDoPedido(ent.casos, pid) : undefined;
+      const rotulo = rotuloMotivo(i.motivo);
+      return {
+        id: `revisao-${i.id}`,
+        titulo: `Revisar ${origemDoItem(i).toLowerCase()}: ${rotulo}`,
+        detalhe: pid ? `Pedido ${chaveCurta(pid)} aguarda sua decisão.` : 'Documento fora de pedido aguarda sua decisão.',
+        href: caso ? linkCasoAlvo(caso.id, 'revisao', i.id) : linkRevisao(i.id),
+        em: i.ts,
+        ...(caso && caso.daSessao !== true ? { exemplo: true } : {}),
+      };
+    });
+}
+
+const VERBO_PLANO: Record<string, string> = {
+  whatsapp: 'mandar WhatsApp',
+  ligacao: 'ligar',
+};
+
+function decisoesPlanos(ent: EntradasMesa): ItemMesa[] {
+  const itens: ItemMesa[] = [];
+  for (const [casoId, planos] of ent.planosPorCaso) {
+    const caso = ent.casos.find((c) => c.id === casoId);
+    for (const pl of planos) {
+      if (pl.estado !== 'proposto') continue;
+      const canal = VERBO_PLANO[pl.canal] ?? `usar ${pl.canal}`;
+      itens.push({
+        id: `plano-${pl.planoId}`,
+        titulo: `Aprovar plano: o operador quer ${canal} para a transportadora`,
+        detalhe: `${caso ? tituloCaso(caso) : `Pedido ${chaveCurta(pl.pedidoId)}`} — versão ${pl.versao} espera sua decisão.`,
+        href: linkCasoAlvo(casoId, 'plano', pl.planoId),
+        em: pl.atualizadoEm,
+      });
+    }
+  }
+  return itens;
+}
+
+function decisoesCasos(ent: EntradasMesa): ItemMesa[] {
+  const itens: ItemMesa[] = [];
+  for (const c of ent.casos) {
+    if (c.status !== 'contestado') continue;
+    itens.push({
+      id: `contestado-${c.id}`,
+      titulo: 'Parceiro contestou o caso',
+      detalhe: `${tituloCaso(c)} no pedido ${chaveCurta(c.pedidoId)}.`,
+      href: linkCaso(c.id),
+      em: c.ultimaRespostaParceiro?.em,
+      ...(c.daSessao !== true ? { exemplo: true } : {}),
+    });
+  }
+  return itens;
+}
+
+const ROTULO_DECISAO_COBRANCA: Record<string, string> = {
+  pendente: 'Cobrança de status aguardando envio',
+  pendente_envio: 'Cobrança sem e-mail configurado para sair',
+  erro_envio: 'Cobrança que falhou no envio',
+};
+
+function decisoesCobrancas(ent: EntradasMesa): ItemMesa[] {
+  const itens: ItemMesa[] = [];
+  for (const cb of ent.cobrancas) {
+    const titulo = ROTULO_DECISAO_COBRANCA[cb.status];
+    if (!titulo) continue;
+    const caso = cb.casoId ? ent.casos.find((c) => c.id === cb.casoId) : casoDoPedido(ent.casos, cb.pedidoId);
+    itens.push({
+      id: `cobranca-${cb.id}`,
+      titulo,
+      detalhe: `Pedido ${chaveCurta(cb.pedidoId)} — decidir ou reenviar pela Operação.`,
+      href: caso ? linkCaso(caso.id) : '#/operacao',
+      em: cb.criadaEm,
+      ...(cb.daSessao !== true ? { exemplo: true } : {}),
+    });
+  }
+  return itens;
+}
+
+function acompanhamentos(ent: EntradasMesa): ItemMesa[] {
+  const itens: ItemMesa[] = [];
+  for (const cb of ent.cobrancas) {
+    if (cb.status !== 'enviada') continue;
+    const caso = cb.casoId ? ent.casos.find((c) => c.id === cb.casoId) : casoDoPedido(ent.casos, cb.pedidoId);
+    itens.push({
+      id: `cobranca-enviada-${cb.id}`,
+      titulo: 'Cobrança enviada, resposta esperada',
+      detalhe: `Pedido ${chaveCurta(cb.pedidoId)} — resposta até ${formatarMomento(cb.expiraEm)}.`,
+      href: caso ? linkCaso(caso.id) : '#/operacao',
+      em: cb.enviadaEm ?? cb.criadaEm,
+      ...(cb.daSessao !== true ? { exemplo: true } : {}),
+    });
+  }
+  for (const [casoId, planos] of ent.planosPorCaso) {
+    const caso = ent.casos.find((c) => c.id === casoId);
+    for (const pl of planos) {
+      if (pl.estado !== 'aprovado' && pl.estado !== 'iniciado' && pl.estado !== 'aceito') continue;
+      const rotulo =
+        pl.estado === 'aceito'
+          ? 'Contato aceito pelo fornecedor'
+          : pl.estado === 'iniciado'
+            ? 'Contato em andamento'
+            : 'Contato aprovado, na fila do operador';
+      itens.push({
+        id: `plano-andamento-${pl.planoId}`,
+        titulo: `${rotulo} (${rotuloCanalOperador(pl.canal)})`,
+        detalhe: caso ? `${tituloCaso(caso)} no pedido ${chaveCurta(caso.pedidoId)}.` : `Pedido ${chaveCurta(pl.pedidoId)}.`,
+        href: linkCasoAlvo(casoId, 'plano', pl.planoId),
+        em: pl.atualizadoEm,
+      });
+    }
+  }
+  return itens.sort((a, b) => (b.em ?? '').localeCompare(a.em ?? ''));
+}
+
+function mudancas(ent: EntradasMesa): ItemMesa[] {
+  const agoraMs = Date.parse(ent.agora);
+  const itens: ItemMesa[] = [];
+  for (const c of ent.casos) {
+    if (naJanela(c.abertoEm, agoraMs)) {
+      itens.push({
+        id: `aberto-${c.id}`,
+        titulo: 'Caso aberto',
+        detalhe: `${tituloCaso(c)} no pedido ${chaveCurta(c.pedidoId)}.`,
+        href: linkCaso(c.id),
+        em: c.abertoEm,
+        ...(c.daSessao !== true ? { exemplo: true } : {}),
+      });
+    }
+    if (naJanela(c.resolvidoEm, agoraMs)) {
+      itens.push({
+        id: `resolvido-${c.id}`,
+        titulo: 'Caso resolvido',
+        detalhe: `${tituloCaso(c)} no pedido ${chaveCurta(c.pedidoId)}.`,
+        href: linkCaso(c.id),
+        em: c.resolvidoEm,
+        ...(c.daSessao !== true ? { exemplo: true } : {}),
+      });
+    }
+    const resp = c.ultimaRespostaParceiro;
+    if (resp && naJanela(resp.em, agoraMs)) {
+      itens.push({
+        id: `parceiro-${c.id}`,
+        titulo: `Parceiro ${resp.acao === 'contestar' ? 'contestou' : 'confirmou'} o caso`,
+        detalhe: `${tituloCaso(c)} no pedido ${chaveCurta(c.pedidoId)}.`,
+        href: linkCaso(c.id),
+        em: resp.em,
+        ...(c.daSessao !== true ? { exemplo: true } : {}),
+      });
+    }
+  }
+  for (const cb of ent.cobrancas) {
+    if (!naJanela(cb.respondidaEm, agoraMs)) continue;
+    const caso = cb.casoId ? ent.casos.find((c) => c.id === cb.casoId) : casoDoPedido(ent.casos, cb.pedidoId);
+    itens.push({
+      id: `cobranca-resp-${cb.id}`,
+      titulo: 'Transportadora respondeu a cobrança',
+      detalhe: `Pedido ${chaveCurta(cb.pedidoId)}.`,
+      href: caso ? linkCaso(caso.id) : '#/operacao',
+      em: cb.respondidaEm,
+      ...(cb.daSessao !== true ? { exemplo: true } : {}),
+    });
+  }
+  return itens
+    .sort((a, b) => (b.em ?? '').localeCompare(a.em ?? ''))
+    .slice(0, LIMITE_MUDANCAS);
+}
+
+export function comporMesa(ent: EntradasMesa): Mesa {
+  return {
+    decisoes: [
+      ...decisoesRevisao(ent),
+      ...decisoesPlanos(ent),
+      ...decisoesCasos(ent),
+      ...decisoesCobrancas(ent),
+    ],
+    acompanhamentos: acompanhamentos(ent),
+    mudancas: mudancas(ent),
+  };
 }
