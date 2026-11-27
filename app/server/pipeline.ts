@@ -596,7 +596,12 @@ export async function aprovarRevisao(
   // RF9: a declaracao de e-mail pausa a escada como WhatsApp e ligacao —
   // a aprovacao sinaliza e acorda o fluxo do mesmo jeito.
   const ehDeclaracao = doOperador || p.fonte === 'email_transportadora';
-  const compromisso = compromissoDoItem(p.dados);
+  // Promessa mista com campos e declaracao: classificarResposta da prioridade
+  // ao fato informado. Tratar como promessa pura aqui descartaria os campos
+  // na aprovacao (achado da revisao da 0019); o retorno prometido so vira
+  // compromisso quando nao ha campo observado nenhum.
+  const temCampos = Object.values(p.campos ?? {}).some((v) => v !== undefined && v !== null);
+  const compromisso = temCampos ? null : compromissoDoItem(p.dados);
   const confianca = (item['payload'] as { confianca?: unknown }).confianca;
   const doc: DocData = {
     fonte: p.fonte,

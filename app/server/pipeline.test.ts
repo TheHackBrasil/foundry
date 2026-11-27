@@ -74,6 +74,29 @@ describe('aprovarRevisao', () => {
     await db.close();
   });
 
+  it('declaracao mista (campos + promessa) aprovada preserva os campos', async () => {
+    const { db, store, canal } = await novo();
+    await ingerir(store, canal, 'nfe-ok.xml', ler('nfe-ok.xml'));
+    const id = await store.enfileirarRevisao('operador', 'extracao_ok', {
+      pedidoId: CHAVE,
+      docTipo: 'status_declarado',
+      fonte: 'ligacao_transportadora',
+      campos: { previsaoEntrega: '2026-12-02' },
+      dados: {
+        canal: 'ligacao',
+        leitura: { tipo: 'promessa', retornoAte: new Date(Date.now() + 72 * 3_600_000).toISOString() },
+      },
+      confianca: 0.9,
+    });
+
+    const eventos = await aprovarRevisao(store, canal, id);
+    expect(eventos?.some((e) => e.tipo === 'status_declarado')).toBe(true);
+    const claim = eventos!.find((e) => e.tipo === 'status_declarado')!;
+    expect((claim.payload as { campos: Record<string, unknown> }).campos['previsaoEntrega']).toBe('2026-12-02');
+    expect(await store.compromissosAbertosDoPedido(CHAVE)).toHaveLength(0);
+    await db.close();
+  });
+
   it('item da fila da seed nao e aprovado por uma sessao', async () => {
     const { db, store, canal } = await novo();
     const seed = store.paraWorkspace('seed');
