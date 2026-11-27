@@ -11,11 +11,13 @@ import {
 import {
   CAMPOS_VIGIADOS,
   FONTES_DOCUMENTO,
+  type CamposObservados,
   type CampoVigiado,
   type FonteDocumento,
   type ItemRevisao,
 } from '../../../shared/model.ts';
 import { decidirRevisao, garantirEstilosOps, listarRevisao } from '../apiOps.ts';
+import { obterPedido } from '../api.ts';
 import {
   chaveCurta,
   formatarConfianca,
@@ -25,13 +27,76 @@ import {
   rotuloFonte,
 } from '../format.ts';
 import { usePresencaAnimada } from '../usePresencaAnimada.ts';
+import { EvidenciaHash } from '../operacao/LinhaTempoCaso.tsx';
 import { IconeConfere, IconeDiverge, IconeErro, IconeFechar, IconeOk } from './icones.tsx';
+
+// Quem chamou a revisão (spec 0019, RF16): o caso/pedido em contexto sobe na
+// fila e itemId rola até o item exato do deep link. Só ids — nada de token.
+export interface RevisaoContexto {
+  casoId?: string;
+  pedidoId?: string;
+  itemId?: number;
+}
 
 export interface DrawerRevisaoProps {
   aberto: boolean;
   aoFechar: () => void;
   aoAtualizar?: () => void;
   aoAnunciar?: (texto: string) => void;
+  contexto?: RevisaoContexto | null;
+}
+
+export interface ParticaoRevisao {
+  doCaso: ItemRevisao[];
+  outros: ItemRevisao[];
+}
+
+// As declarações do pedido em contexto primeiro; o resto da fila fica em
+// "Restante da fila" — sem esconder itens nem reescrever a fila.
+export function particionarRevisao(
+  itens: readonly ItemRevisao[],
+  pedidoId: string | undefined,
+): ParticaoRevisao {
+  if (!pedidoId) return { doCaso: [], outros: [...itens] };
+  const doCaso: ItemRevisao[] = [];
+  const outros: ItemRevisao[] = [];
+  for (const i of itens) (i.payload?.['pedidoId'] === pedidoId ? doCaso : outros).push(i);
+  return { doCaso, outros };
+}
+
+// O que a decisão faz de verdade, por tipo de item — a consequência real que
+// já está no pipeline, não um botão cenográfico.
+export function consequenciaRevisao(item: ItemRevisao): { aprovar: string; descartar: string } {
+  if (item.proposta) {
+    return {
+      aprovar: 'Roda a planilha pelo mapeamento proposto e salva o template do remetente.',
+      descartar: 'Tira a planilha da fila; nada é gravado no pedido.',
+    };
+  }
+  if (item.payload?.['docTipo'] === 'status_declarado') {
+    return {
+      aprovar: 'Grava a declaração no pedido e avisa o operador da resposta.',
+      descartar: 'Tira a declaração da fila; o operador segue sem ela.',
+    };
+  }
+  return {
+    aprovar: 'Grava o documento no ledger do pedido.',
+    descartar: 'Tira o item da fila; nada é gravado.',
+  };
+}
+
+// Declarado x estado atual do pedido, linha a linha — só quando a projeção
+// respondeu (API/projeção permitindo).
+export function linhasContraAtual(
+  campos: Array<[CampoVigiado, unknown]>,
+  atual: CamposObservados | null | undefined,
+): Array<{ campo: string; rotulo: string; declarado: string; agora: string }> {
+  return campos.map(([k, v]) => ({
+    campo: k,
+    rotulo: rotuloCampo(k),
+    declarado: formatarValor(k, v),
+    agora: atual ? formatarValor(k, atual[k]) : '—',
+  }));
 }
 
 const FONTES_SET = new Set<string>(FONTES_DOCUMENTO);
@@ -47,9 +112,17 @@ const ROTULO_MOTIVO = new Map<string, string>([
   ['extracao_invalida', 'Retorno inválido na extração do documento'],
   ['pdf_sem_texto_extraivel', 'PDF sem camada de texto extraível'],
   ['anexo_rejeitado', 'Anexo rejeitado na leitura de e-mail'],
+  // Motivos do canal de declarações do operador e do e-mail assinado (spec 0019).
+  ['canal_sem_assinatura', 'Resposta em canal sem assinatura verificada'],
+  ['dkim_nao_verificado', 'E-mail sem assinatura verificada'],
+  ['extracao_indisponivel', 'Extração da declaração indisponível'],
+  ['evidencia_vazia', 'Mensagem sem texto para extrair'],
+  ['fonte_invalida', 'Fonte fora do canal do operador'],
+  ['data_referencia_invalida', 'Data de referência da declaração inválida'],
+  ['resposta_baixa_confianca', 'Resposta lida com confiança baixa'],
 ]);
 
-function rotuloMotivo(codigo: string): string {
+export function rotuloMotivo(codigo: string): string {
   return ROTULO_MOTIVO.get(codigo) ?? codigo.replaceAll('_', ' ');
 }
 
@@ -149,6 +222,7 @@ export function DrawerRevisao({
   aoFechar,
   aoAtualizar,
   aoAnunciar,
+  contexto,
 }: DrawerRevisaoProps) {
   const tituloId = useId();
   const painelRef = useRef<HTMLDivElement>(null);
@@ -163,6 +237,9 @@ export function DrawerRevisao({
   const [decidindoId, setDecidindoId] = useState<number | null>(null);
   const [erroDecisao, setErroDecisao] = useState<string | null>(null);
   const [recibo, setRecibo] = useState<string | null>(null);
+  // Estado atual de cada pedido citado por uma declaração — lido na projeção
+  // para a coluna "No pedido agora"; null quando a leitura falha.
+  const [atuais, setAtuais] = useState<ReadonlyMap<string, CamposObservados | null>>(new Map());
   const presenca = usePresencaAnimada(aberto, 200);
 
   useEffect(() => {
@@ -241,6 +318,46 @@ export function DrawerRevisao({
     return { pendentes: pend, decididos: dec };
   }, [itens]);
 
+  // Em contexto de caso: as declarações do pedido sobem; o resto segue abaixo.
+  const { doCaso, outros } = useMemo(
+    () => particionarRevisao(pendentes, contexto?.pedidoId),
+    [pendentes, contexto?.pedidoId],
+  );
+
+  // Estado atual dos pedidos citados por declarações pendentes — um GET por
+  // pedido, só enquanto o drawer está aberto (a API permite; falha vira "—").
+  useEffect(() => {
+    if (!aberto || pendentes.length === 0) return;
+    const pids = new Set<string>();
+    for (const i of pendentes) {
+      const pid = i.payload?.['pedidoId'];
+      if (typeof pid === 'string' && pid && i.payload?.['docTipo'] === 'status_declarado') {
+        pids.add(pid);
+      }
+    }
+    let vivo = true;
+    for (const pid of pids) {
+      if (atuais.has(pid)) continue;
+      void obterPedido(pid)
+        .then((proj) => {
+          if (vivo) setAtuais((prev) => new Map(prev).set(pid, proj.pedido?.campos ?? null));
+        })
+        .catch(() => {
+          if (vivo) setAtuais((prev) => new Map(prev).set(pid, null));
+        });
+    }
+    return () => {
+      vivo = false;
+    };
+  }, [aberto, pendentes, atuais]);
+
+  // Deep link para item: rola até o card exato quando a fila termina de carregar.
+  useEffect(() => {
+    if (!aberto || contexto?.itemId === undefined || carregando) return;
+    const el = painelRef.current?.querySelector<HTMLElement>(`#revisao-item-${contexto.itemId}`);
+    el?.scrollIntoView({ block: 'nearest' });
+  }, [aberto, contexto?.itemId, carregando, itens]);
+
   async function decidir(item: ItemRevisao, status: 'aprovado' | 'descartado') {
     setDecidindoId(item.id);
     setErroDecisao(null);
@@ -256,6 +373,15 @@ export function DrawerRevisao({
           : `Item #${item.id} descartado da fila.`;
       setRecibo(msg);
       aoAnunciar?.(msg);
+      // A decisão gravou no pedido: a coluna "agora" dele relê na próxima render.
+      const pidDecidido = item.payload?.['pedidoId'];
+      if (typeof pidDecidido === 'string') {
+        setAtuais((prev) => {
+          const next = new Map(prev);
+          next.delete(pidDecidido);
+          return next;
+        });
+      }
       await carregar();
       aoAtualizar?.();
     } catch (err) {
@@ -274,6 +400,7 @@ export function DrawerRevisao({
 
   function renderizarItem(item: ItemRevisao) {
     const p = item.payload ?? {};
+    const dadosItem = p['dados'] && typeof p['dados'] === 'object' ? (p['dados'] as Record<string, unknown>) : {};
     const arquivo = lerString(p, 'arquivo');
     const planilha = lerString(p, 'planilha');
     const pedidoId = lerString(p, 'pedidoId');
@@ -290,6 +417,19 @@ export function DrawerRevisao({
     const podeAprovar = Boolean((item.proposta && temCsvCompleto && !truncado) || pedidoId);
     const emDecisao = decidindoId === item.id;
     const tabelaAmostra = amostraCsv ? parseAmostraCsv(amostraCsv) : null;
+    const consequencia = item.status === 'pendente' ? consequenciaRevisao(item) : null;
+    // Campos atuais do pedido quando a projeção já respondeu; undefined = ainda
+    // lendo, null = leitura falhou.
+    const atualPedido = pedidoId ? atuais.get(pedidoId) : undefined;
+    const desteCaso = Boolean(contexto?.pedidoId && pedidoId === contexto.pedidoId);
+    const emFoco = contexto?.itemId === item.id;
+    // Evidência da declaração: hash da mensagem do e-mail ou do operador, com
+    // o caso do contexto como chave do endpoint de evidências.
+    const hashesEvidencia = desteCaso
+      ? [lerString(dadosItem, 'evidenciaHash'), lerString(p, 'emlHash')].filter(
+          (h): h is string => h !== null,
+        )
+      : [];
 
     const classeStatus =
       item.status === 'pendente'
@@ -305,11 +445,18 @@ export function DrawerRevisao({
           : 'Descartado';
 
     return (
-      <article key={item.id} className="drawer-card" aria-label={`Item de revisão ${item.id}`}>
+      <article
+        key={item.id}
+        id={`revisao-item-${item.id}`}
+        className="drawer-card"
+        aria-label={`Item de revisão ${item.id}`}
+        style={emFoco ? { boxShadow: 'inset 0 0 0 1.5px var(--change)' } : undefined}
+      >
         <div className="palco-bloco-cab">
           <div className="palco-cab-linha">
             <span className={classeStatus}>{textoStatus}</span>
             <span className="pilula-neutra">{rotuloOrigem(item.origem)}</span>
+            {desteCaso && <span className="pilula-warn">deste caso</span>}
             <span className="meta mono num">#{item.id}</span>
           </div>
           <time className="meta mono" dateTime={item.ts}>
@@ -454,6 +601,27 @@ export function DrawerRevisao({
                 <span className="meta">O que a transportadora declarou</span>
                 {declarada.campos.length === 0 ? (
                   <p className="meta">Nenhum campo foi extraído. Confira a evidência antes de decidir.</p>
+                ) : pedidoId && atualPedido !== undefined ? (
+                  <div style={{ overflowX: 'auto' }}>
+                    <table className="drawer-tabela">
+                      <thead>
+                        <tr>
+                          <th scope="col">Campo</th>
+                          <th scope="col">Declarado</th>
+                          <th scope="col">No pedido agora</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {linhasContraAtual(declarada.campos, atualPedido).map((l) => (
+                          <tr key={l.campo}>
+                            <td>{l.rotulo}</td>
+                            <td className="mono">{l.declarado}</td>
+                            <td className="mono">{l.agora}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 ) : (
                   <dl style={{ display: 'flex', flexWrap: 'wrap', gap: '1.5rem', margin: 0 }}>
                     {declarada.campos.map(([k, v]) => (
@@ -463,6 +631,24 @@ export function DrawerRevisao({
                       </div>
                     ))}
                   </dl>
+                )}
+                {pedidoId && atualPedido === null && (
+                  <p className="meta">Não foi possível ler o estado atual do pedido para comparar.</p>
+                )}
+                {hashesEvidencia.length > 0 && contexto?.casoId && (
+                  <div style={{ display: 'grid', gap: '0.3125rem' }}>
+                    <span className="meta">Evidência da declaração</span>
+                    <div className="palco-cab-linha">
+                      {hashesEvidencia.map((h) => (
+                        <EvidenciaHash
+                          key={h}
+                          casoId={contexto.casoId!}
+                          hash={h}
+                          rotulo="evidência da declaração"
+                        />
+                      ))}
+                    </div>
+                  </div>
                 )}
                 {declarada.local && (
                   <p style={{ margin: 0 }}>
@@ -495,6 +681,17 @@ export function DrawerRevisao({
                 documento corrigido.
               </p>
             )}
+          </div>
+        )}
+
+        {consequencia && (
+          <div style={{ display: 'grid', gap: '0.125rem' }} className="meta">
+            <span>
+              <strong>Aprovar:</strong> {consequencia.aprovar}
+            </span>
+            <span>
+              <strong>Descartar:</strong> {consequencia.descartar}
+            </span>
           </div>
         )}
 
@@ -564,7 +761,9 @@ export function DrawerRevisao({
               </span>
             </div>
             <p className="meta">
-              Planilhas com layout desconhecido, PDFs incertos ou documentos sem pedido.
+              {contexto?.pedidoId
+                ? `Declarações do pedido ${chaveCurta(contexto.pedidoId)} em primeiro; o restante da fila segue abaixo.`
+                : 'Planilhas com layout desconhecido, PDFs incertos ou documentos sem pedido.'}
             </p>
           </div>
 
@@ -644,7 +843,37 @@ export function DrawerRevisao({
                 <IconeDiverge />
                 <strong style={{ fontSize: '0.875rem' }}>Aguardando decisão</strong>
               </div>
-              {pendentes.map(renderizarItem)}
+              {contexto?.pedidoId && (
+                <p className="meta" style={{ margin: 0 }}>
+                  {doCaso.length > 0
+                    ? `${doCaso.length} ${doCaso.length === 1 ? 'item deste pedido' : 'itens deste pedido'} na fila.`
+                    : 'Nenhuma declaração deste pedido na fila agora — veja o restante abaixo.'}
+                </p>
+              )}
+              {doCaso.length > 0 && (
+                <>
+                  <strong
+                    className="meta"
+                    style={{ textTransform: 'uppercase', letterSpacing: '0.04em' }}
+                  >
+                    Deste caso
+                  </strong>
+                  {doCaso.map(renderizarItem)}
+                </>
+              )}
+              {outros.length > 0 && (
+                <>
+                  {doCaso.length > 0 && (
+                    <strong
+                      className="meta"
+                      style={{ textTransform: 'uppercase', letterSpacing: '0.04em' }}
+                    >
+                      Restante da fila
+                    </strong>
+                  )}
+                  {outros.map(renderizarItem)}
+                </>
+              )}
             </section>
           )}
 

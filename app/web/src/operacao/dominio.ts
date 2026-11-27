@@ -8,10 +8,103 @@ import type {
   StatusCaso,
   StatusCobranca,
 } from '../../../shared/model.ts';
+import type { PlanoContatoProjetado } from '../../../shared/casos.ts';
 import { rotuloCampo, rotuloFonte } from '../format.ts';
 
-export type CasoLista = Caso & { daSessao?: boolean };
+// Resumo da exceção consolidada exposto por GET /api/casos (spec 0019, RF14):
+// identidade canônica, caso principal e contagens, sem reescrever a lista.
+export interface ExcecaoResumo {
+  identidade?: string;
+  principalId: string;
+  ocorrencias: number;
+  recorrencias: number;
+  exigeAcao: boolean;
+}
+
+export type CasoLista = Caso & { daSessao?: boolean; excecao?: ExcecaoResumo };
 export type CobrancaLista = Cobranca & { daSessao?: boolean };
+
+// --- Deep links estáveis (spec 0019, RF19) ---
+// Hash local do app: #/operacao e, sob ele, o caso com subalvos de revisão e
+// plano. Só ids de caso/item/plano — nunca token, segredo, credencial ou PII.
+
+function decodificarSeg(seg: string): string {
+  try {
+    return decodeURIComponent(seg);
+  } catch {
+    return seg;
+  }
+}
+
+export interface RotaOperacao {
+  casoId: string | null;
+  alvo: 'revisao' | 'plano' | null;
+  alvoId: string | null;
+}
+
+// Lê #/operacao, #/operacao/caso/<id>, .../revisao(/<itemId>) e .../plano(/<planoId>).
+export function lerRotaOperacao(hash: string): RotaOperacao | null {
+  if (!hash.startsWith('#/operacao')) return null;
+  const segs = hash
+    .slice('#/operacao'.length)
+    .split('/')
+    .filter(Boolean)
+    .map(decodificarSeg);
+  if (segs[0] !== 'caso' || segs.length < 2 || !segs[1]) {
+    return { casoId: null, alvo: null, alvoId: null };
+  }
+  const alvo = segs[2] === 'revisao' || segs[2] === 'plano' ? segs[2] : null;
+  return { casoId: segs[1], alvo, alvoId: alvo ? (segs[3] ?? null) : null };
+}
+
+export function linkCaso(casoId: string): string {
+  return `#/operacao/caso/${encodeURIComponent(casoId)}`;
+}
+
+export function linkCasoAlvo(
+  casoId: string,
+  alvo: 'revisao' | 'plano',
+  alvoId?: string | number | null,
+): string {
+  let h = `${linkCaso(casoId)}/${alvo}`;
+  if (alvoId !== undefined && alvoId !== null) h += `/${encodeURIComponent(String(alvoId))}`;
+  return h;
+}
+
+export function linkRevisao(itemId?: number | null): string {
+  return itemId === undefined || itemId === null ? '#/revisao' : `#/revisao/${itemId}`;
+}
+
+// Hash que abre a revisão a partir da rota atual: pendurada no caso quando
+// existe, rota própria dentro da operação e, fora dela, o hash intacto (o
+// drawer abre por cima sem tirar o pedido do lugar). itemId foca o item exato.
+export function rotaRevisao(hash: string, itemId?: number | null): string {
+  const r = lerRotaOperacao(hash);
+  if (r?.casoId) return linkCasoAlvo(r.casoId, 'revisao', itemId ?? null);
+  if (hash.startsWith('#/operacao') || hash.startsWith('#/revisao')) {
+    return linkRevisao(itemId ?? null);
+  }
+  return hash;
+}
+
+// Saída da revisão: volta para o caso quando pendurada nele; a rota solta cai
+// na entrada. Só vale quando o hash atual já é de revisão.
+export function rotaSairRevisao(hash: string): string {
+  const r = lerRotaOperacao(hash);
+  if (r?.casoId) return linkCaso(r.casoId);
+  return '#/';
+}
+
+export function ehRotaRevisao(hash: string): boolean {
+  if (/^#\/revisao(?:\/\d+)?$/.test(hash)) return true;
+  return lerRotaOperacao(hash)?.alvo === 'revisao';
+}
+
+// Item focado pela rota solta #/revisao/<id>.
+export function itemIdRotaRevisao(hash: string): number | null {
+  const m = /^#\/revisao\/(\d+)$/.exec(hash);
+  return m?.[1] ? Number(m[1]) : null;
+}
 
 // A fila trabalha o urgente primeiro: contestado pede decisão, depois
 // aberto, depois atribuído; resolvido fica no fim, mais recente primeiro.
@@ -132,6 +225,9 @@ export function formatarDuracaoMs(ms: number | null): string {
 
 export const pct = (v: number): string => `${Math.round(v * 100)}%`;
 
+// RF13 (spec 0019): casosAbertos/Resolvidos contam ocorrências gravadas no
+// ledger; excecoes* contam identidades canônicas depois da consolidação. Os
+// rótulos dizem isso explicitamente — são números de coisas distintas.
 export function cartoesMetricas(m: {
   totalPedidos: number;
   pedidosComExcecao: number;
@@ -141,19 +237,103 @@ export function cartoesMetricas(m: {
   casosContestados: number;
   tempoMedioAteDonoMs: number | null;
   tempoMedioAteResolverMs: number | null;
+  excecoesTotal?: number;
+  excecoesAbertas?: number;
 }): Array<{ rotulo: string; valor: string; ajuda?: string }> {
-  return [
+  const cards: Array<{ rotulo: string; valor: string; ajuda?: string }> = [
     {
       rotulo: 'Taxa de exceção',
       valor: pct(m.taxaExcecao),
       ajuda: `${m.pedidosComExcecao} de ${m.totalPedidos} pedidos`,
     },
-    { rotulo: 'Casos abertos', valor: String(m.casosAbertos) },
+  ];
+  if (m.excecoesAbertas !== undefined) {
+    cards.push({
+      rotulo: 'Exceções abertas',
+      valor: String(m.excecoesAbertas),
+      ajuda: 'exceções únicas, repetições consolidadas',
+    });
+    cards.push({
+      rotulo: 'Ocorrências abertas',
+      valor: String(m.casosAbertos),
+      ajuda: 'casos registrados no ledger',
+    });
+  } else {
+    cards.push({ rotulo: 'Casos abertos', valor: String(m.casosAbertos) });
+  }
+  cards.push(
     { rotulo: 'Contestados', valor: String(m.casosContestados) },
     { rotulo: 'Resolvidos', valor: String(m.casosResolvidos) },
     { rotulo: 'Tempo até dono', valor: formatarDuracaoMs(m.tempoMedioAteDonoMs), ajuda: 'média' },
     { rotulo: 'Tempo até resolver', valor: formatarDuracaoMs(m.tempoMedioAteResolverMs), ajuda: 'média' },
-  ];
+  );
+  return cards;
+}
+
+// --- Consolidação por exceção canônica (spec 0019, RF14) ---
+// A fila agrupa visualmente pela exceção principal sem esconder as
+// ocorrências: o chip diz quando o caso é o principal de um grupo e quando
+// é só mais uma ocorrência da mesma exceção.
+
+// Vezes que a exceção apareceu: as ocorrências além da primeira já somam nas
+// recorrências do resumo, então o total é recorrencias + 1.
+const vezesDaExcecao = (e: ExcecaoResumo): number => e.recorrencias + 1;
+
+// Linha curta exibida sob o título do caso na fila.
+export function linhaExcecao(c: CasoLista): string | null {
+  const e = c.excecao;
+  if (!e) return null;
+  if (e.principalId !== c.id) return 'ocorrência da mesma exceção';
+  const vezes = vezesDaExcecao(e);
+  return vezes > 1 ? `esta exceção já apareceu ${vezes} vezes` : null;
+}
+
+export interface ResumoExcecao {
+  vezes: number;
+  ocorrencias: number;
+  ehPrincipal: boolean;
+  principalId: string;
+}
+
+// Resumo do agrupamento para o detalhe do caso; null quando o servidor não
+// mandou a exceção consolidada (API antiga).
+export function resumoExcecao(c: CasoLista): ResumoExcecao | null {
+  const e = c.excecao;
+  if (!e) return null;
+  return {
+    vezes: vezesDaExcecao(e),
+    ocorrencias: e.ocorrencias,
+    ehPrincipal: e.principalId === c.id,
+    principalId: e.principalId,
+  };
+}
+
+// --- Prazo do caso (spec 0019, RF14) ---
+// Só fontes reais: a cobrança enviada espera resposta até expiraEm e o plano
+// proposto pede decisão até prazo. O mais próximo vence como "o prazo".
+export interface PrazoCaso {
+  rotulo: string;
+  em: string;
+}
+
+export function prazoDoCaso(
+  caso: Pick<Caso, 'id' | 'pedidoId'>,
+  cobrancas: readonly CobrancaLista[],
+  planos: readonly PlanoContatoProjetado[],
+): PrazoCaso | null {
+  const candidatos: PrazoCaso[] = [];
+  for (const cb of cobrancas) {
+    if (cb.status !== 'enviada') continue;
+    // Cobrança com casoId pertence àquele caso; sem casoId (legada) vale o
+    // vínculo pelo pedido.
+    if (cb.casoId !== undefined ? cb.casoId !== caso.id : cb.pedidoId !== caso.pedidoId) continue;
+    candidatos.push({ rotulo: 'Resposta da cobrança até', em: cb.expiraEm });
+  }
+  for (const pl of planos) {
+    if (pl.estado !== 'proposto' || !pl.prazo) continue;
+    candidatos.push({ rotulo: 'Decisão do plano até', em: pl.prazo });
+  }
+  return candidatos.sort((a, b) => a.em.localeCompare(b.em))[0] ?? null;
 }
 
 // --- Fila de trabalho (triagem) ---

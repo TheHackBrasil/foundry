@@ -5,7 +5,7 @@ import { ancorarPedido, notificarDireto } from './apiOps.ts';
 import { Cabecalho } from './components/Cabecalho.tsx';
 import { DrawerAgenda } from './components/DrawerAgenda.tsx';
 import { DrawerAuditoria } from './components/DrawerAuditoria.tsx';
-import { DrawerRevisao } from './components/DrawerRevisao.tsx';
+import { DrawerRevisao, type RevisaoContexto } from './components/DrawerRevisao.tsx';
 import { EntradaInsights } from './components/EntradaInsights.tsx';
 import { EnvioArquivos } from './components/EnvioArquivos.tsx';
 import {
@@ -21,6 +21,13 @@ import { PainelPedido } from './components/PainelPedido.tsx';
 import { PedidoLista } from './components/PedidoLista.tsx';
 import { IconeOperacao } from './operacao/icones.tsx';
 import { PaginaOperacao } from './operacao/PaginaOperacao.tsx';
+import {
+  ehRotaRevisao,
+  itemIdRotaRevisao,
+  lerRotaOperacao,
+  rotaRevisao,
+  rotaSairRevisao,
+} from './operacao/dominio.ts';
 import { rotuloMotivoNotificacao, rotuloParte } from './format.ts';
 import { aplicarTema, temaInicial, type Tema } from './tema.ts';
 import { useIndicadorDeslizante } from './useIndicadorDeslizante.ts';
@@ -30,17 +37,21 @@ import { PaginaAdmin } from './operacao/PaginaAdmin.tsx';
 
 export function App() {
   const torre = useTorre();
-  // #/operacao (spec 0011, T533): rota lida aqui e não em useTorre, que
-  // pertence a outra frente — o hash vive inteiro neste componente.
-  const [rotaOperacao, setRotaOperacao] = useState(() =>
-    window.location.hash.startsWith('#/operacao'),
-  );
-  // #/admin: backoffice do time (spec 0017), fora do menu, só pela URL.
-  const [rotaAdmin, setRotaAdmin] = useState(() => window.location.hash.startsWith('#/admin'));
+  // Rotas por hash (specs 0011/0017/0019): o hash inteiro vive neste
+  // componente — #/operacao/caso/<id>(/revisao|/plano), #/admin e #/revisao.
+  const [hashAtual, setHashAtual] = useState(() => window.location.hash);
+  const rotaOperacao = hashAtual.startsWith('#/operacao');
+  const rotaAdmin = hashAtual.startsWith('#/admin');
+  const rotaCaso = useMemo(() => lerRotaOperacao(hashAtual), [hashAtual]);
   const rotaEfetiva = rotaAdmin ? 'admin' : rotaOperacao ? 'operacao' : torre.rota;
   const [tema, setTema] = useState<Tema>(temaInicial);
   const [menuMobileAberto, setMenuMobileAberto] = useState(false);
-  const [revisaoAberto, setRevisaoAberto] = useState(false);
+  // Revisão aberta pela URL (deep link) ou por ação manual sem trocar a rota
+  // (fora da operação o drawer cobre o pedido sem tirar ele do lugar).
+  const [revisaoManual, setRevisaoManual] = useState(false);
+  const revisaoAberto = revisaoManual || ehRotaRevisao(hashAtual);
+  // true quando a rota de revisão atual foi empilhada por nós: fechar é voltar.
+  const revisaoEmpilhadaRef = useRef(false);
   const [agendaEstado, setAgendaEstado] = useState<{ aberto: boolean; parteInicial?: Parte }>({
     aberto: false,
   });
@@ -75,11 +86,16 @@ export function App() {
     setMenuMobileAberto(false);
   }, []);
 
-  // Mantém a rota #/operacao em sincronia com a barra de endereço.
+  // Mantém as rotas em sincronia com a barra de endereço. Sair de uma rota
+  // de revisão fecha o drawer (back/forward com modal aberto também fecha).
   useEffect(() => {
     const aoMudar = () => {
-      setRotaOperacao(window.location.hash.startsWith('#/operacao'));
-      setRotaAdmin(window.location.hash.startsWith('#/admin'));
+      const h = window.location.hash;
+      setHashAtual(h);
+      if (!ehRotaRevisao(h)) {
+        revisaoEmpilhadaRef.current = false;
+        setRevisaoManual(false);
+      }
     };
     window.addEventListener('hashchange', aoMudar);
     return () => window.removeEventListener('hashchange', aoMudar);
@@ -156,21 +172,46 @@ export function App() {
     setAgendaEstado(parte ? { aberto: true, parteInicial: parte } : { aberto: true });
   }, []);
 
-  const abrirRevisao = useCallback(() => {
+  // Abre a revisão pelo deep link certo: pendurada no caso quando a URL já é
+  // de um caso, rota própria dentro da operação e drawer por cima fora dela.
+  const abrirRevisao = useCallback((itemId?: number) => {
     setMenuMobileAberto(false);
     setEnvioAberto(false);
-    setRevisaoAberto(true);
+    const h = window.location.hash;
+    const alvo = rotaRevisao(h, itemId ?? null);
+    if (alvo === h) {
+      setRevisaoManual(true);
+      return;
+    }
+    revisaoEmpilhadaRef.current = true;
+    window.location.hash = alvo;
+  }, []);
+
+  // Fecha restaurando o contexto: history.back() quando a rota foi empilhada
+  // por nós, replaceState quando o usuário caiu direto no deep link.
+  const fecharRevisao = useCallback(() => {
+    if (revisaoEmpilhadaRef.current) {
+      revisaoEmpilhadaRef.current = false;
+      window.history.back();
+      return;
+    }
+    const h = window.location.hash;
+    if (ehRotaRevisao(h)) {
+      const saida = rotaSairRevisao(h);
+      window.history.replaceState(null, '', saida);
+      setHashAtual(saida);
+      return;
+    }
+    setRevisaoManual(false);
   }, []);
 
   const encaminharParaRevisao = useCallback(
     (revisaoId: number, nomeArquivo: string) => {
-      setEnvioAberto(false);
-      setMenuMobileAberto(false);
-      setRevisaoAberto(true);
+      abrirRevisao(revisaoId);
       void torre.recarregarAuxiliares();
       torre.anunciar(`${nomeArquivo} encaminhado para a Fila de Revisão (#${revisaoId}).`);
     },
-    [torre.anunciar, torre.recarregarAuxiliares],
+    [abrirRevisao, torre.anunciar, torre.recarregarAuxiliares],
   );
 
   const abrirAssistente = useCallback(
@@ -256,6 +297,21 @@ export function App() {
     revisaoAberto || agendaEstado.aberto || auditoriaAberto || envioAberto;
   const hrefTorre = '#/';
   const hrefIA = torre.selecionado ? `#/ia/${encodeURIComponent(torre.selecionado)}` : '#/ia';
+
+  // O que o drawer recebe de contexto: o caso/pedido quando a revisão está
+  // pendurada na rota do caso, ou o item exato da rota solta #/revisao/<id>.
+  const contextoRevisao = useMemo<RevisaoContexto | null>(() => {
+    if (rotaCaso?.alvo === 'revisao' && rotaCaso.casoId) {
+      const itemIdNum = rotaCaso.alvoId ? Number(rotaCaso.alvoId) : NaN;
+      return {
+        casoId: rotaCaso.casoId,
+        pedidoId: rotaCaso.casoId.split(':')[0],
+        ...(Number.isFinite(itemIdNum) ? { itemId: itemIdNum } : {}),
+      };
+    }
+    const itemId = itemIdRotaRevisao(hashAtual);
+    return itemId === null ? null : { itemId };
+  }, [rotaCaso, hashAtual]);
 
   return (
     <>
@@ -408,6 +464,7 @@ export function App() {
                   aoAnunciar={torre.anunciar}
                   aoAbrirNaTorre={torre.irParaTorre}
                   aoAbrirRevisao={abrirRevisao}
+                  rotaCaso={rotaCaso}
                   pulsoEventoSeq={torre.pulsoEventoSeq}
                 />
               ) : torre.rota === 'ia' ? (
@@ -520,12 +577,13 @@ export function App() {
 
       <DrawerRevisao
         aberto={revisaoAberto}
-        aoFechar={() => setRevisaoAberto(false)}
+        aoFechar={fecharRevisao}
         aoAtualizar={() => {
           void torre.recarregarPedidoAtual();
           void torre.recarregarAuxiliares();
         }}
         aoAnunciar={torre.anunciar}
+        contexto={contextoRevisao}
       />
 
       <DrawerAgenda
