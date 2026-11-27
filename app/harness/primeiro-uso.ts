@@ -7,6 +7,7 @@ import type { FastifyInstance } from 'fastify';
 import { configDoEnv } from '../server/config.js';
 import { createLiteDb } from '../server/db.js';
 import { buildServer } from '../server/index.js';
+import type { AlvoOperador } from '../operador/index.js';
 import type { Caso, ItemRevisao } from '../shared/model.js';
 import { criarInsumosPrimeiroUso, type InsumosPrimeiroUso } from './insumos-primeiro-uso.js';
 
@@ -16,11 +17,23 @@ export interface AppPrimeiroUso {
   encerrar(): Promise<void>;
 }
 
+// Mesmo se o shell tiver OPERADOR_ATIVO ou credenciais Retell, a prova de
+// primeiro uso nao pode ligar canais reais. Injetar o alvo inerte tambem faz
+// buildServer pular configRetellDoEnv e o webhook externo.
+const OPERADOR_INERTE: AlvoOperador = {
+  fluxo: () => null,
+  habilitado: () => false,
+  entradaDoCaso: () => {
+    throw new Error('operador inerte da prova de primeiro uso nao abre fluxo');
+  },
+};
+
 /** Sobe o servidor real em loopback com banco PGlite isolado do processo. */
 export async function iniciarAppPrimeiroUso(): Promise<AppPrimeiroUso> {
   const db = await createLiteDb();
   const { app } = await buildServer(db, {
     config: configDoEnv({}),
+    operador: OPERADOR_INERTE,
   });
   await app.listen({ host: '127.0.0.1', port: 0 });
   const endereco = app.server.address();
@@ -121,7 +134,7 @@ export interface ResultadoPrimeiroUso {
   sintetico: true;
   workspaceIsolado: boolean;
   uploadNfe: { pedidoId: string; eventos: number };
-  contato: { destino: string; fonteEsperada: 'manual' };
+  contato: { destino: string; fonte: 'manual' };
   revisaoAmbigua: { revisaoId: number; motivo: string; decisao: 'descartado' };
   primeiraExcecao: { casoId: string; campo: string; status: string };
   reingestaoNfe: { eventos: number; semDuplicacao: boolean };
@@ -142,6 +155,9 @@ export async function executarPrimeiroUsoReal(
 
   const contato = await cliente.putContato(insumos.contatoTransportadora);
   exigirStatus(contato, 200, 'cadastro da transportadora');
+  if ((contato.corpo as { fonte?: unknown } | null)?.fonte !== 'manual') {
+    throw new Error(`contato da transportadora sem fonte manual: ${JSON.stringify(contato.corpo)}`);
+  }
 
   const orfao = await cliente.upload(insumos.cteSemReferencia.nome, insumos.cteSemReferencia.conteudo);
   exigirStatus(orfao, 200, 'upload CT-e sem referencia');
@@ -180,12 +196,12 @@ export async function executarPrimeiroUsoReal(
   const resultado: ResultadoPrimeiroUso = {
     ok: eventosRepetidos === 0 && casosDepois.length === casosAntes,
     sintetico: true,
-    workspaceIsolado: cliente.workspaceId() !== null && cliente.workspaceId() !== 'seed',
+    workspaceIsolado: cliente.workspaceId() !== null && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cliente.workspaceId() ?? ''),
     uploadNfe: {
       pedidoId,
       eventos: Number((upload1.corpo as { eventos?: unknown } | null)?.eventos ?? 0),
     },
-    contato: { destino: insumos.contatoTransportadora.destino, fonteEsperada: 'manual' },
+    contato: { destino: insumos.contatoTransportadora.destino, fonte: 'manual' },
     revisaoAmbigua: { revisaoId: ambiguo.id, motivo: ambiguo.motivo, decisao: 'descartado' },
     primeiraExcecao: {
       casoId: excecao.id,
