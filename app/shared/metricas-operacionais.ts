@@ -125,8 +125,11 @@ export function calcularMetricasOperacionais(input: {
   const trabalho = new Map<string, ComponenteMetrica>();
   for (const e of visiveis) {
     if (e.evento.tipo !== 'contato_iniciado' && e.evento.tipo !== 'cobranca_enviada') continue;
-    const p = e.evento.payload as { casoId?: unknown; cobrancaId?: unknown; chave?: unknown };
-    const chaveBase = typeof p.casoId === 'string' ? `caso:${p.casoId}` : typeof p.cobrancaId === 'number' || typeof p.cobrancaId === 'string' ? `cobranca:${p.cobrancaId}` : typeof p.chave === 'string' ? `chave:${p.chave}` : `pedido:${e.evento.pedidoId}:${e.evento.tipo}`;
+    const p = e.evento.payload as { casoId?: unknown; cobrancaId?: unknown; chave?: unknown; solicitacaoViagemId?: unknown };
+    // A mensagem logica da viagem e uma unidade de trabalho so: sem a
+    // precedencia da solicitacao, cada carga ligada contaria um contato
+    // (cobranca propria) e o envio agrupado inflaria a metrica.
+    const chaveBase = typeof p.solicitacaoViagemId === 'number' || typeof p.solicitacaoViagemId === 'string' ? `solicitacao-viagem:${p.solicitacaoViagemId}` : typeof p.casoId === 'string' ? `caso:${p.casoId}` : typeof p.cobrancaId === 'number' || typeof p.cobrancaId === 'string' ? `cobranca:${p.cobrancaId}` : typeof p.chave === 'string' ? `chave:${p.chave}` : `pedido:${e.evento.pedidoId}:${e.evento.tipo}`;
     const chave = `${e.workspaceId}:${chaveBase}`;
     if (!trabalho.has(chave)) trabalho.set(chave, componente(e));
   }
@@ -138,7 +141,7 @@ export function calcularMetricasOperacionais(input: {
 
   const avisoCusto = 'Custo operacional não entra como impacto real sem fonte; simulação declarada fica fora destas métricas.';
   const metricas = [
-    metrica('trabalho_automatico', 'Trabalho automático de contato', 'contatos lógicos', 'Contato iniciado ou cobrança enviada, deduplicado por caso/cobrança/chave; retentativas não somam trabalho novo.', 'pedidos no recorte', input.totalPedidos, [...trabalho.values()], fim, inicio, seed, input.workspaceFiltro ?? null),
+    metrica('trabalho_automatico', 'Trabalho automático de contato', 'contatos lógicos', 'Contato iniciado ou cobrança enviada, deduplicado por solicitação de viagem/caso/cobrança/chave; retentativas e cargas da mesma mensagem lógica não somam trabalho novo.', 'pedidos no recorte', input.totalPedidos, [...trabalho.values()], fim, inicio, seed, input.workspaceFiltro ?? null),
     metrica('respostas_utilizaveis', 'Respostas úteis recebidas', 'respostas', 'Resposta relacionada a cobrança, excluídas respostas automáticas; classificação não implica veracidade.', 'contatos lógicos', trabalho.size, respostas, fim, inicio, seed, input.workspaceFiltro ?? null),
     metrica('decisoes_humanas', 'Decisões humanas registradas', 'decisões', 'Decisões operacionais com autor, tipo e motivo registrados.', 'casos no recorte', input.totalCasos, decisoes, fim, inicio, seed, input.workspaceFiltro ?? null),
     metrica('comprovantes_vinculados', 'Comprovantes válidos vinculados', 'comprovantes', 'Vínculos humanos de evidência válida a caso de entrega.', 'casos no recorte', input.totalCasos, comprovantes, fim, inicio, seed, input.workspaceFiltro ?? null),

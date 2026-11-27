@@ -143,12 +143,19 @@ export const associarCargaViagem = (
   post(`/api/viagens/${encodeURIComponent(viagemId)}/cargas`, input);
 
 export interface ResultadoSolicitacaoViagem {
-  ok: true;
-  viagemId: string;
-  totalCargas: number;
-  criadas: number;
-  reutilizadas: number;
-  cobrancas: Array<{ pedidoId: string; cobrancaId: number; status: string; criada: boolean; destinatario: string | null }>;
+  ok: boolean;
+  criada: boolean;
+  naJanela: boolean;
+  motivo?: string;
+  solicitacao: {
+    id: number;
+    viagemId: string;
+    status: 'pendente' | 'pendente_envio' | 'enviada' | 'erro_envio' | 'encerrada';
+    tentativas: number;
+    messageId?: string;
+  };
+  cobrancas: Array<{ id: number; pedidoId: string; status: string }>;
+  eventos: unknown[];
 }
 
 export const solicitarPosicaoViagem = (viagemId: string): Promise<ResultadoSolicitacaoViagem> =>

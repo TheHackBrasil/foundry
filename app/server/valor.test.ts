@@ -233,7 +233,7 @@ describe('api de decisoes, dossie, transportadoras e fila', () => {
     const share = await app.inject({ method: 'POST', url: `/api/casos/${encodeURIComponent(casoId)}/compartilhamentos`, payload: { criadoPor: 'Ana' } });
     expect(share.statusCode).toBe(200);
     const compartilhamento = share.json() as { token: string; url: string };
-    expect(compartilhamento.url).toMatch(/^#\/dossie-compartilhado\//);
+    expect(compartilhamento.url).toMatch(/^\/#\/dossie-compartilhado\//);
     const { token } = compartilhamento;
     const pub = await app.inject({ method: 'GET', url: `/api/dossie-compartilhado/${token}` });
     expect(pub.statusCode).toBe(200);
@@ -306,21 +306,27 @@ describe('api de decisoes, dossie, transportadoras e fila', () => {
     }
     const primeira = await app.inject({ method: 'POST', url: `/api/viagens/${viagemId}/solicitar-posicao` });
     expect(primeira.statusCode).toBe(200);
-    const corpo = primeira.json() as { totalCargas: number; criadas: number; reutilizadas: number; cobrancas: Array<{ pedidoId: string; cobrancaId: number; destinatario: string | null }> };
-    expect(corpo.totalCargas).toBe(2);
-    expect(corpo.criadas).toBe(2);
+    const corpo = primeira.json() as {
+      ok: boolean;
+      motivo?: string;
+      solicitacao: { id: number; status: string };
+      cobrancas: Array<{ id: number; pedidoId: string; status: string }>;
+    };
+    // Sem SMTP no ambiente de teste a mensagem logica nao sai; ainda assim
+    // cada carga recebe a propria cobranca aberta e a mesma solicitacao.
+    expect(corpo.ok).toBe(false);
+    expect(corpo.motivo).toContain('SMTP');
+    expect(corpo.solicitacao.status).toBe('pendente_envio');
+    expect(corpo.cobrancas).toHaveLength(2);
     expect(new Set(corpo.cobrancas.map((c) => c.pedidoId))).toEqual(new Set([PEDIDO, PEDIDO2]));
-    expect(new Set(corpo.cobrancas.map((c) => c.cobrancaId)).size).toBe(2);
-    expect(corpo.cobrancas.every((c) => c.destinatario === 'ops@transp.dev')).toBe(true);
+    expect(new Set(corpo.cobrancas.map((c) => c.id)).size).toBe(2);
+    expect(corpo.cobrancas.every((c) => ['pendente', 'pendente_envio'].includes(c.status))).toBe(true);
     const repetida = await app.inject({ method: 'POST', url: `/api/viagens/${viagemId}/solicitar-posicao` });
-    const rep = repetida.json() as { criadas: number; reutilizadas: number; cobrancas: Array<{ cobrancaId: number }> };
-    expect(rep.criadas).toBe(0);
-    expect(rep.reutilizadas).toBe(2);
-    expect(rep.cobrancas.map((c) => c.cobrancaId)).toEqual(corpo.cobrancas.map((c) => c.cobrancaId));
-    const ev1 = await store.eventosDoPedido(PEDIDO);
-    const ev2 = await store.eventosDoPedido(PEDIDO2);
-    expect(ev1.filter((e) => e.tipo === 'posicao_viagem_solicitada')).toHaveLength(1);
-    expect(ev2.filter((e) => e.tipo === 'posicao_viagem_solicitada')).toHaveLength(1);
+    const rep = repetida.json() as { solicitacao: { id: number }; cobrancas: Array<{ id: number }> };
+    expect(rep.solicitacao.id).toBe(corpo.solicitacao.id);
+    expect(rep.cobrancas.map((c) => c.id).sort()).toEqual(corpo.cobrancas.map((c) => c.id).sort());
+    expect((await store.cobrancaAbertaDoPedido(PEDIDO))!.id).toBe(corpo.cobrancas.find((c) => c.pedidoId === PEDIDO)!.id);
+    expect((await store.cobrancaAbertaDoPedido(PEDIDO2))!.id).toBe(corpo.cobrancas.find((c) => c.pedidoId === PEDIDO2)!.id);
   });
 
   it('fila expõe motivo, CTA e aviso de configuração consolidado', async () => {
@@ -334,8 +340,10 @@ describe('api de decisoes, dossie, transportadoras e fila', () => {
     expect(corpo.itens.length).toBeGreaterThan(0);
     expect(corpo.itens[0]!.motivoPrioridade.length).toBeGreaterThan(0);
     expect(corpo.itens[0]!.cta).toBeTruthy();
-    expect(corpo.avisosConfiguracao).toEqual(expect.arrayContaining([expect.objectContaining({ codigo: 'smtp_ausente', ocorrencias: 1 })]));
-    expect(corpo.avisosConfiguracao[0]!.destinoCorrecao).toContain('SMTP_HOST');
+    const avisosSmtp = corpo.avisosConfiguracao.filter((a) => a.codigo === 'smtp_ausente');
+    expect(avisosSmtp).toHaveLength(1);
+    expect(avisosSmtp[0]!.ocorrencias).toBeGreaterThanOrEqual(1);
+    expect(avisosSmtp[0]!.destinoCorrecao).toContain('SMTP_HOST');
   });
 
   it('janela operacional confirmada persiste normalizada e move a fila; texto arbitrario e recusado', async () => {

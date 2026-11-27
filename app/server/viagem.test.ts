@@ -1,0 +1,271 @@
+// Solicitacao de posicao por viagem (spec 0020, RF33-RF35): uma mensagem
+// logica cobre varias cargas da mesma viagem, cada carga conserva cobranca
+// e ledger proprios, o destinatario vem exclusivamente da agenda da
+// transportadora dona da viagem, a resposta forte por chave casa exatamente
+// uma carga e a resposta so da viagem e ambigua por desenho. E-mail
+// sintetico em transp.dev; banco PGlite em memoria; nenhum dado real.
+
+import { generateKeyPairSync } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import { dkimSign } from 'mailauth';
+import { messageIdDaSolicitacaoViagem, prepararSolicitacaoViagem, solicitarPosicaoViagem } from './cobranca.js';
+import { createLiteDb } from './db.js';
+import { extrairEml } from './ingest/eml.js';
+import { processarRespostaEml } from './pipeline.js';
+import { calcularMetricasOperacionais, type EventoComWorkspace } from '../shared/metricas-operacionais.js';
+import { CanalSSE } from './sse.js';
+import { LedgerStore } from './store.js';
+import type { Remetente, SmtpConfig } from './smtp.js';
+import { ValorStore } from './valor-store.js';
+
+const CHAVE_A = '35260123456789000123550010000000011000000031';
+const CHAVE_B = '35260123456789000123550010000000011000000032';
+const EMAIL_A = 'ops-a@transp-sim.dev';
+const EMAIL_B = 'ops-b@transp-sim.dev';
+const EMAIL_LEGADO = 'legado@agenda-antiga.dev';
+const CRLF = '\r\n';
+
+const kp = generateKeyPairSync('rsa', { modulusLength: 2048 });
+const DKIM_PRIV = kp.privateKey.export({ format: 'pem', type: 'pkcs8' }).toString();
+const DKIM_PUB = kp.publicKey
+  .export({ format: 'pem', type: 'spki' })
+  .toString()
+  .replace(/-----(BEGIN|END) PUBLIC KEY-----|\n/g, '');
+const resolverDkim = async (_name: string, rr: string): Promise<unknown> => {
+  if (rr === 'TXT') return [[`v=DKIM1; k=rsa; p=${DKIM_PUB}`]];
+  const e = new Error('ENOTFOUND') as NodeJS.ErrnoException;
+  e.code = 'ENOTFOUND';
+  throw e;
+};
+
+async function assinarDkim(eml: Buffer): Promise<Buffer> {
+  const r = await dkimSign(eml, {
+    signatureData: [{ signingDomain: 'transp.dev', selector: 's1', privateKey: DKIM_PRIV }],
+  });
+  expect(r.errors ?? []).toHaveLength(0);
+  return Buffer.concat([Buffer.from(r.signatures), eml]);
+}
+
+function emlResposta(opts: { inReplyTo?: string; corpo?: string; assunto?: string }): Buffer {
+  return Buffer.from(
+    [
+      `From: Ops Transportadora <${EMAIL_A}>`,
+      'To: sistema@foundry.dev',
+      `Subject: ${opts.assunto ?? 'Re: Posicao de entrega'}`,
+      'Message-ID: <resp-viagem-1@transp.dev>',
+      ...(opts.inReplyTo ? [`In-Reply-To: ${opts.inReplyTo}`] : []),
+      '',
+      opts.corpo ?? 'em transito',
+    ].join(CRLF),
+  );
+}
+
+const smtpTeste: SmtpConfig = { host: 'smtp.teste.dev', port: 587, from: 'sistema@foundry.dev', dominio: 'foundry.dev', timeoutMs: 1_000 };
+
+function remetenteFalso(enviadas: Array<{ para: string; assunto: string; corpo: string; messageId?: string }>): Remetente {
+  return {
+    async enviar(m) {
+      enviadas.push(m);
+    },
+  };
+}
+
+// Cenario base: duas NF-e, transportadora A dona da viagem V-1 com as duas
+// cargas, transportadora B no mesmo workspace com contato proprio e um
+// e-mail legado na agenda antiga que jamais pode ser escolhido aqui.
+async function cenario(workspace: string) {
+  const db = await createLiteDb();
+  const store = new LedgerStore(db, workspace);
+  await store.init();
+  for (const chave of [CHAVE_A, CHAVE_B]) {
+    await store.append(chave, 'nfe', { fonte: 'nfe', campos: { status: 'emitida', previsaoEntrega: '2026-01-30' }, dados: {} });
+  }
+  await store.upsertContato({ parte: 'transportadora', nome: 'Legado', canal: 'email', destino: EMAIL_LEGADO, fonte: 'manual' });
+  const valor = new ValorStore(store.banco, store.workspace);
+  const ta = await valor.criarTransportadora({ nome: 'Transportadora A' });
+  const tb = await valor.criarTransportadora({ nome: 'Transportadora B' });
+  await valor.adicionarContatoTransportadora(ta.id, { nome: 'Ops A', canal: 'email', destino: EMAIL_A });
+  await valor.adicionarContatoTransportadora(tb.id, { nome: 'Ops B', canal: 'email', destino: EMAIL_B });
+  const viagem = await valor.criarViagem({ transportadoraId: ta.id, codigo: 'V-1', tipo: 'viagem' });
+  await valor.associarCarga(viagem!.id, CHAVE_A, CHAVE_A);
+  await valor.associarCarga(viagem!.id, CHAVE_B, CHAVE_B);
+  return { store, valor, viagem: viagem! };
+}
+
+const extratorAlto = async () => ({
+  campos: { previsaoEntrega: '2026-02-01', status: 'em_transito' as const },
+  confianca: 0.9,
+});
+
+async function enviarViagem(workspace: string) {
+  const c = await cenario(workspace);
+  const enviadas: Array<{ para: string; assunto: string; corpo: string; messageId?: string }> = [];
+  const r = await solicitarPosicaoViagem(c.store, c.viagem.id, { remetente: remetenteFalso(enviadas), smtp: smtpTeste });
+  if (r.status !== 'executada') throw new Error(`cenario quebrou: ${r.motivo}`);
+  return { ...c, enviadas, resultado: r };
+}
+
+describe('spec 0020 RF33: envio agrupado por viagem', () => {
+  it('duas transportadoras no mesmo workspace: a mensagem vai so para o contato da dona da viagem', async () => {
+    const { enviadas, resultado } = await enviarViagem('ws-viagem-contatos');
+    expect(resultado.ok).toBe(true);
+    expect(enviadas).toHaveLength(1);
+    // Nem o contato da outra transportadora nem o legado da agenda antiga.
+    expect(enviadas[0]!.para).toBe(EMAIL_A);
+    expect(enviadas[0]!.para).not.toBe(EMAIL_B);
+    expect(enviadas[0]!.para).not.toBe(EMAIL_LEGADO);
+  });
+
+  it('viagem com dois pedidos: uma unica mensagem logica cobre as duas cargas', async () => {
+    const { enviadas, resultado, store, viagem } = await enviarViagem('ws-viagem-duas-cargas');
+    expect(resultado.ok).toBe(true);
+    expect(enviadas).toHaveLength(1);
+    const msg = enviadas[0]!;
+    expect(msg.assunto).toContain('V-1');
+    expect(msg.corpo).toContain(`chave:${CHAVE_A}`);
+    expect(msg.corpo).toContain(`chave:${CHAVE_B}`);
+    expect(msg.corpo).toContain('viagem:V-1');
+    expect(msg.messageId).toBe(resultado.solicitacao.messageId);
+
+    // Cada carga conserva cobranca propria, tocada pela mesma mensagem.
+    expect(resultado.cobrancas).toHaveLength(2);
+    const ids = resultado.cobrancas.map((c) => c.id);
+    expect(new Set(ids).size).toBe(2);
+    for (const chave of [CHAVE_A, CHAVE_B]) {
+      const eventos = await store.eventosDoPedido(chave);
+      const envio = eventos.find((e) => e.tipo === 'cobranca_enviada')!;
+      expect(envio).toBeTruthy();
+      expect(envio.payload['solicitacaoViagemId']).toBe(resultado.solicitacao.id);
+      expect(envio.payload['viagemId']).toBe(viagem.id);
+    }
+    expect((await store.cobrancaPorId(ids[0]!))!.status).toBe('enviada');
+    expect((await store.cobrancaPorId(ids[1]!))!.status).toBe('enviada');
+    expect((await store.cobrancaPorId(ids[0]!))!.destinatario).toBe(EMAIL_A);
+  });
+
+  it('retry idempotente: nem cobranca nem envio duplicam dentro da janela', async () => {
+    const { store, valor, viagem, enviadas, resultado } = await enviarViagem('ws-viagem-retry');
+    const r2 = await solicitarPosicaoViagem(store, viagem.id, { remetente: remetenteFalso(enviadas), smtp: smtpTeste });
+    if (r2.status !== 'executada') throw new Error(`retry quebrou: ${r2.motivo}`);
+    const segunda = r2;
+    expect(segunda.status).toBe('executada');
+    expect(segunda.criada).toBe(false);
+    expect(segunda.naJanela).toBe(true);
+    expect(segunda.ok).toBe(false);
+    // Uma so mensagem saiu; a solicitacao e as cobrancas sao as mesmas.
+    expect(enviadas).toHaveLength(1);
+    expect(segunda.solicitacao.id).toBe(resultado.solicitacao.id);
+    expect(segunda.cobrancas.map((c) => c.id)).toEqual(resultado.cobrancas.map((c) => c.id));
+    for (const chave of [CHAVE_A, CHAVE_B]) {
+      const eventos = await store.eventosDoPedido(chave);
+      expect(eventos.filter((e) => e.tipo === 'cobranca_enviada')).toHaveLength(1);
+    }
+    // A preparacao repetida nao duplica vinculo nem cobranca.
+    const prep = await prepararSolicitacaoViagem(store, viagem.id, 72);
+    expect(prep.status).toBe('preparada');
+    expect((await valor.cargasDaSolicitacao(resultado.solicitacao.id))).toHaveLength(2);
+    // Message-ID deterministico na tentativa: repetir nao muda o id.
+    const sol = (await valor.solicitacaoViagem(resultado.solicitacao.id))!;
+    expect(sol.tentativas).toBe(1);
+    expect(sol.messageId).toBe(enviadas[0]!.messageId);
+  });
+
+  it('derivacao do Message-ID e estavel e verificavel', () => {
+    const id = messageIdDaSolicitacaoViagem(7, 2, '0123456789abcdef', 'foundry.dev');
+    expect(id).toBe('<viagem.7.2.0123456789abcdef@foundry.dev>');
+  });
+});
+
+describe('spec 0020 RF34/RF35: resposta forte e resposta ambigua', () => {
+  it('resposta forte com chave:<44> na thread da viagem aplica so naquela carga', async () => {
+    const { store, enviadas, resultado } = await enviarViagem('ws-viagem-forte');
+    const msgId = enviadas[0]!.messageId!;
+    const raw = await assinarDkim(emlResposta({
+      inReplyTo: msgId,
+      corpo: `chave:${CHAVE_A} entrega prevista para 01/02, em transito`,
+    }));
+    const lido = await extrairEml(raw);
+    const ok = await processarRespostaEml(store, new CanalSSE(), raw, lido, { extrator: extratorAlto, resolverDkim });
+    expect(ok).toBe(true);
+
+    // A carga citada fecha; a outra segue aberta e sem claim.
+    const evA = await store.eventosDoPedido(CHAVE_A);
+    expect(evA.some((e) => e.tipo === 'status_declarado')).toBe(true);
+    const cobA = resultado.cobrancas.find((c) => c.pedidoId === CHAVE_A)!;
+    expect((await store.cobrancaPorId(cobA.id))!.status).toBe('respondida');
+    const evB = await store.eventosDoPedido(CHAVE_B);
+    expect(evB.some((e) => e.tipo === 'status_declarado')).toBe(false);
+    const cobB = resultado.cobrancas.find((c) => c.pedidoId === CHAVE_B)!;
+    expect((await store.cobrancaPorId(cobB.id))!.status).toBe('enviada');
+  });
+
+  it('resposta so com o Message-ID da viagem e ambigua: revisao, nunca aplica em todas', async () => {
+    const { store, enviadas, resultado } = await enviarViagem('ws-viagem-ambigua');
+    const msgId = enviadas[0]!.messageId!;
+    const raw = await assinarDkim(emlResposta({
+      inReplyTo: msgId,
+      corpo: 'sobre a viagem, previsao de entrega para amanha no fim do dia',
+    }));
+    const lido = await extrairEml(raw);
+    const ok = await processarRespostaEml(store, new CanalSSE(), raw, lido, { extrator: extratorAlto, resolverDkim });
+    expect(ok).toBe(true);
+
+    for (const chave of [CHAVE_A, CHAVE_B]) {
+      const eventos = await store.eventosDoPedido(chave);
+      expect(eventos.some((e) => e.tipo === 'status_declarado')).toBe(false);
+    }
+    for (const cob of resultado.cobrancas) {
+      expect((await store.cobrancaPorId(cob.id))!.status).toBe('enviada');
+    }
+    // A revisao registra a ambiguidade da referencia.
+    const revisoes = await store.listarRevisao();
+    expect(revisoes.some((r) => r.motivo === 'referencia_ambigua')).toBe(true);
+  });
+
+  it('referencia textual viagem:<codigo> sem chave tambem e ambigua; com chave, aplica so nela', async () => {
+    // Sem chave: revisao.
+    const amb = await enviarViagem('ws-viagem-texto-amb');
+    const rawAmb = await assinarDkim(emlResposta({
+      corpo: 'viagem:V-1 chega amanha, motorista a caminho',
+    }));
+    const lidoAmb = await extrairEml(rawAmb);
+    expect(await processarRespostaEml(amb.store, new CanalSSE(), rawAmb, lidoAmb, { extrator: extratorAlto, resolverDkim })).toBe(true);
+    expect((await amb.store.eventosDoPedido(CHAVE_A)).some((e) => e.tipo === 'status_declarado')).toBe(false);
+    expect((await amb.store.eventosDoPedido(CHAVE_B)).some((e) => e.tipo === 'status_declarado')).toBe(false);
+
+    // Com a chave de uma carga: aplica somente nela.
+    const forte = await enviarViagem('ws-viagem-texto-forte');
+    const rawForte = await assinarDkim(emlResposta({
+      corpo: `viagem:V-1 — chave:${CHAVE_B} entregue hoje, em transito a outra`,
+    }));
+    const lidoForte = await extrairEml(rawForte);
+    expect(await processarRespostaEml(forte.store, new CanalSSE(), rawForte, lidoForte, { extrator: extratorAlto, resolverDkim })).toBe(true);
+    expect((await forte.store.eventosDoPedido(CHAVE_B)).some((e) => e.tipo === 'status_declarado')).toBe(true);
+    expect((await forte.store.eventosDoPedido(CHAVE_A)).some((e) => e.tipo === 'status_declarado')).toBe(false);
+  });
+});
+
+describe('spec 0020 RF33: metrica deduplicada pela mensagem logica', () => {
+  it('duas cargas da mesma solicitacao contam um so trabalho automatico', async () => {
+    const { store } = await enviarViagem('ws-viagem-metrica');
+    const eventos: EventoComWorkspace[] = [];
+    for (const chave of [CHAVE_A, CHAVE_B]) {
+      for (const evento of await store.eventosDoPedido(chave)) {
+        eventos.push({ workspaceId: store.workspace, evento });
+      }
+    }
+    const r = calcularMetricasOperacionais({
+      eventos,
+      totalPedidos: 2,
+      totalCasos: 0,
+      agoraMs: Date.now(),
+      workspaceFiltro: store.workspace,
+      incluirDemonstracao: true,
+    });
+    const trabalho = r.metricas.find((m) => m.codigo === 'trabalho_automatico')!;
+    // Dois eventos cobranca_enviada, uma unica mensagem logica: valor 1.
+    expect(eventos.filter((e) => e.evento.tipo === 'cobranca_enviada')).toHaveLength(2);
+    expect(trabalho.valor).toBe(1);
+    expect(trabalho.composicao).toHaveLength(1);
+  });
+});

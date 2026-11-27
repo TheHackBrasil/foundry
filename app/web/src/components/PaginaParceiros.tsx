@@ -216,8 +216,24 @@ export function PaginaParceiros({
                 <div className="parceiros-card-topo"><strong>{v.codigo}</strong><span className="pilula-sutil">{v.tipo}</span><span className="meta">{nomeTransportadora.get(v.transportadoraId) ?? 'transportadora não encontrada'}</span></div>
                 {v.cargas.length > 0 && (
                   <div className="parceiros-acao-viagem">
-                    <button type="button" className="botao-sutil" onClick={() => void executar(() => solicitarPosicaoViagem(v.id), 'Solicitação de posição preparada para as cargas da viagem. O envio continua dependendo do canal e da aprovação operacional.')}>Solicitar posição desta viagem</button>
-                    <p className="meta">Cria uma cobrança individual por carga, sem misturar destinatários nem aplicar uma resposta a todas as notas.</p>
+                    <button
+                      type="button"
+                      className="botao-sutil"
+                      onClick={() => {
+                        setErroAcao(null);
+                        void solicitarPosicaoViagem(v.id)
+                          .then(async (r) => {
+                            setAviso(r.ok
+                              ? 'Solicitação de posição enviada uma vez para a transportadora da viagem; cada carga continua com a própria cobrança.'
+                              : `Solicitação preparada, mas a mensagem não saiu: ${r.motivo ?? 'motivo não informado'}.`);
+                            await carregar();
+                          })
+                          .catch((e) => setErroAcao(mensagemDe(e)));
+                      }}
+                    >
+                      Solicitar posição desta viagem
+                    </button>
+                    <p className="meta">Uma mensagem lógica vai só para o contato da transportadora dona da viagem; cada carga mantém cobrança própria e resposta ambígua cai em revisão.</p>
                   </div>
                 )}
                 {v.cargas.length === 0 ? <p className="meta">Nenhuma carga associada.</p> : (

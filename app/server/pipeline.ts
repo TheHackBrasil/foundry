@@ -11,6 +11,7 @@ import { fechamentosDoMotor, projetarCasos } from '../shared/casos.js';
 import { casoDaExcecao, identidadeDaDivergencia } from '../shared/excecoes.js';
 import { divergenciasDaNovaFonte, mudancasDaFonte } from '../shared/divergence.js';
 import { classificarResposta, destinoDaResposta, prazoRetornoValido, type ClasseResposta, type LeituraResposta } from '../shared/resposta.js';
+import { casarRespostaTransportadora, type SolicitacaoViagem } from '../shared/transportadoras.js';
 import { propagarTodas } from '../shared/rules.js';
 import {
   CANAIS_CONTATO,
@@ -25,7 +26,7 @@ import {
 } from '../shared/model.js';
 import { avisarOperador } from './sinais-operador.js';
 import { camposPorFonte, docDataParaPayload } from '../shared/projection.js';
-import { cobrancaDaReferencia } from './cobranca.js';
+import { cobrancaDaReferencia, solicitacaoDaReferencia } from './cobranca.js';
 import type { Limites } from './config.js';
 import { bootstrapContatos } from './contatos.js';
 import { operadorAtivoNoWorkspace } from './pendencia.js';
@@ -382,10 +383,45 @@ export interface DepsResposta {
   global?: boolean;
 }
 
+// Referencia forte por carga no texto da resposta: chave:<44> prefixada e,
+// dentro do proprio workspace, a chave de 44 digitos solta. viagem:<codigo>
+// ancora a thread, nunca uma carga: sozinha nao aplica em ninguem.
+const RE_CHAVE_PREFIXADA = /\bchave:\s*(\d{44})\b/gi;
+const RE_VIAGEM_REF = /\bviagem:\s*([A-Za-z0-9][A-Za-z0-9._-]{0,63})/i;
+
+// Resolve a carga unica citada no texto usando o matching forte puro
+// (casarRespostaTransportadora): cada referencia precisa apontar para
+// exatamente uma carga do workspace e todas convergem para a mesma. Duas
+// chaves diferentes ou chave de fora do workspace viram revisao, jamais
+// aplicacao em todas as cargas da viagem.
+async function cargaUnicaDoTexto(
+  alvo: LedgerStore,
+  texto: string,
+): Promise<{ pedidoId: string } | null> {
+  const referencias: string[] = [];
+  for (const m of texto.matchAll(RE_CHAVE_PREFIXADA)) referencias.push(`chave:${m[1]}`);
+  const solta = RE_CHAVE_44.exec(texto)?.[0];
+  if (solta) referencias.push(`chave:${solta}`);
+  if (referencias.length === 0) return null;
+  const cargas: { referencia: string; pedidoId: string; viagemId: string | null; workspaceId: string }[] = [];
+  for (const ref of new Set(referencias)) {
+    const chave = ref.slice('chave:'.length);
+    if (await alvo.pedidoExiste(chave)) {
+      cargas.push({ referencia: ref, pedidoId: chave, viagemId: null, workspaceId: alvo.workspace });
+    }
+  }
+  const r = casarRespostaTransportadora({ workspaceId: alvo.workspace, referencias, cargas });
+  return r.destino === 'aplicar' ? { pedidoId: r.pedidoId } : null;
+}
+
 // Cobranca e workspace da resposta. Pelo Message-ID do In-Reply-To ou do
-// References, no escopo pedido. A chave de 44 digitos no assunto ou no corpo
-// so vale dentro do proprio workspace (upload da sessao): na caixa global,
-// dois visitantes com o mesmo XML da seed teriam a mesma chave.
+// References, no escopo pedido — inclusive o Message-ID da mensagem logica
+// de viagem, que ancora a thread mas nao escolhe carga: resposta so com a
+// referencia da viagem e ambigua por desenho e vai para revisao, nunca
+// aplica em todas as cargas. A referencia forte por carga (chave de 44
+// digitos, prefixada ou nao) dentro do proprio workspace decide exatamente
+// uma carga; na caixa global a chave solta nao vale, porque dois visitantes
+// com o mesmo XML da seed teriam a mesma chave.
 async function cobrancaDaResposta(
   store: LedgerStore,
   lido: EmlLido,
@@ -393,18 +429,63 @@ async function cobrancaDaResposta(
 ): Promise<{ alvo: LedgerStore; cobranca: Cobranca | null; pedidoId: string } | { ambiguo: true } | null> {
   const cab = lido.cabecalho;
   const achadas = new Map<string, Cobranca>();
+  const valorEntrada = new ValorStore(store.banco, store.workspace);
+  const solicitacoes = new Map<string, SolicitacaoViagem>();
   for (const ref of [cab.inReplyTo, ...cab.references].filter((s): s is string => !!s)) {
     const cobranca = await cobrancaDaReferencia(store, ref, global ? 'todos' : 'workspace');
     if (cobranca) achadas.set(`${cobranca.workspaceId}:${cobranca.id}`, cobranca);
+    const sol = await solicitacaoDaReferencia(valorEntrada, ref, global ? 'todos' : 'workspace');
+    if (sol) solicitacoes.set(`${sol.workspaceId}:${sol.id}`, sol);
   }
   if (achadas.size > 1) return { ambiguo: true };
+  if (solicitacoes.size > 1) return { ambiguo: true };
   const cobrancaRef = [...achadas.values()][0];
+  const solRef = [...solicitacoes.values()][0];
+  const texto = `${cab.assunto ?? ''}\n${lido.corpo}`;
+
+  // Thread da viagem casada pelo Message-ID. Com cobranca individual junto,
+  // as duas precisam contar a mesma historia: cobranca fora das cargas
+  // ligadas e contradicao, vai para revisao.
+  if (solRef) {
+    const alvo = solRef.workspaceId === store.workspace ? store : store.paraWorkspace(solRef.workspaceId);
+    const valorAlvo = new ValorStore(alvo.banco, alvo.workspace);
+    if (cobrancaRef) {
+      if (cobrancaRef.workspaceId !== solRef.workspaceId) return { ambiguo: true };
+      const ligadas = await valorAlvo.cargasDaSolicitacao(solRef.id);
+      if (!ligadas.some((l) => l.cobrancaId === cobrancaRef.id)) return { ambiguo: true };
+      return { alvo, cobranca: cobrancaRef, pedidoId: cobrancaRef.pedidoId };
+    }
+    const forte = await cargaUnicaDoTexto(alvo, texto);
+    if (forte) {
+      const cobranca = await alvo.cobrancaAbertaDoPedido(forte.pedidoId);
+      return { alvo, cobranca, pedidoId: forte.pedidoId };
+    }
+    // So a referencia da viagem: ambigua por desenho (RF35), revisao decide.
+    return { ambiguo: true };
+  }
   if (cobrancaRef) {
     const alvo = cobrancaRef.workspaceId === store.workspace ? store : store.paraWorkspace(cobrancaRef.workspaceId);
     return { alvo, cobranca: cobrancaRef, pedidoId: cobrancaRef.pedidoId };
   }
   if (global) return null;
-  const chave = RE_CHAVE_44.exec(`${cab.assunto ?? ''}\n${lido.corpo}`)?.[0];
+
+  // Referencia textual da viagem sem thread: codigo so casa quando existe
+  // exatamente uma solicitacao aberta com ele no workspace. Mesmo assim a
+  // aplicacao exige a referencia forte por carga; sem ela, revisao.
+  const codigoViagem = RE_VIAGEM_REF.exec(texto)?.[1];
+  if (codigoViagem) {
+    const abertas = await valorEntrada.solicitacoesAbertasPorCodigoViagem(codigoViagem);
+    if (abertas.length > 1) return { ambiguo: true };
+    if (abertas.length === 1) {
+      const forte = await cargaUnicaDoTexto(store, texto);
+      if (forte) {
+        const cobranca = await store.cobrancaAbertaDoPedido(forte.pedidoId);
+        return { alvo: store, cobranca, pedidoId: forte.pedidoId };
+      }
+      return { ambiguo: true };
+    }
+  }
+  const chave = RE_CHAVE_44.exec(texto)?.[0];
   if (!chave || !(await store.pedidoExiste(chave))) return null;
   const cobranca = await store.cobrancaAbertaDoPedido(chave);
   return cobranca ? { alvo: store, cobranca, pedidoId: chave } : null;

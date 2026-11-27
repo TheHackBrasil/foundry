@@ -32,6 +32,29 @@ export interface Viagem {
   criadoEm: string;
 }
 
+// Solicitacao de posicao por viagem (spec 0020, RF33): uma mensagem logica
+// cobre varias cargas da mesma viagem. Cada carga mantem cobranca propria;
+// esta linha ancora a thread (message_id) e a tentativa do envio agrupado.
+// 'encerrada' e terminal: toda carga ligada fechou e a viagem pode receber
+// solicitacao nova. 'pendente_envio' cobre tanto SMTP ausente quanto falha
+// de envio: o operador decide o reenvio, nunca retry cego.
+export type StatusSolicitacaoViagem = 'pendente' | 'pendente_envio' | 'enviada' | 'erro_envio' | 'encerrada';
+
+export interface SolicitacaoViagem {
+  id: number;
+  workspaceId: string;
+  viagemId: string;
+  status: StatusSolicitacaoViagem;
+  messageId?: string;
+  motivo?: string;
+  // Envios confirmados: a proxima tentativa e tentativas + 1, derivacao que
+  // torna o Message-ID deterministico para a mesma tentativa (anti-duplicata
+  // no servidor de destino quando um envio cai no meio).
+  tentativas: number;
+  criadaEm: string;
+  enviadaEm?: string;
+}
+
 export type ResultadoIdentidadeTransportadora =
   | { destino: 'vincular'; transportadoraId: string; motivo: 'cnpj_forte' | 'vinculo_confirmado' }
   | { destino: 'revisao'; motivo: 'identificador_ausente' | 'cnpj_invalido' | 'cnpj_ambiguo' | 'sem_candidato' }
