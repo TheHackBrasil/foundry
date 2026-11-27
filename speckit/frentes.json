@@ -423,6 +423,9 @@
         "app/operador/",
         "app/harness/",
         "app/web/src/operacao/",
+        "app/web/src/insights.ts",
+        "app/web/src/insights.test.ts",
+        "app/web/src/components/EntradaInsights.tsx",
         "speckit/frentes.json"
       ]
     }

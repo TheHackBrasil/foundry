@@ -24,6 +24,7 @@ export interface ExcecaoResumo {
 
 export type CasoLista = Caso & { daSessao?: boolean; excecao?: ExcecaoResumo };
 export type CobrancaLista = Cobranca & { daSessao?: boolean };
+export type CompromissoLista = Compromisso & { daSessao?: boolean };
 
 // --- Deep links estáveis (spec 0019, RF19) ---
 // Hash local do app: #/operacao e, sob ele, o caso com subalvos de revisão e

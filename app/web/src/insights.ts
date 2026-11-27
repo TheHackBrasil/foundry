@@ -201,7 +201,7 @@ export function comporInsights(
 import type { ItemRevisao } from '../../shared/model.ts';
 import type { PlanoContatoProjetado } from '../../shared/casos.ts';
 import { linkCaso, linkCasoAlvo, linkRevisao, tituloCaso } from './operacao/dominio.ts';
-import type { CobrancaLista } from './operacao/dominio.ts';
+import type { CobrancaLista, CompromissoLista } from './operacao/dominio.ts';
 import { rotuloMotivo } from './components/DrawerRevisao.tsx';
 import { rotuloCanalOperador } from './operacao/operador.ts';
 
@@ -218,6 +218,7 @@ export interface ItemMesa {
 export interface EntradasMesa {
   casos: readonly CasoLista[];
   cobrancas: readonly CobrancaLista[];
+  compromissos: readonly CompromissoLista[];
   revisao: readonly ItemRevisao[];
   planosPorCaso: ReadonlyMap<string, readonly PlanoContatoProjetado[]>;
   // Âncora da janela de "mudanças" — injetável para teste determinístico.
@@ -353,6 +354,19 @@ function acompanhamentos(ent: EntradasMesa): ItemMesa[] {
       href: caso ? linkCaso(caso.id) : '#/operacao',
       em: cb.enviadaEm ?? cb.criadaEm,
       ...(cb.daSessao !== true ? { exemplo: true } : {}),
+    });
+  }
+  for (const cp of ent.compromissos) {
+    const caso = cp.casoId ? ent.casos.find((c) => c.id === cp.casoId) : casoDoPedido(ent.casos, cp.pedidoId);
+    const vencido = Date.parse(cp.venceEm) <= Date.parse(ent.agora);
+    const onde = caso ? `${tituloCaso(caso)} no pedido ${chaveCurta(cp.pedidoId)}` : `Pedido ${chaveCurta(cp.pedidoId)}`;
+    itens.push({
+      id: `compromisso-${cp.id}`,
+      titulo: vencido ? 'Retorno prometido vencido' : 'Retorno prometido pela transportadora',
+      detalhe: `${onde} — retorno prometido para ${formatarMomento(cp.venceEm)}.`,
+      href: caso ? linkCaso(caso.id) : '#/operacao',
+      em: cp.venceEm,
+      ...(cp.daSessao !== true ? { exemplo: true } : {}),
     });
   }
   for (const [casoId, planos] of ent.planosPorCaso) {

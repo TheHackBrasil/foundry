@@ -1150,6 +1150,16 @@ export class LedgerStore {
     });
   }
 
+  // Mesa permanente da entrada (spec 0019, RF15): os compromissos abertos
+  // dos workspaces visiveis, ordenados pelo vencimento real da promessa.
+  async listarCompromissosAbertos(): Promise<Compromisso[]> {
+    const rows = await this.db.query<Record<string, unknown>>(
+      `SELECT * FROM compromissos WHERE workspace_id = ANY($1) AND encerrado_em IS NULL ORDER BY vence_em, id`,
+      [this.visiveis()],
+    );
+    return rows.map((r) => this.compromissoRow(r));
+  }
+
   async compromissosAbertosDoPedido(pedidoId: string): Promise<Compromisso[]> {
     const rows = await this.db.query<Record<string, unknown>>(
       `SELECT * FROM compromissos WHERE workspace_id = $1 AND pedido_id = $2 AND encerrado_em IS NULL ORDER BY id`,

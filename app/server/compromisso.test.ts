@@ -115,6 +115,18 @@ describe('spec 0019: compromissos de retorno (RF4-RF5)', () => {
     void c3; void c4; void c1;
   });
 
+  it('listarCompromissosAbertos ve sessao e seed, sem os encerrados', async () => {
+    const { store } = await storeNova('w-comp-lista');
+    const seed = store.paraWorkspace('seed');
+    const daSessao = await store.criarCompromisso({ pedidoId: CHAVE, casoId: 'caso:s', canal: 'email', venceEm: EM_7_DIAS().toISOString() });
+    const daSeed = await seed.criarCompromisso({ pedidoId: CHAVE, casoId: 'caso:seed', canal: 'email', venceEm: EM_7_DIAS().toISOString() });
+    const fechado = await store.criarCompromisso({ pedidoId: CHAVE, casoId: 'caso:f', canal: 'email', venceEm: EM_7_DIAS().toISOString() });
+    await store.encerrarCompromisso(fechado.id);
+
+    const visiveis = await store.listarCompromissosAbertos();
+    expect(visiveis.map((c) => c.id).sort()).toEqual([daSessao.id, daSeed.id].sort());
+  });
+
   it('cancelarCobrancasPendentesDoCaso so toca pendente/pendente_envio do caso', async () => {
     const { store } = await storeNova();
     const cob = (await store.criarCobrancaPendente(CHAVE, null, null, EM_7_DIAS(), 'caso:a')).cobranca;
