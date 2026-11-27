@@ -80,7 +80,7 @@ export function consequenciaRevisao(item: ItemRevisao): { aprovar: string; desca
     };
   }
   return {
-    aprovar: 'Grava o documento no ledger do pedido.',
+    aprovar: 'Grava o documento no registro do pedido.',
     descartar: 'Tira o item da fila; nada é gravado.',
   };
 }
@@ -104,7 +104,7 @@ const CAMPOS_SET = new Set<string>(CAMPOS_VIGIADOS);
 
 const ROTULO_MOTIVO = new Map<string, string>([
   ['xlsx_layout_desconhecido', 'Planilha com colunas fora do padrão'],
-  ['pedido_desconhecido', 'Documento sem pedido correspondente no ledger'],
+  ['pedido_desconhecido', 'Documento sem pedido correspondente no registro'],
   ['confianca_baixa', 'Extração com confiança abaixo do mínimo'],
   ['chave_nfe_ausente', 'Chave da NF-e não encontrada no documento'],
   ['llm_nao_configurada', 'Extração por IA indisponível nesta instalação'],

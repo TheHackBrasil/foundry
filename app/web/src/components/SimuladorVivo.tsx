@@ -334,7 +334,7 @@ export function SimuladorVivo({
       const r = await aplicarHipoteseComoPlanilha(pedidoId, hipotese);
       const texto =
         r.eventos > 0
-          ? `Planilha aplicada: ${r.eventos} ${r.eventos === 1 ? 'evento gravado' : 'eventos gravados'} no ledger.`
+          ? `Planilha aplicada: ${r.eventos} ${r.eventos === 1 ? 'evento gravado' : 'eventos gravados'} no registro do pedido.`
           : 'Planilha enviada sem alterações adicionais (valores já registrados).';
       setFeedbackAplicar({ tipo: 'ok', texto });
       aoAnunciarRef.current(texto);
@@ -379,7 +379,7 @@ export function SimuladorVivo({
         <div className="palco-cab-linha">
           <span className="pilula-warn">
             <IconeDiverge />
-            Simulação · nada gravado no ledger
+            Simulação · nada gravado no registro do pedido
           </span>
           {latenciaMs !== null && <span className="meta num">{latenciaMs} ms</span>}
         </div>
@@ -578,7 +578,7 @@ export function SimuladorVivo({
       {!temHipotese && !erroSim && (
         <p className="dica">
           Ajuste qualquer campo ou clique em um atalho acima para calcular em tempo real o impacto
-          nos 5 setores sem gravar no ledger.
+          nos 5 setores sem gravar no registro do pedido.
         </p>
       )}
 

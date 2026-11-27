@@ -280,7 +280,7 @@ export function cartoesMetricas(m: {
     cards.push({
       rotulo: 'Ocorrências abertas',
       valor: String(m.casosAbertos),
-      ajuda: 'casos registrados no ledger',
+      ajuda: 'casos registrados no pedido',
     });
   } else {
     cards.push({ rotulo: 'Casos abertos', valor: String(m.casosAbertos) });

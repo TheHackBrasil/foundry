@@ -76,9 +76,9 @@ describe('consequenciaRevisao', () => {
     });
     expect(c.aprovar).toContain('template');
   });
-  it('documento genérico grava no ledger', () => {
+  it('documento genérico grava no registro do pedido', () => {
     const c = consequenciaRevisao(item(3, 'P1', 'nfe'));
-    expect(c.aprovar).toContain('ledger');
+    expect(c.aprovar).toContain('registro do pedido');
   });
 });
 

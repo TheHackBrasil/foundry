@@ -716,7 +716,7 @@ export function EntradaInsights({
 
       <section className="mesa-pedidos" aria-labelledby="mesa-pedidos-t">
         <h2 className="mesa-sec-t" id="mesa-pedidos-t">
-          Pedidos na torre
+          Pedidos
         </h2>
         {vazio ? (
           <p className="meta">
