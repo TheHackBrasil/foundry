@@ -4,6 +4,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { projetarCasos } from '../shared/casos.js';
+import { CASOS_ATIVOS, casoDaExcecao, identidadeDaPendencia, pendenciaRecorrente } from '../shared/excecoes.js';
 import { consolidarCampos, camposPorFonte } from '../shared/projection.js';
 import { TIPOS_DOCUMENTO, type Caso, type Evento } from '../shared/model.js';
 import { configCobrancaDoEnv, criarCobrancaParaPendencia, enviarCobranca } from './cobranca.js';
@@ -199,7 +200,28 @@ export async function verificarWorkspace(
     if (p.workspaceId !== store.workspace) continue;
     const eventos = await store.eventosDoPedido(p.pedidoId);
     const novos: Evento[] = [];
+    const casosDoPedido = projetarCasos(eventos);
     for (const pend of detectarPendencias(eventos, agora, config.horasSemAtualizacao)) {
+      // Spec 0019, RF12: a identidade canonica da pendencia e o motivo.
+      // Caso ativo com ela silencia a duplicata; resolvido, a mesma
+      // excecao voltou e caso_recorrencia reabre o caso principal.
+      const existente = casoDaExcecao(casosDoPedido, identidadeDaPendencia(pend.motivo));
+      if (existente && CASOS_ATIVOS.has(existente.status)) continue;
+      if (existente) {
+        // Mesmo episodio ainda parado: a resolucao manual vale, a pendencia
+        // nao reabre. Recorrencia de verdade pede documento depois da
+        // resolucao (pendenciaRecorrente).
+        if (!pendenciaRecorrente(eventos, existente)) continue;
+        const reabre = await store.append(p.pedidoId, 'caso_recorrencia', {
+          casoId: existente.id,
+          motivo: pend.motivo,
+          detalhe: pend.detalhe,
+        });
+        canal.evento(reabre, store.workspace);
+        abertas += 1;
+        novos.push(reabre);
+        continue;
+      }
       if (await store.pendenciaExiste(p.pedidoId, pend.motivo)) continue;
       const ev = await store.append(p.pedidoId, 'pendencia_aberta', {
         motivo: pend.motivo,

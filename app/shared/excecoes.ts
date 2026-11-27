@@ -9,7 +9,7 @@
 // mesma em qualquer pedido, mas excecoes de pedidos distintos nao se
 // fundem). O texto da identidade nao expoe pedido nem workspace.
 
-import type { Caso, Divergencia, Evento, FonteDocumento } from './model.js';
+import { TIPOS_DOCUMENTO, type Caso, type Divergencia, type Evento, type FonteDocumento } from './model.js';
 
 const ordenado = (a: FonteDocumento, b: FonteDocumento): [FonteDocumento, FonteDocumento] =>
   a <= b ? [a, b] : [b, a];
@@ -65,6 +65,7 @@ export const CASOS_ATIVOS: ReadonlySet<Caso['status']> = new Set(['aberto', 'atr
 export interface Excecao {
   identidade: string;
   pedidoId: string;
+  workspaceId?: string;
   principal: Caso;
   ocorrencias: Caso[];
   recorrencias: number;
@@ -74,7 +75,9 @@ export interface Excecao {
 export function projetarExcecoes(casos: readonly Caso[]): Excecao[] {
   const grupos = new Map<string, Caso[]>();
   for (const c of casos) {
-    const chave = `${c.pedidoId}${identidadeDoCaso(c)}`;
+    // workspaceId quando a rota o conhece: o mesmo pedido em workspaces
+    // distintos e outra excecao (a identidade e o texto, o escopo e quem ve).
+    const chave = `${c.workspaceId ?? ''} ${c.pedidoId} ${identidadeDoCaso(c)}`;
     const g = grupos.get(chave) ?? [];
     g.push(c);
     grupos.set(chave, g);
@@ -87,6 +90,7 @@ export function projetarExcecoes(casos: readonly Caso[]): Excecao[] {
     out.push({
       identidade: identidadeDoCaso(principal),
       pedidoId: principal.pedidoId,
+      ...(principal.workspaceId ? { workspaceId: principal.workspaceId } : {}),
       principal,
       ocorrencias,
       recorrencias: ocorrencias.reduce((n, c) => n + (c.recorrencias ?? 0), ocorrencias.length - 1),
@@ -103,4 +107,21 @@ export function casoDaExcecao(casos: readonly Caso[], identidade: string): Caso 
   const mesmos = casos.filter((c) => identidadeDoCaso(c) === identidade).sort((a, b) => a.origemSeq - b.origemSeq);
   if (mesmos.length === 0) return undefined;
   return mesmos.find((c) => CASOS_ATIVOS.has(c.status)) ?? mesmos[mesmos.length - 1];
+}
+
+// Pendencia so "volta" num episodio novo (RF12): reabrir o caso resolvido
+// exige atividade de documento DEPOIS da resolucao — a mesma parada que
+// continua parada nao e recorrencia, e a resolucao manual do episodio vale.
+export function pendenciaRecorrente(eventos: readonly Evento[], caso: Caso): boolean {
+  if (caso.status !== 'resolvido') return false;
+  const resolucaoSeq = eventos
+    .filter(
+      (e) =>
+        e.pedidoId === caso.pedidoId &&
+        (e.tipo === 'caso_resolvido' || e.tipo === 'caso_resposta_parceiro') &&
+        (e.payload as { casoId?: unknown }).casoId === caso.id,
+    )
+    .reduce((m, e) => Math.max(m, e.seq ?? 0), 0);
+  const doc = new Set<string>(TIPOS_DOCUMENTO as readonly string[]);
+  return eventos.some((e) => e.pedidoId === caso.pedidoId && doc.has(e.tipo) && (e.seq ?? 0) > resolucaoSeq);
 }

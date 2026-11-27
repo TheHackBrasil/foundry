@@ -7,7 +7,8 @@
 
 import { createHash, randomUUID } from 'node:crypto';
 import Papa from 'papaparse';
-import { fechamentosDoMotor } from '../shared/casos.js';
+import { fechamentosDoMotor, projetarCasos } from '../shared/casos.js';
+import { casoDaExcecao, identidadeDaDivergencia } from '../shared/excecoes.js';
 import { divergenciasDaNovaFonte, mudancasDaFonte } from '../shared/divergence.js';
 import { classificarResposta, destinoDaResposta, prazoRetornoValido, type ClasseResposta, type LeituraResposta } from '../shared/resposta.js';
 import { propagarTodas } from '../shared/rules.js';
@@ -124,16 +125,28 @@ async function registrarDoc(tx: LedgerStore, doc: DocData): Promise<Evento[]> {
     ...mudancasDaFonte(existentes.find((f) => f.fonte === doc.fonte), nova),
   ];
 
+  // Spec 0019, RF12: a excecao e canonica — a mesma identidade nao abre
+  // caso duplicado. Divergencia cuja identidade ja tem caso vira
+  // caso_recorrencia nele (reabre se estava resolvido); a propagacao de
+  // tarefa e o token de resposta so nascem com divergencia nova.
+  const casosDoPedido = projetarCasos(historico);
+  const novasDivs: typeof divs = [];
   for (const d of divs) {
+    const caso = casoDaExcecao(casosDoPedido, identidadeDaDivergencia(d));
+    if (caso) {
+      inseridos.push(await tx.append(doc.pedidoId, 'caso_recorrencia', { casoId: caso.id, ...d }));
+      continue;
+    }
     // token por divergencia = link de resposta do parceiro do caso aberto.
     inseridos.push(await tx.append(doc.pedidoId, 'divergencia', { ...d, token: randomUUID() }));
+    novasDivs.push(d);
   }
   // Spec 0017, RF20: com o operador ativo no workspace, NVOIP_NOTIFY_ON_TASK
   // nao envia nada em paralelo; o operador e o unico que contata.
   // O contato webhook tambem cala: nenhum canal avisa em paralelo.
   const operador = operadorAtivoNoWorkspace(tx.workspace);
   const avisar = notificarEmTarefaDoEnv() && !operador;
-  for (const t of propagarTodas(divs)) {
+  for (const t of propagarTodas(novasDivs)) {
     inseridos.push(await tx.append(doc.pedidoId, 'tarefa', { ...t }));
     // T141: a Nvoip so avisa com NVOIP_NOTIFY_ON_TASK ligado. Contato
     // webhook (spec 0012) dispara sempre: a URL foi cadastrada pela

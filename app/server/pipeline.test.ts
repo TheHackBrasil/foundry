@@ -6,6 +6,8 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { projetarCasos } from '../shared/casos.js';
+import { projetarExcecoes } from '../shared/excecoes.js';
 import { createLiteDb } from './db.js';
 import { aprovarRevisao, ingerir } from './pipeline.js';
 import { CanalSSE } from './sse.js';
@@ -85,6 +87,75 @@ describe('aprovarRevisao', () => {
 
     expect(await aprovarRevisao(store, canal, id)).toBeNull();
     expect((await seed.buscarRevisao(id))?.['status']).toBe('pendente');
+    await db.close();
+  });
+});
+
+
+// Spec 0019, T015/RF12: a excecao e canonica — a mesma identidade nao abre
+// caso duplicado. Reingestao alterada grava caso_recorrencia no caso
+// principal com a evidencia nova, append-only, e reabre se estava
+// resolvido.
+describe('spec 0019: reingestao alterada consolida a excecao', () => {
+  const cteCom = (peso: string, volumes = '12'): Buffer =>
+    Buffer.from(
+      ler('cte-ok.xml')
+        .toString('utf8')
+        .replace('<qCarga>520.000</qCarga>', `<qCarga>${peso}</qCarga>`)
+        .replace('<qCarga>12</qCarga>', `<qCarga>${volumes}</qCarga>`),
+    );
+
+  it('reingestao com valor novo vira caso_recorrencia, nao divergencia duplicada', async () => {
+    const { db, store, canal } = await novo();
+    await ingerir(store, canal, 'nfe-ok.xml', ler('nfe-ok.xml'));
+    await ingerir(store, canal, 'cte-ok.xml', ler('cte-ok.xml'));
+    const antes = await store.eventosDoPedido(CHAVE);
+    const casosAntes = projetarCasos(antes);
+    const divsAntes = antes.filter((e) => e.tipo === 'divergencia');
+    expect(casosAntes).toHaveLength(divsAntes.length); // um caso por divergencia
+    expect(divsAntes.length).toBeGreaterThan(0);
+
+    const r = await ingerir(store, canal, 'cte-alt.xml', cteCom('530.000'));
+    const depois = await store.eventosDoPedido(CHAVE);
+    const recorrencias = depois.filter((e) => e.tipo === 'caso_recorrencia');
+
+    // Toda contradicao que persistiu agregou num caso existente — nada de
+    // divergencia duplicada para a mesma identidade canonica.
+    expect(recorrencias.length).toBeGreaterThan(0);
+    const divsDepois = depois.filter((e) => e.tipo === 'divergencia');
+    for (const rec of recorrencias) {
+      const p = rec.payload as { casoId?: string; campo?: string; fonteA?: string; fonteB?: string };
+      expect(casosAntes.some((c) => c.id === p.casoId)).toBe(true); // aponta caso pre-existente
+      expect(typeof p.campo).toBe('string'); // evidencia da ocorrencia nova preservada
+    }
+    // Divergencias novas so as de identidade nova (a mudanca da propria fonte).
+    for (const d of divsDepois.slice(divsAntes.length)) {
+      const p = d.payload as { tipo?: string };
+      expect(p.tipo).toBe('mudanca'); // so a fonte que mudou de versao abre caso
+    }
+    // A projecao consolidada conta uma excecao por identidade.
+    const exc = projetarExcecoes(projetarCasos(depois));
+    expect(exc.length).toBeLessThan(depois.filter((e) => e.tipo === 'divergencia' || e.tipo === 'pendencia_aberta').length + recorrencias.length);
+    expect(r.eventos.some((e) => e.tipo === 'caso_recorrencia')).toBe(true);
+    await db.close();
+  });
+
+  it('caso_recorrencia sobre caso resolvido reabre o principal com ciclo novo', async () => {
+    const { db, store, canal } = await novo();
+    await ingerir(store, canal, 'nfe-ok.xml', ler('nfe-ok.xml'));
+    await ingerir(store, canal, 'cte-ok.xml', ler('cte-ok.xml'));
+    const casos = projetarCasos(await store.eventosDoPedido(CHAVE));
+    const alvo = casos.find((c) => c.divergencia?.campo === 'pesoTotal')!;
+    await store.append(CHAVE, 'caso_resolvido', { casoId: alvo.id, texto: 'peso conferido' });
+
+    await ingerir(store, canal, 'cte-alt2.xml', cteCom('540.000'));
+
+    const depois = projetarCasos(await store.eventosDoPedido(CHAVE));
+    const reaberto = depois.find((c) => c.id === alvo.id)!;
+    expect(reaberto.status).toBe('aberto');
+    expect(reaberto.ciclos).toBe(1);
+    expect(reaberto.recorrencias).toBe(1);
+    expect(depois).toHaveLength(casos.length + 1); // so a mudanca abriu caso novo
     await db.close();
   });
 });
