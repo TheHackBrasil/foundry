@@ -75,7 +75,11 @@ export function criarCanalEmail(opcoes: OpcoesCanalEmail): AdaptadorCanal {
       const intencoes = await opcoes.raiz.intencoesPorChave(chave);
       const i = intencoes.length === 1 ? intencoes[0]! : null;
       if (!i?.casoId) return { status: 'desconhecido' };
-      const c = await opcoes.raiz.paraWorkspace(i.workspaceId).cobrancaPorCasoId(i.pedidoId, i.casoId);
+      const s = opcoes.raiz.paraWorkspace(i.workspaceId);
+      // Mesmo corte do enviar: a cobranca terminal do episodio anterior nao
+      // prova que o e-mail do ciclo reaberto saiu.
+      const caso = projetarCasos(await s.eventosDoPedido(i.pedidoId)).find((c) => c.id === i.casoId);
+      const c = await s.cobrancaPorCasoId(i.pedidoId, i.casoId, caso?.cicloInicioEm ?? caso?.abertoEm);
       return c && JA_SAIU.has(c.status) ? { status: 'aceito', idExterno: idExterno(c) } : { status: 'desconhecido' };
     },
   };
