@@ -89,7 +89,21 @@ export function criarPortasDemonstracao(o: {
     },
     revisao: {
       async pendentes() {
-        return (await store.listarRevisao()).filter((item) => item.status === 'pendente');
+        // A fila geral mistura seed e sessao para leitura. A demo decide so os
+        // itens do proprio namespace; sem este recorte, uma revisao seed pode
+        // ser confundida com a promessa sintetica e impedir a conclusao.
+        const rows = await store.banco.query<{
+          id: number;
+          origem: string;
+          motivo: string;
+          payload: Record<string, unknown>;
+          status: ItemRevisao['status'];
+          ts: Date | string;
+        }>(
+          `SELECT id, origem, motivo, payload, status, ts FROM review_queue WHERE workspace_id = $1 AND status = 'pendente' ORDER BY id`,
+          [store.workspace],
+        );
+        return rows.map((r) => ({ ...r, ts: r.ts instanceof Date ? r.ts.toISOString() : String(r.ts) }));
       },
       aprovar: (id: number) => aprovarRevisao(store, canal, id),
       descartar: (id: number) => store.resolverRevisao(id, 'descartado'),
