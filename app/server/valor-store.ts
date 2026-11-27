@@ -1,0 +1,393 @@
+// Persistencia aditiva do valor operacional (spec 0020). Tabelas novas tem
+// workspace na chave e nunca reescrevem events; os fatos sensiveis ao tempo
+// tambem sao espelhados no ledger pelas rotas.
+
+import { createHash, randomUUID } from 'node:crypto';
+import type { AcaoSetor, DadoOperacional, DecisaoOperacional, NovaDecisaoInput } from '../shared/decisao.js';
+import { conclusaoExigeEvidencia, validarCampoOperacional, validarTipoDecisao } from '../shared/decisao.js';
+import type { CanalContato, Parte } from '../shared/model.js';
+import type { ContatoTransportadora, Transportadora, Viagem } from '../shared/transportadoras.js';
+import { cnpjValido, normalizarCnpj } from '../shared/transportadoras.js';
+import type { Db } from './db.js';
+
+export const DDL_VALOR = `
+CREATE TABLE IF NOT EXISTS dados_operacionais (
+  workspace_id TEXT NOT NULL,
+  pedido_id TEXT NOT NULL,
+  campo TEXT NOT NULL,
+  valor JSONB NOT NULL,
+  fonte TEXT NOT NULL CHECK (fonte IN ('documento','regra_configurada','confirmacao_humana','desconhecida')),
+  autor TEXT NULL,
+  confirmado_em TIMESTAMPTZ NULL,
+  atualizado_em TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (workspace_id, pedido_id, campo)
+);
+CREATE TABLE IF NOT EXISTS decisoes_operacionais (
+  id TEXT NOT NULL,
+  workspace_id TEXT NOT NULL,
+  pedido_id TEXT NOT NULL,
+  caso_id TEXT NOT NULL,
+  tipo TEXT NOT NULL,
+  motivo TEXT NOT NULL,
+  autor TEXT NOT NULL,
+  setor TEXT NOT NULL,
+  prazo TIMESTAMPTZ NULL,
+  estado TEXT NOT NULL DEFAULT 'registrada',
+  evidencias JSONB NOT NULL DEFAULT '[]'::jsonb,
+  campo_confirmado TEXT NULL,
+  valor_confirmado JSONB NULL,
+  criado_em TIMESTAMPTZ NOT NULL DEFAULT now(),
+  atualizado_em TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (workspace_id, id)
+);
+CREATE INDEX IF NOT EXISTS decisoes_operacionais_caso ON decisoes_operacionais (workspace_id, caso_id);
+CREATE TABLE IF NOT EXISTS acoes_setor (
+  id TEXT NOT NULL,
+  decisao_id TEXT NOT NULL,
+  workspace_id TEXT NOT NULL,
+  pedido_id TEXT NOT NULL,
+  caso_id TEXT NOT NULL,
+  setor TEXT NOT NULL,
+  autor TEXT NOT NULL,
+  motivo TEXT NOT NULL,
+  prazo TIMESTAMPTZ NULL,
+  estado TEXT NOT NULL DEFAULT 'pendente',
+  evidencia_hash TEXT NULL,
+  ciente_em TIMESTAMPTZ NULL,
+  ciente_por TEXT NULL,
+  concluida_em TIMESTAMPTZ NULL,
+  concluido_por TEXT NULL,
+  criado_em TIMESTAMPTZ NOT NULL DEFAULT now(),
+  atualizado_em TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (workspace_id, id)
+);
+CREATE INDEX IF NOT EXISTS acoes_setor_decisao ON acoes_setor (workspace_id, decisao_id);
+CREATE INDEX IF NOT EXISTS acoes_setor_caso ON acoes_setor (workspace_id, caso_id);
+CREATE TABLE IF NOT EXISTS transportadoras (
+  id TEXT NOT NULL,
+  workspace_id TEXT NOT NULL,
+  nome TEXT NOT NULL,
+  cnpj TEXT NULL,
+  criado_em TIMESTAMPTZ NOT NULL DEFAULT now(),
+  atualizado_em TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (workspace_id, id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS transportadoras_cnpj ON transportadoras (workspace_id, cnpj) WHERE cnpj IS NOT NULL;
+CREATE TABLE IF NOT EXISTS contatos_transportadora (
+  id BIGSERIAL,
+  workspace_id TEXT NOT NULL,
+  transportadora_id TEXT NOT NULL,
+  nome TEXT NOT NULL,
+  canal TEXT NOT NULL,
+  destino TEXT NOT NULL,
+  fonte TEXT NOT NULL,
+  nao_contatar_ia BOOLEAN NOT NULL DEFAULT false,
+  PRIMARY KEY (workspace_id, id),
+  UNIQUE (workspace_id, transportadora_id, canal, destino)
+);
+CREATE TABLE IF NOT EXISTS viagens (
+  id TEXT NOT NULL,
+  workspace_id TEXT NOT NULL,
+  transportadora_id TEXT NOT NULL,
+  codigo TEXT NOT NULL,
+  tipo TEXT NOT NULL CHECK (tipo IN ('viagem','romaneio')),
+  criado_em TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (workspace_id, id),
+  UNIQUE (workspace_id, transportadora_id, codigo)
+);
+CREATE TABLE IF NOT EXISTS viagens_cargas (
+  workspace_id TEXT NOT NULL,
+  viagem_id TEXT NOT NULL,
+  pedido_id TEXT NOT NULL,
+  chave_nfe TEXT NULL,
+  associado_em TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (workspace_id, viagem_id, pedido_id)
+);
+CREATE TABLE IF NOT EXISTS compartilhamentos_dossie (
+  id TEXT NOT NULL,
+  workspace_id TEXT NOT NULL,
+  caso_id TEXT NOT NULL,
+  pedido_id TEXT NOT NULL,
+  token_hash TEXT NOT NULL,
+  escopo TEXT NOT NULL CHECK (escopo IN ('dossie_leitura')),
+  criado_por TEXT NOT NULL,
+  criado_em TIMESTAMPTZ NOT NULL DEFAULT now(),
+  expira_em TIMESTAMPTZ NULL,
+  revogado_em TIMESTAMPTZ NULL,
+  ultimo_acesso_em TIMESTAMPTZ NULL,
+  PRIMARY KEY (workspace_id, id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS compartilhamentos_token ON compartilhamentos_dossie (token_hash);
+`;
+
+function iso(v: unknown): string | null {
+  if (v === null || v === undefined) return null;
+  return v instanceof Date ? v.toISOString() : String(v);
+}
+
+function reqIso(v: unknown): string {
+  return iso(v) ?? new Date(0).toISOString();
+}
+
+function texto(v: unknown): string | null {
+  return typeof v === 'string' ? v : null;
+}
+
+function arrayTexto(v: unknown): string[] {
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+}
+
+function paraDecisao(r: Record<string, unknown>): DecisaoOperacional {
+  const out: DecisaoOperacional = {
+    id: String(r.id), workspaceId: String(r.workspace_id), pedidoId: String(r.pedido_id), casoId: String(r.caso_id),
+    tipo: validarTipoDecisao(r.tipo), motivo: String(r.motivo), autor: String(r.autor), setor: String(r.setor) as Parte,
+    prazo: iso(r.prazo), estado: String(r.estado) as DecisaoOperacional['estado'], evidencias: arrayTexto(r.evidencias),
+    criadoEm: reqIso(r.criado_em), atualizadoEm: reqIso(r.atualizado_em),
+  };
+  if (typeof r.campo_confirmado === 'string') out.campoConfirmado = validarCampoOperacional(r.campo_confirmado);
+  if (r.valor_confirmado !== null && r.valor_confirmado !== undefined) out.valorConfirmado = r.valor_confirmado;
+  return out;
+}
+
+function paraAcao(r: Record<string, unknown>): AcaoSetor {
+  return {
+    id: String(r.id), decisaoId: String(r.decisao_id), workspaceId: String(r.workspace_id), pedidoId: String(r.pedido_id), casoId: String(r.caso_id),
+    setor: String(r.setor) as Parte, autor: String(r.autor), motivo: String(r.motivo), prazo: iso(r.prazo),
+    estado: String(r.estado) as AcaoSetor['estado'], evidenciaHash: texto(r.evidencia_hash), cienteEm: iso(r.ciente_em), cientePor: texto(r.ciente_por),
+    concluidaEm: iso(r.concluida_em), concluidoPor: texto(r.concluido_por), criadoEm: reqIso(r.criado_em), atualizadoEm: reqIso(r.atualizado_em),
+  };
+}
+
+function paraTransportadora(r: Record<string, unknown>): Transportadora {
+  return { id: String(r.id), workspaceId: String(r.workspace_id), nome: String(r.nome), cnpj: texto(r.cnpj), criadoEm: reqIso(r.criado_em), atualizadoEm: reqIso(r.atualizado_em) };
+}
+
+function paraContatoTransportadora(r: Record<string, unknown>): ContatoTransportadora {
+  return { id: Number(r.id), transportadoraId: String(r.transportadora_id), nome: String(r.nome), canal: String(r.canal) as CanalContato, destino: String(r.destino), fonte: String(r.fonte) as ContatoTransportadora['fonte'], naoContatarIa: Boolean(r.nao_contatar_ia) };
+}
+
+function paraViagem(r: Record<string, unknown>): Viagem {
+  return { id: String(r.id), workspaceId: String(r.workspace_id), transportadoraId: String(r.transportadora_id), codigo: String(r.codigo), tipo: String(r.tipo) as Viagem['tipo'], criadoEm: reqIso(r.criado_em) };
+}
+
+export class ValorStore {
+  constructor(private db: Db, readonly workspace: string) {}
+
+  paraWorkspace(workspace: string): ValorStore {
+    return new ValorStore(this.db, workspace);
+  }
+
+  async init(): Promise<void> {
+    await this.db.exec(DDL_VALOR);
+  }
+
+  async definirDadoOperacional(pedidoId: string, input: { campo: string; valor: unknown; fonte: DadoOperacional['fonte']; autor?: string | null; confirmadoEm?: string | null }): Promise<DadoOperacional> {
+    const campo = validarCampoOperacional(input.campo);
+    const rows = await this.db.query<Record<string, unknown>>(
+      `INSERT INTO dados_operacionais (workspace_id,pedido_id,campo,valor,fonte,autor,confirmado_em)
+       VALUES ($1,$2,$3,$4,$5,$6,$7)
+       ON CONFLICT (workspace_id,pedido_id,campo) DO UPDATE SET valor=EXCLUDED.valor,fonte=EXCLUDED.fonte,autor=EXCLUDED.autor,confirmado_em=EXCLUDED.confirmado_em,atualizado_em=now()
+       RETURNING *`,
+      [this.workspace, pedidoId, campo, JSON.stringify(input.valor ?? null), input.fonte, input.autor ?? null, input.confirmadoEm ?? null],
+    );
+    return this.paraDado(rows[0]!);
+  }
+
+  async dadosOperacionais(pedidoId: string): Promise<DadoOperacional[]> {
+    const rows = await this.db.query<Record<string, unknown>>(`SELECT * FROM dados_operacionais WHERE workspace_id=$1 AND pedido_id=$2 ORDER BY campo`, [this.workspace, pedidoId]);
+    return rows.map((r) => this.paraDado(r));
+  }
+
+  private paraDado(r: Record<string, unknown>): DadoOperacional {
+    return { campo: validarCampoOperacional(r.campo), valor: r.valor, fonte: String(r.fonte) as DadoOperacional['fonte'], autor: texto(r.autor), confirmadoEm: iso(r.confirmado_em), atualizadoEm: reqIso(r.atualizado_em) };
+  }
+
+  async criarDecisao(pedidoId: string, casoId: string, input: NovaDecisaoInput): Promise<{ decisao: DecisaoOperacional; acoes: AcaoSetor[] }> {
+    return this.db.transaction(async (tx) => {
+      const decisaoId = randomUUID();
+      const rows = await tx.query<Record<string, unknown>>(
+        `INSERT INTO decisoes_operacionais (id,workspace_id,pedido_id,caso_id,tipo,motivo,autor,setor,prazo,evidencias,campo_confirmado,valor_confirmado)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
+        [decisaoId, this.workspace, pedidoId, casoId, input.tipo, input.motivo, input.autor, input.setor, input.prazo ?? null, JSON.stringify(input.evidencias ?? []), input.campoConfirmado ?? null, JSON.stringify(input.valorConfirmado ?? null)],
+      );
+      const acoes: AcaoSetor[] = [];
+      for (const a of input.acoes ?? []) {
+        const ra = await tx.query<Record<string, unknown>>(
+          `INSERT INTO acoes_setor (id,decisao_id,workspace_id,pedido_id,caso_id,setor,autor,motivo,prazo)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+          [randomUUID(), decisaoId, this.workspace, pedidoId, casoId, a.setor, input.autor, a.motivo ?? input.motivo, a.prazo ?? null],
+        );
+        acoes.push(paraAcao(ra[0]!));
+      }
+      if (input.tipo === 'confirmacao_campo' && input.campoConfirmado) {
+        await tx.query(
+          `INSERT INTO dados_operacionais (workspace_id,pedido_id,campo,valor,fonte,autor,confirmado_em)
+           VALUES ($1,$2,$3,$4,'confirmacao_humana',$5,now())
+           ON CONFLICT (workspace_id,pedido_id,campo) DO UPDATE SET valor=EXCLUDED.valor,fonte='confirmacao_humana',autor=EXCLUDED.autor,confirmado_em=now(),atualizado_em=now()`,
+          [this.workspace, pedidoId, input.campoConfirmado, JSON.stringify(input.valorConfirmado ?? null), input.autor],
+        );
+      }
+      return { decisao: paraDecisao(rows[0]!), acoes };
+    });
+  }
+
+  async decisoesDoCaso(casoId: string): Promise<DecisaoOperacional[]> {
+    const rows = await this.db.query<Record<string, unknown>>(`SELECT * FROM decisoes_operacionais WHERE workspace_id=$1 AND caso_id=$2 ORDER BY criado_em`, [this.workspace, casoId]);
+    return rows.map(paraDecisao);
+  }
+
+  async acoesDoCaso(casoId: string): Promise<AcaoSetor[]> {
+    const rows = await this.db.query<Record<string, unknown>>(`SELECT * FROM acoes_setor WHERE workspace_id=$1 AND caso_id=$2 ORDER BY criado_em`, [this.workspace, casoId]);
+    return rows.map(paraAcao);
+  }
+
+  async decisoesPendentes(): Promise<DecisaoOperacional[]> {
+    const rows = await this.db.query<Record<string, unknown>>(`SELECT * FROM decisoes_operacionais WHERE workspace_id=$1 AND estado IN ('registrada','em_andamento') ORDER BY criado_em`, [this.workspace]);
+    return rows.map(paraDecisao);
+  }
+
+  async acao(id: string): Promise<AcaoSetor | null> {
+    const rows = await this.db.query<Record<string, unknown>>(`SELECT * FROM acoes_setor WHERE workspace_id=$1 AND id=$2`, [this.workspace, id]);
+    return rows[0] ? paraAcao(rows[0]) : null;
+  }
+
+  async decisao(id: string): Promise<DecisaoOperacional | null> {
+    const rows = await this.db.query<Record<string, unknown>>(`SELECT * FROM decisoes_operacionais WHERE workspace_id=$1 AND id=$2`, [this.workspace, id]);
+    return rows[0] ? paraDecisao(rows[0]) : null;
+  }
+
+  async cienciaAcao(id: string, autor: string): Promise<AcaoSetor | null> {
+    const rows = await this.db.query<Record<string, unknown>>(
+      `UPDATE acoes_setor SET estado='ciente',ciente_em=COALESCE(ciente_em,now()),ciente_por=COALESCE(ciente_por,$3),atualizado_em=now()
+       WHERE workspace_id=$1 AND id=$2 AND estado IN ('pendente','ciente') RETURNING *`,
+      [this.workspace, id, autor],
+    );
+    return rows[0] ? paraAcao(rows[0]) : null;
+  }
+
+  async concluirAcao(id: string, autor: string, evidenciaHash: string | null): Promise<{ acao: AcaoSetor | null; erro?: string }> {
+    const atual = await this.acao(id);
+    if (!atual) return { acao: null };
+    const dec = await this.decisao(atual.decisaoId);
+    if (dec && conclusaoExigeEvidencia(dec.tipo) && !(evidenciaHash && /^[0-9a-f]{64}$/.test(evidenciaHash))) return { acao: null, erro: 'conclusao exige evidencia valida' };
+    const rows = await this.db.query<Record<string, unknown>>(
+      `UPDATE acoes_setor SET estado='concluida',concluida_em=now(),concluido_por=$3,evidencia_hash=$4,atualizado_em=now()
+       WHERE workspace_id=$1 AND id=$2 AND estado <> 'concluida' RETURNING *`,
+      [this.workspace, id, autor, evidenciaHash],
+    );
+    return { acao: rows[0] ? paraAcao(rows[0]) : null };
+  }
+
+  async transportadoras(): Promise<Transportadora[]> {
+    const rows = await this.db.query<Record<string, unknown>>(`SELECT * FROM transportadoras WHERE workspace_id=$1 ORDER BY nome,id`, [this.workspace]);
+    return rows.map(paraTransportadora);
+  }
+
+  async transportadora(id: string): Promise<Transportadora | null> {
+    const rows = await this.db.query<Record<string, unknown>>(`SELECT * FROM transportadoras WHERE workspace_id=$1 AND id=$2`, [this.workspace, id]);
+    return rows[0] ? paraTransportadora(rows[0]) : null;
+  }
+
+  async transportadorasPorCnpj(cnpj: unknown): Promise<Transportadora[]> {
+    const n = normalizarCnpj(cnpj);
+    if (!n) return [];
+    const rows = await this.db.query<Record<string, unknown>>(`SELECT * FROM transportadoras WHERE workspace_id=$1 AND cnpj=$2 ORDER BY id`, [this.workspace, n]);
+    return rows.map(paraTransportadora);
+  }
+
+  async criarTransportadora(input: { id?: string; nome: string; cnpj?: string | null }): Promise<Transportadora> {
+    const cnpj = normalizarCnpj(input.cnpj ?? null);
+    if (input.cnpj && (!cnpj || !cnpjValido(cnpj))) throw new Error('cnpj invalido');
+    const rows = await this.db.query<Record<string, unknown>>(
+      `INSERT INTO transportadoras (id,workspace_id,nome,cnpj) VALUES ($1,$2,$3,$4) RETURNING *`,
+      [input.id ?? randomUUID(), this.workspace, input.nome, cnpj],
+    );
+    return paraTransportadora(rows[0]!);
+  }
+
+  async atualizarTransportadora(id: string, input: { nome?: string; cnpj?: string | null }): Promise<Transportadora | null> {
+    const atual = await this.transportadora(id);
+    if (!atual) return null;
+    const cnpj = input.cnpj === undefined ? atual.cnpj : normalizarCnpj(input.cnpj);
+    if (input.cnpj && (!cnpj || !cnpjValido(cnpj))) throw new Error('cnpj invalido');
+    const rows = await this.db.query<Record<string, unknown>>(
+      `UPDATE transportadoras SET nome=$3,cnpj=$4,atualizado_em=now() WHERE workspace_id=$1 AND id=$2 RETURNING *`,
+      [this.workspace, id, input.nome ?? atual.nome, cnpj],
+    );
+    return rows[0] ? paraTransportadora(rows[0]) : null;
+  }
+
+  async contatosTransportadora(transportadoraId: string): Promise<ContatoTransportadora[]> {
+    const rows = await this.db.query<Record<string, unknown>>(`SELECT * FROM contatos_transportadora WHERE workspace_id=$1 AND transportadora_id=$2 ORDER BY canal,destino`, [this.workspace, transportadoraId]);
+    return rows.map(paraContatoTransportadora);
+  }
+
+  async adicionarContatoTransportadora(transportadoraId: string, input: { nome: string; canal: CanalContato; destino: string; naoContatarIa?: boolean }): Promise<ContatoTransportadora | null> {
+    if (!(await this.transportadora(transportadoraId))) return null;
+    const rows = await this.db.query<Record<string, unknown>>(
+      `INSERT INTO contatos_transportadora (workspace_id,transportadora_id,nome,canal,destino,fonte,nao_contatar_ia)
+       VALUES ($1,$2,$3,$4,$5,'manual',$6) ON CONFLICT (workspace_id,transportadora_id,canal,destino) DO UPDATE SET nome=EXCLUDED.nome RETURNING *`,
+      [this.workspace, transportadoraId, input.nome, input.canal, input.destino, input.naoContatarIa === true],
+    );
+    return rows[0] ? paraContatoTransportadora(rows[0]) : null;
+  }
+
+  async viagens(): Promise<Array<Viagem & { cargas: Array<{ pedidoId: string; chaveNfe: string | null }> }>> {
+    const vs = await this.db.query<Record<string, unknown>>(`SELECT * FROM viagens WHERE workspace_id=$1 ORDER BY criado_em DESC`, [this.workspace]);
+    const cs = await this.db.query<Record<string, unknown>>(`SELECT * FROM viagens_cargas WHERE workspace_id=$1 ORDER BY associado_em`, [this.workspace]);
+    return vs.map((r) => ({ ...paraViagem(r), cargas: cs.filter((c) => c.viagem_id === r.id).map((c) => ({ pedidoId: String(c.pedido_id), chaveNfe: texto(c.chave_nfe) })) }));
+  }
+
+  async viagem(id: string): Promise<Viagem | null> {
+    const rows = await this.db.query<Record<string, unknown>>(`SELECT * FROM viagens WHERE workspace_id=$1 AND id=$2`, [this.workspace, id]);
+    return rows[0] ? paraViagem(rows[0]) : null;
+  }
+
+  async criarViagem(input: { transportadoraId: string; codigo: string; tipo?: 'viagem' | 'romaneio' }): Promise<Viagem | null> {
+    if (!(await this.transportadora(input.transportadoraId))) return null;
+    const rows = await this.db.query<Record<string, unknown>>(
+      `INSERT INTO viagens (id,workspace_id,transportadora_id,codigo,tipo) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (workspace_id,transportadora_id,codigo) DO UPDATE SET codigo=EXCLUDED.codigo RETURNING *`,
+      [randomUUID(), this.workspace, input.transportadoraId, input.codigo, input.tipo ?? 'viagem'],
+    );
+    return rows[0] ? paraViagem(rows[0]) : null;
+  }
+
+  async associarCarga(viagemId: string, pedidoId: string, chaveNfe: string | null): Promise<boolean> {
+    const rows = await this.db.query<Record<string, unknown>>(
+      `INSERT INTO viagens_cargas (workspace_id,viagem_id,pedido_id,chave_nfe) VALUES ($1,$2,$3,$4)
+       ON CONFLICT (workspace_id,viagem_id,pedido_id) DO UPDATE SET chave_nfe=EXCLUDED.chave_nfe RETURNING pedido_id`,
+      [this.workspace, viagemId, pedidoId, chaveNfe],
+    );
+    return rows.length > 0;
+  }
+
+  async criarCompartilhamento(input: { casoId: string; pedidoId: string; criadoPor: string; expiraEm?: string | null }): Promise<{ id: string; token: string }> {
+    const token = `dsr_${randomUUID()}${randomUUID()}`.replaceAll('-', '');
+    const id = randomUUID();
+    await this.db.query(
+      `INSERT INTO compartilhamentos_dossie (id,workspace_id,caso_id,pedido_id,token_hash,escopo,criado_por,expira_em)
+       VALUES ($1,$2,$3,$4,$5,'dossie_leitura',$6,$7)`,
+      [id, this.workspace, input.casoId, input.pedidoId, hashTokenCompartilhamento(token), input.criadoPor, input.expiraEm ?? null],
+    );
+    return { id, token };
+  }
+
+  async compartilhamentoPorToken(token: string): Promise<{ id: string; workspaceId: string; casoId: string; pedidoId: string } | null> {
+    const rows = await this.db.query<Record<string, unknown>>(
+      `UPDATE compartilhamentos_dossie SET ultimo_acesso_em=now()
+       WHERE token_hash=$1 AND revogado_em IS NULL AND (expira_em IS NULL OR expira_em > now()) RETURNING id,workspace_id,caso_id,pedido_id`,
+      [hashTokenCompartilhamento(token)],
+    );
+    const r = rows[0];
+    return r ? { id: String(r.id), workspaceId: String(r.workspace_id), casoId: String(r.caso_id), pedidoId: String(r.pedido_id) } : null;
+  }
+
+  async revogarCompartilhamento(id: string): Promise<boolean> {
+    const rows = await this.db.query(`UPDATE compartilhamentos_dossie SET revogado_em=now() WHERE workspace_id=$1 AND id=$2 AND revogado_em IS NULL RETURNING id`, [this.workspace, id]);
+    return rows.length > 0;
+  }
+}
+
+export function hashTokenCompartilhamento(token: string): string {
+  return createHash('sha256').update(`dossie-leitura:${token}`).digest('hex');
+}

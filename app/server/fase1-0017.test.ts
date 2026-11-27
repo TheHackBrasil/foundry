@@ -357,7 +357,7 @@ describe('spec 0017 T716: fechamento deterministico pelo motor (RF5)', () => {
     expect(depois.resolvidoPor).toBe('motor');
   });
 
-  it('entrega_sem_confirmacao fecha so com status entregue, uma vez', async () => {
+  it('entrega_sem_confirmacao exige declaracao e comprovante, uma vez', async () => {
     const store = (await base()).paraWorkspace('ws-t716-b');
     const canal = new CanalSSE();
     await ingerir(store, canal, 'nfe-ok.xml', ler('nfe-ok.xml'));
@@ -372,12 +372,16 @@ describe('spec 0017 T716: fechamento deterministico pelo motor (RF5)', () => {
     expect((await store.eventosDoPedido(CHAVE)).some((e) => e.tipo === 'caso_resolvido')).toBe(false);
 
     await ingerir(store, canal, 'planilha.csv', Buffer.from(`chave_nf;status\n${CHAVE};entregue`));
+    expect((await store.eventosDoPedido(CHAVE)).some((e) => e.tipo === 'caso_resolvido')).toBe(false);
+
+    await store.append(CHAVE, 'comprovante_vinculado', { casoId: caso.id, evidenciaHash: 'a'.repeat(64), valido: true, autor: 'teste' });
+    await ingerir(store, canal, 'planilha.csv', Buffer.from(`chave_nf;status;volumes\n${CHAVE};entregue;41`));
     const fechamentos = (await store.eventosDoPedido(CHAVE)).filter((e) => e.tipo === 'caso_resolvido');
     expect(fechamentos).toHaveLength(1);
     expect(fechamentos[0]!.payload).toMatchObject({ casoId: caso.id, resolvidoPor: 'motor', regra: 'entrega_confirmada' });
 
     // Outro documento depois do fechamento nao duplica.
-    await ingerir(store, canal, 'planilha.csv', Buffer.from(`chave_nf;status;volumes\n${CHAVE};entregue;41`));
+    await ingerir(store, canal, 'planilha.csv', Buffer.from(`chave_nf;status;volumes\n${CHAVE};entregue;42`));
     expect((await store.eventosDoPedido(CHAVE)).filter((e) => e.tipo === 'caso_resolvido')).toHaveLength(1);
   });
 });

@@ -68,7 +68,17 @@ export type TipoEvento =
   | 'cobranca_respondida'
   | 'cobranca_cancelada'
   | 'retorno_vencido'
-  | 'caso_recorrencia';
+  | 'caso_recorrencia'
+  // Valor operacional (spec 0020): decisoes, ciencia/conclusao de acoes e
+  // evidencia documental entram na trilha append-only do caso.
+  | 'decisao_registrada'
+  | 'acao_setor'
+  | 'acao_ciencia'
+  | 'acao_concluida'
+  | 'comprovante_vinculado'
+  | 'transportadora_vinculada'
+  | 'viagem_criada'
+  | 'carga_associada';
 
 // Tipos que representam um documento recebido (o resto e evento derivado):
 // usados para contar documentos por workspace e para ler o fold da projecao.

@@ -4,6 +4,7 @@
 // ou o motivo da falha (A7). Nunca lanca: falha registrada, fluxo intacto.
 
 import { CANAIS_CONTATO, type CanalContato, type Contato, type Evento, type Notificacao, type Parte, type Tarefa } from '../shared/model.js';
+import { ehWorkspaceDemonstracao } from '../shared/namespaces.js';
 import { enviarWebhook, payloadWebhook } from './webhook.js';
 import { llmConfigDoEnv, chatJson } from './llm.js';
 import type { LedgerStore } from './store.js';
@@ -131,6 +132,7 @@ export async function notificarTarefa(
   tarefa: Tarefa | null,
   opcoes: OpcoesNotificacao = {},
 ): Promise<Evento | null> {
+  if (ehWorkspaceDemonstracao(store.workspace)) return null;
   const parte = tarefa?.parte ?? opcoes.parte ?? null;
   const registrar = (n: Notificacao) => store.append(pedidoId, 'notificacao', eventoNotificacao(n));
 

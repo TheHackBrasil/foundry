@@ -1,0 +1,444 @@
+// Rotas do valor operacional (spec 0020): fila priorizada, decisoes e acoes,
+// transportadoras/viagens, dossie compartilhavel e metricas auditaveis.
+
+import type { FastifyInstance } from 'fastify';
+import { calcularMetricasOperacionais, type EventoComWorkspace } from '../shared/metricas-operacionais.js';
+import { montarDossie } from '../shared/dossie.js';
+import { estadoEntrega } from '../shared/entrega.js';
+import { consolidarAvisosConfiguracao, montarFilaOperacional, type EntradaPrioridade } from '../shared/prioridade.js';
+import { CAMPOS_OPERACIONAIS, TIPOS_DECISAO, isoOpcional, textoObrigatorio, validarCampoOperacional, validarTipoDecisao, type NovaDecisaoInput } from '../shared/decisao.js';
+import { cnpjValido, normalizarCnpj } from '../shared/transportadoras.js';
+import { ehWorkspaceDemonstracao } from '../shared/namespaces.js';
+import { projetarCasos } from '../shared/casos.js';
+import { projetar } from '../shared/projection.js';
+import { PARTES, type CanalContato, type Caso, type Evento, type Parte } from '../shared/model.js';
+import { ErroRequisicao } from './protecao.js';
+import type { LedgerStore } from './store.js';
+import type { ValorStore } from './valor-store.js';
+
+interface Ctx {
+  store: LedgerStore;
+  valorStore: ValorStore;
+  seedWs: string;
+  limiteEscrita: object;
+}
+
+interface CasoLocalizado {
+  caso: Caso;
+  eventos: Evento[];
+  ledger: LedgerStore;
+  workspaceId: string;
+}
+
+function exigirTexto(v: unknown, campo: string, max = 500): string {
+  try {
+    return textoObrigatorio(v, campo, max);
+  } catch (e) {
+    throw new ErroRequisicao(400, (e as Error).message);
+  }
+}
+
+function exigirParte(v: unknown): Parte {
+  if (typeof v === 'string' && PARTES.includes(v as Parte)) return v as Parte;
+  throw new ErroRequisicao(400, 'setor invalido');
+}
+
+function exigirHash(v: unknown): string {
+  if (typeof v === 'string' && /^[0-9a-f]{64}$/.test(v)) return v;
+  throw new ErroRequisicao(400, 'evidenciaHash invalido');
+}
+
+function exigirNaoSeed(ctx: Ctx, workspace: string, acao: string): void {
+  if (workspace === ctx.seedWs) throw new ErroRequisicao(403, `seed e somente leitura: nao pode ${acao}`);
+}
+
+async function localizarCaso(ctx: Ctx, workspaceSessao: string, casoId: string): Promise<CasoLocalizado | null> {
+  const sessao = ctx.store.paraWorkspace(workspaceSessao);
+  for (const p of await sessao.listarPedidos()) {
+    const ledger = ctx.store.paraWorkspace(p.workspaceId);
+    const eventos = await ledger.eventosDoPedido(p.pedidoId);
+    const caso = projetarCasos(eventos).find((c) => c.id === casoId);
+    if (caso) return { caso, eventos, ledger, workspaceId: p.workspaceId };
+  }
+  return null;
+}
+
+function valorString(v: unknown): string | null {
+  return typeof v === 'string' && v.trim() ? v.trim() : null;
+}
+
+function janelaDoDado(v: unknown): EntradaPrioridade['janelaOperacional'] {
+  if (v !== null && typeof v === 'object') {
+    const o = v as Record<string, unknown>;
+    return { inicio: valorString(o['inicio']), fim: valorString(o['fim']) };
+  }
+  return null;
+}
+
+function problemaDoCaso(caso: Caso): string {
+  if (caso.origem === 'divergencia') return `Divergência em ${caso.divergencia?.campo ?? 'campo desconhecido'}`;
+  return `Pendência: ${caso.pendencia?.motivo ?? 'motivo desconhecido'}`;
+}
+
+function ctaDoCaso(caso: Caso, entrega: ReturnType<typeof estadoEntrega>, decisaoPendente: boolean): string {
+  if (decisaoPendente) return 'decidir_caso';
+  if (caso.pendencia?.motivo === 'entrega_sem_confirmacao' && entrega.comprovantePendente) return 'vincular_comprovante';
+  if (caso.status === 'aberto') return 'assumir_caso';
+  if (caso.status === 'contestado') return 'analisar_contestacao';
+  return 'acompanhar_caso';
+}
+
+function parseJanelaQuery(v: unknown): number | undefined {
+  if (v === undefined) return undefined;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0 || n > 24 * 90) throw new ErroRequisicao(400, 'horas invalidas');
+  return n;
+}
+
+function validarNovaDecisao(body: Record<string, unknown> | undefined): NovaDecisaoInput {
+  const tipo = validarTipoDecisao(body?.['tipo']);
+  const input: NovaDecisaoInput = {
+    tipo,
+    motivo: exigirTexto(body?.['motivo'], 'motivo'),
+    autor: exigirTexto(body?.['autor'], 'autor', 160),
+    setor: exigirParte(body?.['setor']),
+    prazo: isoOpcional(body?.['prazo'], 'prazo'),
+    evidencias: Array.isArray(body?.['evidencias']) ? (body!['evidencias'] as unknown[]).map((x) => exigirHash(x)) : [],
+  };
+  if (tipo === 'confirmacao_campo') {
+    input.campoConfirmado = validarCampoOperacional(body?.['campoConfirmado']);
+    input.valorConfirmado = body?.['valorConfirmado'] ?? null;
+  }
+  if (Array.isArray(body?.['acoes'])) {
+    input.acoes = (body!['acoes'] as Array<Record<string, unknown>>).slice(0, 8).map((a) => ({
+      setor: exigirParte(a['setor']),
+      motivo: typeof a['motivo'] === 'string' ? a['motivo'].slice(0, 500) : undefined,
+      prazo: isoOpcional(a['prazo'], 'prazo da acao') ?? undefined,
+    }));
+  }
+  return input;
+}
+
+export function registrarRotasValor(app: FastifyInstance, ctx: Ctx): void {
+  const erro400 = (e: unknown): never => {
+    if (e instanceof ErroRequisicao) throw e;
+    throw new ErroRequisicao(400, e instanceof Error ? e.message : 'requisicao invalida');
+  };
+
+  app.get('/api/fila-operacional', async (req) => {
+    const sessao = ctx.store.paraWorkspace(req.workspace);
+    const agora = Date.now();
+    const entradas: EntradaPrioridade[] = [];
+    const avisosBrutos: Array<{ codigo: string; detalhe: string; destinoCorrecao: string; pedidoId: string }> = [];
+    const cobrancas = await sessao.listarCobrancas();
+    const compromissos = await sessao.listarCompromissosAbertos();
+    for (const p of await sessao.listarPedidos()) {
+      const ledger = ctx.store.paraWorkspace(p.workspaceId);
+      const eventos = await ledger.eventosDoPedido(p.pedidoId);
+      const proj = projetar(eventos);
+      const valorWs = ctx.valorStore.paraWorkspace(p.workspaceId);
+      const dados = await valorWs.dadosOperacionais(p.pedidoId);
+      const dado = (campo: string) => dados.find((d) => d.campo === campo)?.valor ?? null;
+      const casos = projetarCasos(eventos).filter((c) => c.status !== 'resolvido');
+      for (const cob of cobrancas.filter((c) => c.pedidoId === p.pedidoId && c.status === 'pendente_envio')) {
+        const smtp = /SMTP nao configurado/i.test(cob.motivo ?? '');
+        avisosBrutos.push({
+          codigo: smtp ? 'smtp_ausente' : 'contato_email_ausente',
+          detalhe: cob.motivo ?? 'cobrança pendente de envio',
+          destinoCorrecao: smtp ? 'servidor:SMTP_HOST,SMTP_FROM' : '#/operacao',
+          pedidoId: p.pedidoId,
+        });
+      }
+      for (const caso of casos) {
+        const decisoes = await valorWs.decisoesDoCaso(caso.id);
+        const pendente = decisoes.some((d) => d.estado === 'registrada' || d.estado === 'em_andamento');
+        const entrega = estadoEntrega(eventos, caso.id);
+        const compromisso = compromissos.find((c) => c.pedidoId === p.pedidoId && c.casoId === caso.id) ?? compromissos.find((c) => c.pedidoId === p.pedidoId);
+        const fontesIncompletas: string[] = [];
+        if (!proj.versoes.some((v) => v.fonte === 'cte')) fontesIncompletas.push('cte_ausente');
+        if (dado('janelaRecebimento') === null) fontesIncompletas.push('janela_operacional_desconhecida');
+        entradas.push({
+          id: caso.id,
+          casoId: caso.id,
+          pedidoId: p.pedidoId,
+          identificador: p.pedidoId,
+          empresa: proj.pedido?.destinatario.nome ?? proj.pedido?.emitente.nome ?? null,
+          destino: proj.pedido?.destinatario.nome ?? null,
+          problema: problemaDoCaso(caso),
+          prazo: valorString(dado('prazoResposta')) ?? compromisso?.venceEm ?? null,
+          responsavel: valorString(dado('responsavel')),
+          ultimaAcao: eventos.at(-1)?.tipo ?? null,
+          decisaoHumanaPendente: decisoes.length === 0 ? null : pendente,
+          janelaOperacional: janelaDoDado(dado('janelaRecebimento')),
+          cta: ctaDoCaso(caso, entrega, pendente),
+          fontesIncompletas,
+        });
+      }
+    }
+    return {
+      geradoEm: new Date(agora).toISOString(),
+      itens: montarFilaOperacional(entradas, agora),
+      avisosConfiguracao: consolidarAvisosConfiguracao(avisosBrutos),
+    };
+  });
+
+  app.get<{ Params: { id: string } }>('/api/pedidos/:id/dados-operacionais', async (req) => {
+    const sessao = ctx.store.paraWorkspace(req.workspace);
+    const ws = await sessao.wsDoPedido(req.params.id);
+    if (!ws) throw new ErroRequisicao(404, 'pedido não encontrado');
+    return { dados: await ctx.valorStore.paraWorkspace(ws).dadosOperacionais(req.params.id) };
+  });
+
+  app.put<{ Params: { id: string }; Body: Record<string, unknown> }>('/api/pedidos/:id/dados-operacionais/:campo', { config: ctx.limiteEscrita }, async (req) => {
+    const sessao = ctx.store.paraWorkspace(req.workspace);
+    const ws = await sessao.wsDoPedido(req.params.id);
+    if (!ws) throw new ErroRequisicao(404, 'pedido não encontrado');
+    exigirNaoSeed(ctx, ws, 'editar dado operacional');
+    const campo = validarCampoOperacional((req.params as { campo?: unknown }).campo);
+    const fonte = typeof req.body?.fonte === 'string' && ['documento', 'regra_configurada', 'confirmacao_humana', 'desconhecida'].includes(req.body.fonte)
+      ? (req.body.fonte as 'documento' | 'regra_configurada' | 'confirmacao_humana' | 'desconhecida')
+      : 'regra_configurada';
+    const dado = await ctx.valorStore.paraWorkspace(ws).definirDadoOperacional(req.params.id, {
+      campo,
+      valor: req.body?.valor ?? null,
+      fonte,
+      autor: valorString(req.body?.autor),
+      confirmadoEm: fonte === 'confirmacao_humana' ? new Date().toISOString() : null,
+    });
+    return { dado };
+  });
+
+  app.get<{ Params: { id: string } }>('/api/casos/:id/decisoes', async (req) => {
+    const alvo = await localizarCaso(ctx, req.workspace, req.params.id);
+    if (!alvo) throw new ErroRequisicao(404, 'caso não encontrado');
+    const valor = ctx.valorStore.paraWorkspace(alvo.workspaceId);
+    return { decisoes: await valor.decisoesDoCaso(alvo.caso.id), acoes: await valor.acoesDoCaso(alvo.caso.id) };
+  });
+
+  app.post<{ Params: { id: string }; Body: Record<string, unknown> }>('/api/casos/:id/decisoes', { config: ctx.limiteEscrita }, async (req) => {
+    const alvo = await localizarCaso(ctx, req.workspace, req.params.id);
+    if (!alvo) throw new ErroRequisicao(404, 'caso não encontrado');
+    exigirNaoSeed(ctx, alvo.workspaceId, 'registrar decisão em caso de exemplo');
+    let input: NovaDecisaoInput;
+    try {
+      input = validarNovaDecisao(req.body);
+    } catch (e) {
+      return erro400(e);
+    }
+    const valor = ctx.valorStore.paraWorkspace(alvo.workspaceId);
+    const criado = await valor.criarDecisao(alvo.caso.pedidoId, alvo.caso.id, input);
+    const eventos = [
+      {
+        tipo: 'decisao_registrada' as const,
+        payload: {
+          casoId: alvo.caso.id,
+          decisaoId: criado.decisao.id,
+          tipo: criado.decisao.tipo,
+          motivo: criado.decisao.motivo,
+          autor: criado.decisao.autor,
+          setor: criado.decisao.setor,
+          prazo: criado.decisao.prazo,
+          evidencias: criado.decisao.evidencias,
+        },
+      },
+      ...criado.acoes.map((a) => ({
+        tipo: 'acao_setor' as const,
+        payload: { casoId: alvo.caso.id, decisaoId: a.decisaoId, acaoId: a.id, setor: a.setor, autor: a.autor, motivo: a.motivo, prazo: a.prazo },
+      })),
+    ];
+    await alvo.ledger.appendVarios(alvo.caso.pedidoId, eventos);
+    return { decisao: criado.decisao, acoes: criado.acoes };
+  });
+
+  app.post<{ Params: { id: string }; Body: { autor?: unknown } }>('/api/acoes/:id/ciencia', { config: ctx.limiteEscrita }, async (req) => {
+    const valor = ctx.valorStore.paraWorkspace(req.workspace);
+    const atual = await valor.acao(req.params.id);
+    if (!atual) throw new ErroRequisicao(404, 'ação não encontrada');
+    exigirNaoSeed(ctx, atual.workspaceId, 'registrar ciência em ação de exemplo');
+    const autor = exigirTexto(req.body?.autor, 'autor', 160);
+    const acao = await valor.cienciaAcao(req.params.id, autor);
+    if (!acao) throw new ErroRequisicao(409, 'ação não pode receber ciência neste estado');
+    await ctx.store.paraWorkspace(atual.workspaceId).append(atual.pedidoId, 'acao_ciencia', { casoId: atual.casoId, decisaoId: atual.decisaoId, acaoId: atual.id, autor });
+    return { acao };
+  });
+
+  app.post<{ Params: { id: string }; Body: { autor?: unknown; evidenciaHash?: unknown } }>('/api/acoes/:id/concluir', { config: ctx.limiteEscrita }, async (req) => {
+    const valor = ctx.valorStore.paraWorkspace(req.workspace);
+    const atual = await valor.acao(req.params.id);
+    if (!atual) throw new ErroRequisicao(404, 'ação não encontrada');
+    exigirNaoSeed(ctx, atual.workspaceId, 'concluir ação de exemplo');
+    const autor = exigirTexto(req.body?.autor, 'autor', 160);
+    const evidenciaHash = req.body?.evidenciaHash === undefined || req.body.evidenciaHash === null ? null : exigirHash(req.body.evidenciaHash);
+    const r = await valor.concluirAcao(req.params.id, autor, evidenciaHash);
+    if (!r.acao) throw new ErroRequisicao(r.erro ? 422 : 409, r.erro ?? 'ação não pode ser concluída neste estado');
+    const eventos: Array<{ tipo: Evento['tipo']; payload: Record<string, unknown> }> = [
+      { tipo: 'acao_concluida', payload: { casoId: atual.casoId, decisaoId: atual.decisaoId, acaoId: atual.id, autor, evidenciaHash } },
+    ];
+    if (evidenciaHash) {
+      eventos.push({ tipo: 'comprovante_vinculado', payload: { casoId: atual.casoId, acaoId: atual.id, evidenciaHash, valido: true, autor } });
+    }
+    const ledger = ctx.store.paraWorkspace(atual.workspaceId);
+    await ledger.appendVarios(atual.pedidoId, eventos);
+    if (evidenciaHash) {
+      const trilha = await ledger.eventosDoPedido(atual.pedidoId);
+      const caso = projetarCasos(trilha).find((c) => c.id === atual.casoId);
+      if (caso?.pendencia?.motivo === 'entrega_sem_confirmacao' && caso.status !== 'resolvido') {
+        await ledger.append(atual.pedidoId, 'caso_resolvido', {
+          casoId: atual.casoId,
+          texto: 'Entrega comprovada por evidência vinculada.',
+          resolvidoPor: autor,
+          evidenciaHash,
+        });
+      }
+    }
+    return { acao: r.acao };
+  });
+
+  app.post<{ Params: { id: string }; Body: { autor?: unknown; evidenciaHash?: unknown; valido?: unknown } }>('/api/casos/:id/comprovante', { config: ctx.limiteEscrita }, async (req) => {
+    const alvo = await localizarCaso(ctx, req.workspace, req.params.id);
+    if (!alvo) throw new ErroRequisicao(404, 'caso não encontrado');
+    exigirNaoSeed(ctx, alvo.workspaceId, 'vincular comprovante em caso de exemplo');
+    const autor = exigirTexto(req.body?.autor, 'autor', 160);
+    const evidenciaHash = exigirHash(req.body?.evidenciaHash);
+    if (req.body?.valido !== true) throw new ErroRequisicao(422, 'somente comprovante validado por humano pode ser vinculado');
+    await alvo.ledger.append(alvo.caso.pedidoId, 'comprovante_vinculado', { casoId: alvo.caso.id, evidenciaHash, valido: true, autor });
+    return { ok: true, entrega: estadoEntrega(await alvo.ledger.eventosDoPedido(alvo.caso.pedidoId), alvo.caso.id) };
+  });
+
+  app.get<{ Params: { id: string } }>('/api/casos/:id/dossie', async (req) => {
+    const alvo = await localizarCaso(ctx, req.workspace, req.params.id);
+    if (!alvo) throw new ErroRequisicao(404, 'caso não encontrado');
+    const valor = ctx.valorStore.paraWorkspace(alvo.workspaceId);
+    return { dossie: montarDossie({ caso: alvo.caso, eventos: alvo.eventos, decisoes: await valor.decisoesDoCaso(alvo.caso.id), acoes: await valor.acoesDoCaso(alvo.caso.id) }) };
+  });
+
+  app.post<{ Params: { id: string }; Body: { criadoPor?: unknown; expiraEm?: unknown } }>('/api/casos/:id/compartilhamentos', { config: ctx.limiteEscrita }, async (req) => {
+    const alvo = await localizarCaso(ctx, req.workspace, req.params.id);
+    if (!alvo) throw new ErroRequisicao(404, 'caso não encontrado');
+    exigirNaoSeed(ctx, alvo.workspaceId, 'compartilhar caso de exemplo');
+    const criadoPor = exigirTexto(req.body?.criadoPor, 'criadoPor', 160);
+    const out = await ctx.valorStore.paraWorkspace(alvo.workspaceId).criarCompartilhamento({
+      casoId: alvo.caso.id,
+      pedidoId: alvo.caso.pedidoId,
+      criadoPor,
+      expiraEm: isoOpcional(req.body?.expiraEm, 'expiraEm'),
+    });
+    return { id: out.id, token: out.token, escopo: 'dossie_leitura', url: `/api/dossie-compartilhado/${out.token}` };
+  });
+
+  const dossieCompartilhado = async (token: string) => {
+    const link = await ctx.valorStore.compartilhamentoPorToken(token);
+    if (!link) throw new ErroRequisicao(404, 'compartilhamento inválido');
+    const ledger = ctx.store.paraWorkspace(link.workspaceId);
+    const eventos = await ledger.eventosDoPedido(link.pedidoId);
+    const caso = projetarCasos(eventos).find((c) => c.id === link.casoId);
+    if (!caso) throw new ErroRequisicao(404, 'compartilhamento inválido');
+    const valor = ctx.valorStore.paraWorkspace(link.workspaceId);
+    return {
+      escopo: 'dossie_leitura',
+      dossie: montarDossie({ caso, eventos, decisoes: await valor.decisoesDoCaso(caso.id), acoes: await valor.acoesDoCaso(caso.id), compartilhado: true }),
+    };
+  };
+  app.get<{ Params: { token: string } }>('/api/dossie-compartilhado/:token', async (req) => dossieCompartilhado(req.params.token));
+  app.post<{ Params: { token: string } }>('/api/dossie-compartilhado/:token', async () => {
+    throw new ErroRequisicao(403, 'escopo dossie_leitura não permite escrever, contestar, aprovar ou resolver');
+  });
+
+  app.get('/api/transportadoras', async (req) => {
+    const valor = ctx.valorStore.paraWorkspace(req.workspace);
+    const ts = await valor.transportadoras();
+    return { transportadoras: await Promise.all(ts.map(async (t) => ({ ...t, contatos: await valor.contatosTransportadora(t.id) }))) };
+  });
+
+  app.post<{ Body: { nome?: unknown; cnpj?: unknown } }>('/api/transportadoras', { config: ctx.limiteEscrita }, async (req) => {
+    exigirNaoSeed(ctx, req.workspace, 'cadastrar transportadora');
+    const nome = exigirTexto(req.body?.nome, 'nome', 200);
+    try {
+      return { transportadora: await ctx.valorStore.paraWorkspace(req.workspace).criarTransportadora({ nome, cnpj: typeof req.body?.cnpj === 'string' ? req.body.cnpj : null }) };
+    } catch (e) {
+      return erro400(e);
+    }
+  });
+
+  app.patch<{ Params: { id: string }; Body: { nome?: unknown; cnpj?: unknown } }>('/api/transportadoras/:id', { config: ctx.limiteEscrita }, async (req) => {
+    exigirNaoSeed(ctx, req.workspace, 'editar transportadora');
+    const valor = ctx.valorStore.paraWorkspace(req.workspace);
+    try {
+      const t = await valor.atualizarTransportadora(req.params.id, {
+        ...(typeof req.body?.nome === 'string' ? { nome: exigirTexto(req.body.nome, 'nome', 200) } : {}),
+        ...(req.body && 'cnpj' in req.body ? { cnpj: typeof req.body.cnpj === 'string' ? req.body.cnpj : null } : {}),
+      });
+      if (!t) throw new ErroRequisicao(404, 'transportadora não encontrada');
+      return { transportadora: t };
+    } catch (e) {
+      return erro400(e);
+    }
+  });
+
+  app.post<{ Params: { id: string }; Body: { nome?: unknown; canal?: unknown; destino?: unknown; naoContatarIa?: unknown } }>('/api/transportadoras/:id/contatos', { config: ctx.limiteEscrita }, async (req) => {
+    exigirNaoSeed(ctx, req.workspace, 'cadastrar contato de transportadora');
+    const canal = typeof req.body?.canal === 'string' && ['email', 'whatsapp', 'ligacao'].includes(req.body.canal) ? (req.body.canal as CanalContato) : null;
+    if (!canal) throw new ErroRequisicao(400, 'canal invalido');
+    const contato = await ctx.valorStore.paraWorkspace(req.workspace).adicionarContatoTransportadora(req.params.id, {
+      nome: exigirTexto(req.body?.nome, 'nome', 200),
+      canal,
+      destino: exigirTexto(req.body?.destino, 'destino', 200),
+      naoContatarIa: req.body?.naoContatarIa === true,
+    });
+    if (!contato) throw new ErroRequisicao(404, 'transportadora não encontrada');
+    return { contato };
+  });
+
+  app.get('/api/viagens', async (req) => ({ viagens: await ctx.valorStore.paraWorkspace(req.workspace).viagens() }));
+
+  app.post<{ Body: { transportadoraId?: unknown; codigo?: unknown; tipo?: unknown } }>('/api/viagens', { config: ctx.limiteEscrita }, async (req) => {
+    exigirNaoSeed(ctx, req.workspace, 'cadastrar viagem');
+    const viagem = await ctx.valorStore.paraWorkspace(req.workspace).criarViagem({
+      transportadoraId: exigirTexto(req.body?.transportadoraId, 'transportadoraId', 100),
+      codigo: exigirTexto(req.body?.codigo, 'codigo', 100),
+      tipo: req.body?.tipo === 'romaneio' ? 'romaneio' : 'viagem',
+    });
+    if (!viagem) throw new ErroRequisicao(404, 'transportadora não encontrada');
+    return { viagem };
+  });
+
+  app.post<{ Params: { id: string }; Body: { pedidoId?: unknown; chaveNfe?: unknown } }>('/api/viagens/:id/cargas', { config: ctx.limiteEscrita }, async (req) => {
+    exigirNaoSeed(ctx, req.workspace, 'associar carga');
+    const pedidoId = exigirTexto(req.body?.pedidoId, 'pedidoId', 120);
+    if (!(await ctx.store.paraWorkspace(req.workspace).pedidoExiste(pedidoId))) throw new ErroRequisicao(404, 'pedido não encontrado');
+    const valor = ctx.valorStore.paraWorkspace(req.workspace);
+    if (!(await valor.viagem(req.params.id))) throw new ErroRequisicao(404, 'viagem não encontrada');
+    const ok = await valor.associarCarga(req.params.id, pedidoId, valorString(req.body?.chaveNfe));
+    if (!ok) throw new ErroRequisicao(404, 'viagem não encontrada');
+    await ctx.store.paraWorkspace(req.workspace).append(pedidoId, 'carga_associada', { viagemId: req.params.id, ...(valorString(req.body?.chaveNfe) ? { chaveNfe: valorString(req.body?.chaveNfe) } : {}) });
+    return { ok: true };
+  });
+
+  app.get<{ Querystring: { horas?: string; workspace?: string; incluirDemonstracao?: string } }>('/api/metricas-operacionais', async (req) => {
+    const horas = parseJanelaQuery(req.query.horas);
+    const sessao = ctx.store.paraWorkspace(req.workspace);
+    const pedidos = await sessao.listarPedidos();
+    const filtro = typeof req.query.workspace === 'string' && req.query.workspace ? req.query.workspace : null;
+    const eventos: EventoComWorkspace[] = [];
+    let casos = 0;
+    for (const p of pedidos) {
+      if (filtro && p.workspaceId !== filtro) continue;
+      const ledger = ctx.store.paraWorkspace(p.workspaceId);
+      const evs = await ledger.eventosDoPedido(p.pedidoId);
+      casos += projetarCasos(evs).length;
+      eventos.push(...evs.map((evento) => ({ workspaceId: p.workspaceId, evento })));
+    }
+    return calcularMetricasOperacionais({
+      eventos,
+      totalPedidos: filtro ? pedidos.filter((p) => p.workspaceId === filtro).length : pedidos.length,
+      totalCasos: casos,
+      agoraMs: Date.now(),
+      horas,
+      workspaceFiltro: filtro,
+      seedWorkspace: ctx.seedWs,
+      incluirDemonstracao: req.query.incluirDemonstracao === '1' || ehWorkspaceDemonstracao(filtro),
+    });
+  });
+}
+
+export { CAMPOS_OPERACIONAIS, TIPOS_DECISAO, cnpjValido, normalizarCnpj };
