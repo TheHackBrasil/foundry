@@ -60,7 +60,15 @@ export type TipoEvento =
   | 'cobranca_enviada'
   | 'cobranca_expirada'
   | 'operador_escalou'
-  | 'operador_encerrou';
+  | 'operador_encerrou'
+  // Costuras da operacao (spec 0019): recebimento e satisfacao da coleta
+  // sao registros separados (RF2); retorno prometido vencido acorda o
+  // fluxo (RF5); recorrencia nao abre excecao nova (RF12).
+  | 'resposta_cobranca'
+  | 'cobranca_respondida'
+  | 'cobranca_cancelada'
+  | 'retorno_vencido'
+  | 'caso_recorrencia';
 
 // Tipos que representam um documento recebido (o resto e evento derivado):
 // usados para contar documentos por workspace e para ler o fold da projecao.
@@ -85,6 +93,12 @@ export const TIPOS_OPERADOR = [
   'cobranca_expirada',
   'operador_escalou',
   'operador_encerrou',
+  // Costuras (spec 0019): mesma regra de sigilo do restante do operador —
+  // so ids, chaves e hashes circulam no payload (RF25).
+  'resposta_cobranca',
+  'cobranca_respondida',
+  'cobranca_cancelada',
+  'retorno_vencido',
 ] as const satisfies readonly TipoEvento[];
 
 // Todas as fontes que um pedido pode declarar ('manual' so aparece como
@@ -230,13 +244,16 @@ export interface Caso {
 // a transportadora pelo canal que ela ja usa (e-mail). 'pendente' espera
 // aprovacao humana; 'pendente_envio' marca SMTP ausente; 'expirada' fecha
 // sem resposta em COBRANCA_EXPIRA_HORAS.
+// 'cancelada' (spec 0019, RF7): o fechamento do caso cancela cobrancas
+// pendentes; terminal como 'respondida' e 'erro_envio', nunca renasce.
 export type StatusCobranca =
   | 'pendente'
   | 'pendente_envio'
   | 'enviada'
   | 'respondida'
   | 'expirada'
-  | 'erro_envio';
+  | 'erro_envio'
+  | 'cancelada';
 
 export const STATUS_COBRANCA = [
   'pendente',
@@ -245,6 +262,7 @@ export const STATUS_COBRANCA = [
   'respondida',
   'expirada',
   'erro_envio',
+  'cancelada',
 ] as const;
 
 export interface Cobranca {
@@ -266,6 +284,30 @@ export interface Cobranca {
   expiraEm: string;
 }
 
+// Compromisso de retorno (spec 0019, RF4-RF5): a contraparte prometeu
+// responder ate venceEm. Persiste evidencia, canal e o vinculo com a
+// cobranca ou tentativa que pediu o retorno. So um compromisso aberto por
+// caso: promessa mais nova substitui a anterior (encerradoEm marca).
+// cumprido: chegou documento depois da promessa; vencido: o vencimento ja
+// virou retorno_vencido; consumido: a escada ja escalou por ele. Os dois
+// campos impedem evento duplicado e escalada repetida.
+export interface Compromisso {
+  id: number;
+  pedidoId: string;
+  workspaceId: string;
+  cobrancaId?: number;
+  casoId?: string;
+  tentativaChave?: string;
+  canal: string;
+  evidenciaHash?: string;
+  prometidoEm: string;
+  venceEm: string;
+  vencidoEm?: string;
+  consumidoEm?: string;
+  encerradoEm?: string;
+  criadoEm: string;
+}
+
 // Resposta do parceiro pelo link opaco (spec 0011): sem login, quem tem o
 // token do caso responde; o token viaja no payload da divergencia/pendencia
 // de origem e so o hash fica no evento de resposta.
@@ -276,6 +318,9 @@ export interface RespostaParceiroBody {
 }
 
 // Metricas da operacao (spec 0011): derivadas so de eventos.
+// casosAbertos/Resolvidos contam ocorrencias (eventos de excecao no
+// ledger); excecoes* contam identidades canonicas consolidadas (spec 0019,
+// RF13): rotulos distintos porque medem coisas distintas.
 export interface Metricas {
   totalPedidos: number;
   pedidosComExcecao: number;
@@ -285,6 +330,8 @@ export interface Metricas {
   casosContestados: number;
   tempoMedioAteDonoMs: number | null;
   tempoMedioAteResolverMs: number | null;
+  excecoesTotal?: number;
+  excecoesAbertas?: number;
 }
 
 export interface Tarefa {
