@@ -1051,6 +1051,10 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
       },
       custo: estimarCusto(caso),
       documentos: await s.referenciasDoPedido(caso.pedidoId),
+      // RF20: prazo real da promessa de retorno, quando existe. So compromissos
+      // abertos saem aqui; cumpridos, vencidos-consumidos e encerrados ficam no
+      // banco e na linha do tempo, sem inflar a acao atual.
+      compromissosAbertos: await s.compromissosDoCaso(caso.pedidoId, caso.id),
     };
   });
 

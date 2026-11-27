@@ -114,6 +114,25 @@ describe('spec 0011: mudanca, caso, metricas', () => {
     expect(((await depois.json()) as { caso: { status: string } }).caso.status).toBe('contestado');
   });
 
+  it('GET /api/casos/:id expoe compromissos abertos do caso', async () => {
+    const lista = (await app.inject({ method: 'GET', url: '/api/casos' })).json() as {
+      casos: Array<{ id: string; pedidoId: string; daSessao: boolean }>;
+    };
+    const caso = lista.casos.find((c) => c.daSessao)!;
+    const sessao = store.paraWorkspace('sessao-teste');
+    const comp = await sessao.criarCompromisso({
+      pedidoId: caso.pedidoId,
+      casoId: caso.id,
+      canal: 'email',
+      venceEm: '2027-01-10T12:00:00.000Z',
+    });
+    const det = (await app.inject({ method: 'GET', url: `/api/casos/${encodeURIComponent(caso.id)}` })).json() as {
+      compromissosAbertos?: Array<{ id: number; casoId?: string; venceEm: string; encerradoEm?: string }>;
+    };
+    expect(det.compromissosAbertos).toMatchObject([{ id: comp.id, casoId: caso.id, venceEm: '2027-01-10T12:00:00.000Z' }]);
+    expect(det.compromissosAbertos![0]!.encerradoEm).toBeUndefined();
+  });
+
   it('metricas derivam dos eventos', async () => {
     const r = await app.inject({ method: 'GET', url: '/api/metricas' });
     const { metricas } = (await r.json()) as { metricas: { totalPedidos: number; pedidosComExcecao: number; casosResolvidos: number } };
