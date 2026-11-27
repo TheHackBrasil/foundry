@@ -14,6 +14,7 @@ import { classificarResposta, destinoDaResposta, prazoRetornoValido, type Classe
 import { propagarTodas } from '../shared/rules.js';
 import {
   CANAIS_CONTATO,
+  STATUS_COBRANCA_TERMINAL,
   TIPOS_DOCUMENTO,
   type CamposObservados,
   type Cobranca,
@@ -522,7 +523,9 @@ export async function processarRespostaEml(
 // Idempotente: a segunda aceitacao nao repete o evento.
 async function satisfazerCobranca(store: LedgerStore, canal: CanalSSE, cobranca: Cobranca): Promise<void> {
   const atual = await store.cobrancaPorId(cobranca.id);
-  if (!atual || atual.status === 'respondida') return;
+  // Terminal nunca renasce: resposta tardia a cobranca cancelada/erro vale
+  // recebimento (o resposta_cobranca ja esta gravado), nao satisfacao.
+  if (!atual || STATUS_COBRANCA_TERMINAL.has(atual.status)) return;
   await store.atualizarCobranca(cobranca.id, { respondida: true });
   await store.encerrarCompromissosDaCobranca(cobranca.id);
   const ev = await store.append(atual.pedidoId, 'cobranca_respondida', {
@@ -623,7 +626,9 @@ export async function aprovarRevisao(
       const cobrancaId = cobrancaIdDoDados(p.dados);
       if (cobrancaId !== null) {
         const atual = await tx.cobrancaPorId(cobrancaId);
-        if (atual && atual.status !== 'respondida') {
+        // Mesma regra de satisfazerCobranca: cancelada/erro_envio nao
+        // voltam a respondida por aprovacao tardia.
+        if (atual && !STATUS_COBRANCA_TERMINAL.has(atual.status)) {
           await tx.atualizarCobranca(cobrancaId, { respondida: true });
           await tx.encerrarCompromissosDaCobranca(cobrancaId);
           gravados.push(

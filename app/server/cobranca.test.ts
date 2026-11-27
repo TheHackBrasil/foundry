@@ -248,6 +248,53 @@ describe('spec 0010: resposta vira claim verificavel', () => {
     expect(depois.some((e) => e.tipo === 'cobranca_respondida' && e.payload['cobrancaId'] === r.cobranca.id)).toBe(true);
   });
 
+  // Terminal nao renasce (spec 0019, RF27): o recebimento e o claim valem,
+  // mas cancelada/erro_envio nao voltam a respondida por resposta tardia.
+  for (const status of ['cancelada', 'erro_envio'] as const) {
+    it(`resposta tardia a cobranca ${status}: recebimento fica, satisfacao nao`, async () => {
+      const s = await storeNova(`ws-cob-tardia-${status}`);
+      await contatoEmail(s);
+      const r = await criarCobrancaParaPendencia(s, CHAVE, 72);
+      await s.atualizarCobranca(r.cobranca.id, { status: 'enviada', messageId: `<tard-${status}@foundry.dev>` });
+      await s.atualizarCobranca(r.cobranca.id, { status, motivo: 'fechada antes da resposta' });
+
+      const raw = await assinarDkim(emlResposta({ inReplyTo: `<tard-${status}@foundry.dev>` }));
+      const lido = await extrairEml(raw);
+      const ok = await processarRespostaEml(s, new CanalSSE(), raw, lido, {
+        extrator: extratorAlto,
+        resolverDkim,
+      });
+      expect(ok).toBe(true);
+      const eventos = await s.eventosDoPedido(CHAVE);
+      // O recebimento e o claim continuam valendo; so a satisfacao nao reabre.
+      expect(eventos.some((e) => e.tipo === 'resposta_cobranca' && e.payload['cobrancaId'] === r.cobranca.id)).toBe(true);
+      expect(eventos.some((e) => e.tipo === 'status_declarado')).toBe(true);
+      expect(eventos.every((e) => e.tipo !== 'cobranca_respondida')).toBe(true);
+      expect((await s.cobrancaPorId(r.cobranca.id))!.status).toBe(status);
+    });
+  }
+
+  it('aprovacao tardia nao reabre cobranca cancelada', async () => {
+    const s = await storeNova('ws-cob-apr-cancelada');
+    await contatoEmail(s);
+    const r = await criarCobrancaParaPendencia(s, CHAVE, 72);
+    await s.atualizarCobranca(r.cobranca.id, { status: 'enviada', messageId: '<apr-canc@foundry.dev>' });
+
+    // Sem DKIM a declaracao vai a revisao; a cobranca e cancelada antes do veredito.
+    const raw = emlResposta({ inReplyTo: '<apr-canc@foundry.dev>' });
+    const lido = await extrairEml(raw);
+    await processarRespostaEml(s, new CanalSSE(), raw, lido, { extrator: extratorAlto, resolverDkim });
+    const fila = await s.listarRevisao();
+    expect(fila).toHaveLength(1);
+    await s.atualizarCobranca(r.cobranca.id, { status: 'cancelada', motivo: 'caso_fechado' });
+
+    await aprovarRevisao(s, new CanalSSE(), fila[0]!['id'] as number);
+    const eventos = await s.eventosDoPedido(CHAVE);
+    expect(eventos.some((e) => e.tipo === 'status_declarado')).toBe(true); // o doc vale
+    expect(eventos.every((e) => e.tipo !== 'cobranca_respondida')).toBe(true);
+    expect((await s.cobrancaPorId(r.cobranca.id))!.status).toBe('cancelada');
+  });
+
   it('sem In-Reply-To, a chave de 44 digitos no corpo ainda acha a cobranca aberta', async () => {
     const store3 = await storeNova('ws-cob-chave');
     await contatoEmail(store3);

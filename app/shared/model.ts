@@ -272,6 +272,16 @@ export const STATUS_COBRANCA = [
   'cancelada',
 ] as const;
 
+// Nenhum destes volta a outro estado: resposta tardia registra recebimento
+// (resposta_cobranca) mas nao satisfaz nem reabre a cobranca. 'expirada'
+// fica de fora de proposito: a resposta que chega depois do prazo casa e
+// satisfaz (spec 0017, RF27 — casa inclusive depois da expiracao).
+export const STATUS_COBRANCA_TERMINAL: ReadonlySet<StatusCobranca> = new Set([
+  'respondida',
+  'erro_envio',
+  'cancelada',
+]);
+
 export interface Cobranca {
   id: number;
   pedidoId: string;
