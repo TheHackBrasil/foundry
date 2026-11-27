@@ -1,7 +1,7 @@
 // Domínio da #/operacao: ordenação da fila, rótulos e métricas formatadas.
 
 import { describe, expect, it } from 'vitest';
-import type { Caso } from '../../../shared/model.ts';
+import type { Caso, Compromisso } from '../../../shared/model.ts';
 import {
   cartoesMetricas,
   contarOrigens,
@@ -314,6 +314,26 @@ describe('prazoDoCaso', () => {
     );
     expect(p).toEqual({ rotulo: 'Decisão do plano até', em: '2026-01-05T00:00:00Z' });
   });
+  it('compromisso aberto vira prazo de retorno prometido', () => {
+    const cp = {
+      id: 7,
+      pedidoId: 'P1',
+      workspaceId: 's-demo',
+      casoId: 'P1:1',
+      canal: 'email',
+      prometidoEm: '2026-01-01T00:00:00Z',
+      venceEm: '2026-01-04T00:00:00Z',
+      criadoEm: '2026-01-01T00:00:00Z',
+    } as Compromisso;
+    expect(prazoDoCaso({ id: 'P1:1', pedidoId: 'P1' }, [], [], [cp])).toEqual({
+      rotulo: 'Retorno prometido até',
+      em: '2026-01-04T00:00:00Z',
+    });
+    expect(
+      prazoDoCaso({ id: 'P1:1', pedidoId: 'P1' }, [], [], [{ ...cp, casoId: 'P1:9' }]),
+    ).toBeNull();
+  });
+
   it('cobrança de outro caso e estados terminais não viram prazo', () => {
     expect(
       prazoDoCaso({ id: 'P1:1', pedidoId: 'P1' }, [

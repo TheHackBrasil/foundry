@@ -5,6 +5,7 @@
 import type {
   Caso,
   Cobranca,
+  Compromisso,
   StatusCaso,
   StatusCobranca,
 } from '../../../shared/model.ts';
@@ -309,8 +310,9 @@ export function resumoExcecao(c: CasoLista): ResumoExcecao | null {
 }
 
 // --- Prazo do caso (spec 0019, RF14) ---
-// Só fontes reais: a cobrança enviada espera resposta até expiraEm e o plano
-// proposto pede decisão até prazo. O mais próximo vence como "o prazo".
+// Só fontes reais: a cobrança enviada espera resposta até expiraEm, o plano
+// proposto pede decisão até prazo e a promessa da contraparte vence em
+// venceEm. O mais próximo vence como "o prazo".
 export interface PrazoCaso {
   rotulo: string;
   em: string;
@@ -320,6 +322,7 @@ export function prazoDoCaso(
   caso: Pick<Caso, 'id' | 'pedidoId'>,
   cobrancas: readonly CobrancaLista[],
   planos: readonly PlanoContatoProjetado[],
+  compromissos: readonly Compromisso[] = [],
 ): PrazoCaso | null {
   const candidatos: PrazoCaso[] = [];
   for (const cb of cobrancas) {
@@ -332,6 +335,11 @@ export function prazoDoCaso(
   for (const pl of planos) {
     if (pl.estado !== 'proposto' || !pl.prazo) continue;
     candidatos.push({ rotulo: 'Decisão do plano até', em: pl.prazo });
+  }
+  for (const cp of compromissos) {
+    if (cp.encerradoEm) continue;
+    if (cp.casoId !== undefined && cp.casoId !== caso.id) continue;
+    candidatos.push({ rotulo: 'Retorno prometido até', em: cp.venceEm });
   }
   return candidatos.sort((a, b) => a.em.localeCompare(b.em))[0] ?? null;
 }

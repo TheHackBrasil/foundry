@@ -395,7 +395,8 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, rot
           )
           .slice(0, 4)
       : [];
-  const prazo = casoAtual ? prazoDoCaso(casoAtual, cobrancasLista, planosOrdenados) : null;
+  const compromissosAbertos = detalhe.estado === 'ok' ? (detalhe.dados.compromissosAbertos ?? []) : [];
+  const prazo = casoAtual ? prazoDoCaso(casoAtual, cobrancasLista, planosOrdenados, compromissosAbertos) : null;
 
   const ultimoOperador = [...itensLinha].reverse().find((i) => i.categoria !== 'caso');
   const passo = casoDoPasso

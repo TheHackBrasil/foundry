@@ -4,6 +4,7 @@
 import type {
   Caso,
   Cobranca,
+  Compromisso,
   Metricas,
   Parte,
   RespostaParceiroBody,
@@ -39,6 +40,8 @@ export interface CasoDetalhe {
   caso: Caso & { daSessao: boolean; tokenParceiro?: string };
   custo: EstimativaCusto;
   documentos: string[];
+  // Abertos na leitura do detalhe; ausente em servidor anterior à spec 0019.
+  compromissosAbertos?: Compromisso[];
 }
 
 export const obterCaso = (id: string): Promise<CasoDetalhe> =>
