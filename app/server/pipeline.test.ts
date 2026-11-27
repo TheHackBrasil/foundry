@@ -97,6 +97,31 @@ describe('aprovarRevisao', () => {
     await db.close();
   });
 
+  it('promessa aprovada guarda o instante da resposta, nao o da aprovacao', async () => {
+    const { db, store, canal } = await novo();
+    await ingerir(store, canal, 'nfe-ok.xml', ler('nfe-ok.xml'));
+    const id = await store.enfileirarRevisao('operador', 'extracao_ok', {
+      pedidoId: CHAVE,
+      docTipo: 'status_declarado',
+      fonte: 'ligacao_transportadora',
+      campos: {},
+      dados: {
+        canal: 'ligacao',
+        leitura: { tipo: 'promessa', retornoAte: new Date(Date.now() + 72 * 3_600_000).toISOString() },
+      },
+      confianca: 0.9,
+    });
+    const recebidaEm = '2026-11-20T10:00:00.000Z';
+    await db.query(`UPDATE review_queue SET ts = $1 WHERE id = $2`, [recebidaEm, id]);
+
+    const eventos = await aprovarRevisao(store, canal, id);
+    expect(eventos).toEqual([]);
+    const [comp] = await store.compromissosAbertosDoPedido(CHAVE);
+    expect(comp).toBeTruthy();
+    expect(Date.parse(comp!.prometidoEm)).toBe(Date.parse(recebidaEm));
+    await db.close();
+  });
+
   it('item da fila da seed nao e aprovado por uma sessao', async () => {
     const { db, store, canal } = await novo();
     const seed = store.paraWorkspace('seed');

@@ -601,7 +601,12 @@ export async function aprovarRevisao(
   // na aprovacao (achado da revisao da 0019); o retorno prometido so vira
   // compromisso quando nao ha campo observado nenhum.
   const temCampos = Object.values(p.campos ?? {}).some((v) => v !== undefined && v !== null);
-  const compromisso = temCampos ? null : compromissoDoItem(p.dados);
+  const baseCompromisso = temCampos ? null : compromissoDoItem(p.dados);
+  // A promessa nasce quando a resposta entra na fila, nao quando o analista
+  // aprova: documento que chega entre os dois instantes ja cumpre o retorno.
+  const tsItem = item['ts'];
+  const prometidoEm = tsItem instanceof Date ? tsItem.toISOString() : typeof tsItem === 'string' ? tsItem : null;
+  const compromisso = baseCompromisso === null ? null : { ...baseCompromisso, prometidoEm };
   const confianca = (item['payload'] as { confianca?: unknown }).confianca;
   const doc: DocData = {
     fonte: p.fonte,

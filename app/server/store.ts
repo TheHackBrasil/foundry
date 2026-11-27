@@ -1118,6 +1118,9 @@ export class LedgerStore {
     tentativaChave?: string | null;
     canal: string;
     evidenciaHash?: string | null;
+    // Instante em que a contraparte fez a promessa (ou em que a mensagem
+    // entrou), nao o instante da aprovacao humana. Null cai no default now().
+    prometidoEm?: string | null;
     venceEm: string;
   }): Promise<Compromisso> {
     return this.transaction(async (tx) => {
@@ -1129,8 +1132,8 @@ export class LedgerStore {
         [this.workspace, c.pedidoId, c.casoId ?? null],
       );
       const rows = await tx.db.query<Record<string, unknown>>(
-        `INSERT INTO compromissos (workspace_id, pedido_id, cobranca_id, caso_id, tentativa_chave, canal, evidencia_hash, vence_em)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
+        `INSERT INTO compromissos (workspace_id, pedido_id, cobranca_id, caso_id, tentativa_chave, canal, evidencia_hash, prometido_em, vence_em)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8::timestamptz, now()), $9) RETURNING *`,
         [
           this.workspace,
           c.pedidoId,
@@ -1139,6 +1142,7 @@ export class LedgerStore {
           c.tentativaChave ?? null,
           c.canal,
           c.evidenciaHash ?? null,
+          c.prometidoEm ?? null,
           c.venceEm,
         ],
       );
