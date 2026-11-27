@@ -9,6 +9,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import Papa from 'papaparse';
 import { fechamentosDoMotor } from '../shared/casos.js';
 import { divergenciasDaNovaFonte, mudancasDaFonte } from '../shared/divergence.js';
+import { classificarResposta, destinoDaResposta, prazoRetornoValido, type ClasseResposta, type LeituraResposta } from '../shared/resposta.js';
 import { propagarTodas } from '../shared/rules.js';
 import {
   CANAIS_CONTATO,
@@ -252,6 +253,10 @@ export interface ExtracaoDeclarada {
   // O que mais o extrator leu (modelo, local, observacao): vai para os dados
   // do claim ou do item de revisao, para o analista conferir.
   dados?: Record<string, unknown>;
+  // Leitura tipada (spec 0019, RF1): 'declaracao' quando so campos vieram;
+  // 'promessa' pode trazer retornoAte; 'pergunta' e 'sem_relacao' nao
+  // carregam informacao de coleta.
+  leitura?: LeituraResposta;
 }
 
 async function extrairCamposDeclarados(corpo: string): Promise<ExtracaoDeclarada | null> {
@@ -263,12 +268,15 @@ async function extrairCamposDeclarados(corpo: string): Promise<ExtracaoDeclarada
         role: 'system',
         content:
           'Voce le a resposta de uma transportadora sobre o status de uma entrega. ' +
-          'Extraia somente o que o remetente declarou explicitamente; sem declaracao clara, confianca baixa.',
+          'Extraia somente o que o remetente declarou explicitamente; sem declaracao clara, confianca baixa. ' +
+          'Classifique a mensagem: "declaracao" informa status ou prazo novo; "promessa" so promete retorno; ' +
+          '"pergunta" pede informacao sem trazer nada; "sem_relacao" nao trata da coleta.',
       },
       {
         role: 'user',
         content:
-          'Responda APENAS JSON: {"previsaoEntrega": "YYYY-MM-DD"|null, ' +
+          'Responda APENAS JSON: {"tipo": "declaracao|promessa|pergunta|sem_relacao", ' +
+          '"retornoAte": "YYYY-MM-DD"|null, "previsaoEntrega": "YYYY-MM-DD"|null, ' +
           '"status": "emitida|em_transito|entregue|atrasada|cancelada"|null, "confianca": 0..1}\n\nMensagem:\n' +
           corpo.slice(0, 4000),
       },
@@ -287,9 +295,21 @@ async function extrairCamposDeclarados(corpo: string): Promise<ExtracaoDeclarada
   }
   const st = o['status'];
   if (typeof st === 'string' && STATUS_DECLARADO_OK.has(st)) campos.status = st;
-  if (Object.keys(campos).length === 0) return { campos, confianca: Math.min(confianca, 0.5) };
-  return { campos, confianca };
+  const leitura = leituraDaExtracao(o);
+  if (Object.keys(campos).length === 0) return { campos, confianca: Math.min(confianca, 0.5), leitura };
+  return { campos, confianca, leitura };
 }
+
+// Leitura tipada do JSON do extrator: so entra o que esta no enum; o tipo
+// ausente com retornoAte presente ja conta como promessa na classificacao.
+function leituraDaExtracao(o: Record<string, unknown>): LeituraResposta | undefined {
+  const tipo = TIPOS_LEITURA_SET.has(String(o['tipo'])) ? (o['tipo'] as LeituraResposta['tipo']) : undefined;
+  const retornoAte = typeof o['retornoAte'] === 'string' ? o['retornoAte'] : null;
+  if (tipo === undefined && retornoAte === null) return undefined;
+  return { tipo, retornoAte };
+}
+
+const TIPOS_LEITURA_SET: ReadonlySet<string> = new Set(['declaracao', 'promessa', 'pergunta', 'sem_relacao']);
 
 export interface DepsResposta {
   extrator?: (corpo: string) => Promise<ExtracaoDeclarada | null>;
@@ -337,24 +357,39 @@ export async function processarRespostaEml(
   const cab = lido.cabecalho;
   const achada = await cobrancaDaResposta(storeEntrada, lido, deps.global === true);
   if (!achada) return false;
-  // Resposta automatica (out-of-office, bounce) nao e resposta da
-  // transportadora: casa na thread, mas nao fecha a cobranca, nao vira
-  // claim nem revisao. A escada segue pelo timeout normal.
-  if (cab.automatica) return true;
   // Daqui em diante tudo grava no workspace dono da cobranca.
   const { alvo: store, cobranca, pedidoId } = achada;
 
+  // RF2: recebimento, satisfacao da coleta e resolucao da excecao sao tres
+  // registros separados. Toda resposta casada grava resposta_cobranca — a
+  // chegada dos bytes nao fecha a cobranca nem infere nada dela.
   const emlHash = createHash('sha256').update(raw).digest('hex');
   await store.guardarEvidencia(emlHash, 'eml', raw);
+  const resposta = async (classe: ClasseResposta, extra: Record<string, unknown> = {}): Promise<void> => {
+    const ev = await store.append(pedidoId, 'resposta_cobranca', {
+      ...(cobranca ? { cobrancaId: cobranca.id } : {}),
+      ...(cobranca?.casoId ? { casoId: cobranca.casoId } : {}),
+      canal: 'email',
+      classe,
+      emlHash,
+      ...extra,
+    });
+    canal.evento(ev, store.workspace);
+  };
+
+  // Resposta automatica (out-of-office, bounce) nao e resposta da
+  // transportadora: registra o recebimento, mas nao fecha a cobranca, nao
+  // pausa a escada nem vira revisao (RF3).
+  if (cab.automatica) {
+    await resposta('automatica');
+    return true;
+  }
+
   const dkim = await verificarDkim(raw, deps.resolverDkim);
   const extrator = deps.extrator ?? extrairCamposDeclarados;
   const extraido = await extrator(lido.corpo);
   let confianca = extraido?.confianca ?? 0;
   if (dkim.resultado !== 'pass') confianca = Math.min(confianca, TETO_SEM_DKIM);
-
-  // A resposta chegou: a cobranca fecha mesmo quando o claim vai para
-  // revisao — a evidencia (emlHash) ja esta guardada.
-  if (cobranca) await store.atualizarCobranca(cobranca.id, { respondida: true });
 
   const dados: Record<string, unknown> = {
     ...(extraido?.dados ?? {}),
@@ -364,34 +399,119 @@ export async function processarRespostaEml(
     ...(cab.messageId ? { messageId: cab.messageId } : {}),
     ...(dkim.assinante ? { dkimAssinante: dkim.assinante } : {}),
     ...(cobranca ? { cobrancaId: cobranca.id } : {}),
+    ...(extraido?.leitura ? { leitura: extraido.leitura } : {}),
   };
-  const doc: DocData = {
-    fonte: 'email_transportadora',
-    docTipo: 'status_declarado',
-    pedidoId,
-    campos: extraido?.campos ?? {},
-    dados,
-    confianca,
-  };
-  if (!extraido || confianca < CONFIANCA_MIN_CLAIM || Object.keys(doc.campos).length === 0) {
-    const motivo =
-      dkim.resultado !== 'pass'
-        ? 'dkim_nao_verificado'
-        : extraido === null
-          ? 'extracao_indisponivel'
-          : 'resposta_baixa_confianca';
-    await store.enfileirarRevisao('imap', motivo, {
+
+  // Sem leitura da extracao nao ha classe confiavel: e diferente de
+  // resposta inutil, que a extracao conseguiu ler e nao achou nada. O
+  // recebimento fica registrado e o analista decide pelo .eml guardado.
+  if (extraido === null) {
+    await resposta('pergunta_sem_informacao', { dkim: dkim.resultado });
+    await store.enfileirarRevisao('imap', dkim.resultado !== 'pass' ? 'dkim_nao_verificado' : 'extracao_indisponivel', {
       pedidoId,
       docTipo: 'status_declarado',
       fonte: 'email_transportadora',
-      campos: doc.campos,
-      dados: doc.dados,
+      campos: {},
+      dados,
       confianca,
     });
     return true;
   }
-  await processarDoc(store, canal, doc);
-  return true;
+
+  const campos = extraido.campos;
+  const classe = classificarResposta({ relacionada: true, campos, leitura: extraido.leitura });
+  const prazo = prazoRetornoValido(extraido.leitura?.retornoAte, Date.now());
+  const confiancaOk = confianca >= CONFIANCA_MIN_CLAIM && Object.keys(campos).length > 0;
+  const destino = destinoDaResposta(classe, { canalAutenticado: dkim.resultado === 'pass', confiancaOk, prazo });
+
+  const itemRevisao = (dadosItem: Record<string, unknown>) =>
+    store.enfileirarRevisao('imap', 'dkim_nao_verificado', {
+      pedidoId,
+      docTipo: 'status_declarado',
+      fonte: 'email_transportadora',
+      campos,
+      dados: dadosItem,
+      confianca,
+    });
+
+  switch (destino) {
+    case 'registrar':
+      // Inutil para a coleta (pergunta, fora do assunto, promessa sem
+      // prazo valido): recebimento fica, cobranca e escada nao mudam (RF3).
+      await resposta(classe, { dkim: dkim.resultado });
+      return true;
+    case 'compromisso': {
+      // RF4: promessa com prazo valido e canal autenticado vira compromisso
+      // com evidencia e vencimento; cobranca e escada seguem ate ele.
+      const comp = await store.criarCompromisso({
+        pedidoId,
+        cobrancaId: cobranca?.id ?? null,
+        casoId: cobranca?.casoId ?? null,
+        canal: 'email',
+        evidenciaHash: emlHash,
+        venceEm: prazo!,
+      });
+      await resposta(classe, { dkim: dkim.resultado, venceEm: prazo, compromissoId: comp.id });
+      return true;
+    }
+    case 'revisao_compromisso': {
+      // Mesma promessa, canal sem assinatura: revisao decide; aprovada,
+      // aprovarRevisao cria o compromisso a partir de dados.compromisso.
+      await resposta(classe, { dkim: dkim.resultado, venceEm: prazo });
+      await itemRevisao({
+        ...dados,
+        compromisso: {
+          venceEm: prazo,
+          cobrancaId: cobranca?.id ?? null,
+          casoId: cobranca?.casoId ?? null,
+          canal: 'email',
+          evidenciaHash: emlHash,
+        },
+      });
+      return true;
+    }
+    case 'revisao': {
+      // Declaracao sem aceite direto: revisao pausa a escada (RF9) e, se
+      // aprovada, a aprovacao fecha a cobranca via dados.cobrancaId.
+      await resposta(classe, { dkim: dkim.resultado });
+      await store.enfileirarRevisao(
+        'imap',
+        dkim.resultado !== 'pass' ? 'dkim_nao_verificado' : 'resposta_baixa_confianca',
+        { pedidoId, docTipo: 'status_declarado', fonte: 'email_transportadora', campos, dados, confianca },
+      );
+      return true;
+    }
+    case 'satisfacao': {
+      // Declaracao aceita direto: claim no pipeline e a satisfacao fecha a
+      // cobranca; sem cobranca casada (chave-44 sem aberta) so o doc vale.
+      await resposta(classe, { dkim: dkim.resultado });
+      await processarDoc(store, canal, {
+        fonte: 'email_transportadora',
+        docTipo: 'status_declarado',
+        pedidoId,
+        campos,
+        dados,
+        confianca,
+      });
+      if (cobranca) await satisfazerCobranca(store, canal, cobranca);
+      return true;
+    }
+  }
+}
+
+// RF2: a declaracao aceita satisfaz o objetivo de coleta — a cobranca fecha;
+// os compromissos dela encerram e cobranca_respondida grava no ledger.
+// Idempotente: a segunda aceitacao nao repete o evento.
+async function satisfazerCobranca(store: LedgerStore, canal: CanalSSE, cobranca: Cobranca): Promise<void> {
+  const atual = await store.cobrancaPorId(cobranca.id);
+  if (!atual || atual.status === 'respondida') return;
+  await store.atualizarCobranca(cobranca.id, { respondida: true });
+  await store.encerrarCompromissosDaCobranca(cobranca.id);
+  const ev = await store.append(atual.pedidoId, 'cobranca_respondida', {
+    cobrancaId: atual.id,
+    ...(atual.casoId ? { casoId: atual.casoId } : {}),
+  });
+  canal.evento(ev, store.workspace);
 }
 
 // Resposta sem anexo que chega na caixa IMAP do sistema (spec 0017, RF27):
@@ -452,6 +572,10 @@ export async function aprovarRevisao(
     return aprovarComMapeamento(canal, alvo, id, item['payload'] as Record<string, unknown>);
   }
   const doOperador = FONTES_OPERADOR.has(p.fonte);
+  // RF9: a declaracao de e-mail pausa a escada como WhatsApp e ligacao —
+  // a aprovacao sinaliza e acorda o fluxo do mesmo jeito.
+  const ehDeclaracao = doOperador || p.fonte === 'email_transportadora';
+  const compromisso = compromissoDoItem(p.dados);
   const confianca = (item['payload'] as { confianca?: unknown }).confianca;
   const doc: DocData = {
     fonte: p.fonte,
@@ -460,18 +584,43 @@ export async function aprovarRevisao(
     campos: p.campos,
     dados: p.dados,
     // Declaracao do operador guarda a confianca da extracao (A7, RF26).
-    ...(doOperador && typeof confianca === 'number' && Number.isFinite(confianca) ? { confianca } : {}),
+    ...(ehDeclaracao && typeof confianca === 'number' && Number.isFinite(confianca) ? { confianca } : {}),
   };
   const r = await alvo.transaction(async (tx) => {
     // Mesma ordem do processarDoc: o lock do pedido vem antes da decisao.
     await tx.travarPedido(doc.pedidoId);
     if (!(await tx.resolverRevisao(id, 'aprovado'))) return null;
-    const gravados = (await tx.eventoExiste(doc.pedidoId, doc.docTipo, payloadDoDoc(doc)))
-      ? [] // item irmao ja aprovado: doc identico ja esta no ledger
-      : await registrarDoc(tx, doc);
-    // RF18: aprovar a declaracao de WhatsApp ou ligacao sinaliza o operador,
-    // na mesma tx do status_declarado.
-    if (doOperador) {
+    let gravados: Evento[];
+    if (compromisso !== null) {
+      // RF4: promessa aprovada nao vira doc — vira compromisso da
+      // contraparte com o prazo validado na hora da aprovacao.
+      await tx.criarCompromisso({ pedidoId: doc.pedidoId, ...compromisso });
+      gravados = [];
+    } else {
+      gravados = (await tx.eventoExiste(doc.pedidoId, doc.docTipo, payloadDoDoc(doc)))
+        ? [] // item irmao ja aprovado: doc identico ja esta no ledger
+        : await registrarDoc(tx, doc);
+      // RF2: declaracao aprovada satisfaz a cobranca que a pediu — o
+      // recebimento (resposta_cobranca) ja esta gravado desde a chegada.
+      const cobrancaId = cobrancaIdDoDados(p.dados);
+      if (cobrancaId !== null) {
+        const atual = await tx.cobrancaPorId(cobrancaId);
+        if (atual && atual.status !== 'respondida') {
+          await tx.atualizarCobranca(cobrancaId, { respondida: true });
+          await tx.encerrarCompromissosDaCobranca(cobrancaId);
+          gravados.push(
+            await tx.append(doc.pedidoId, 'cobranca_respondida', {
+              cobrancaId,
+              ...(atual.casoId ? { casoId: atual.casoId } : {}),
+            }),
+          );
+        }
+      }
+    }
+    // RF18: aprovar a declaracao de canal sem assinatura sinaliza o
+    // operador, na mesma tx do status_declarado. Compromisso aprovado nao
+    // gera sinal: nao ha doc nem reinicio de prazo, so o compromisso vigente.
+    if (ehDeclaracao && compromisso === null) {
       const seq = gravados.find((e) => e.tipo === doc.docTipo)?.seq ?? null;
       await tx.registrarSinalOperador(doc.pedidoId, id, doc.fonte, seq);
     }
@@ -479,8 +628,58 @@ export async function aprovarRevisao(
   });
   if (r === null) return null;
   for (const ev of r) canal.evento(ev, alvo.workspace);
-  if (doOperador) avisarOperador({ workspaceId: alvo.workspace, pedidoId: doc.pedidoId, revisaoId: id, fonte: doc.fonte });
+  if (ehDeclaracao) avisarOperador({ workspaceId: alvo.workspace, pedidoId: doc.pedidoId, revisaoId: id, fonte: doc.fonte });
   return r;
+}
+
+// Promessa registrada no item: dados.compromisso (resposta de e-mail) ou
+// dados.leitura.tipo 'promessa' (declaracao do operador). O prazo e
+// revalidado na aprovacao — vencido ou ambiguo, o item cai no caminho de
+// doc e o analista ve o conteudo como declaracao.
+function compromissoDoItem(dados: Record<string, unknown> | undefined): {
+  venceEm: string;
+  canal: string;
+  cobrancaId?: number | null;
+  casoId?: string | null;
+  tentativaChave?: string | null;
+  evidenciaHash?: string | null;
+} | null {
+  if (!dados || typeof dados !== 'object') return null;
+  const explicito = dados['compromisso'];
+  if (explicito && typeof explicito === 'object') {
+    const c = explicito as Record<string, unknown>;
+    // venceEm veio validado do recebimento; revalida porque a aprovacao
+    // pode sair depois do prazo — vencido, cai no caminho de doc.
+    const venceEm = prazoRetornoValido(c['venceEm'], Date.now());
+    if (venceEm === null) return null;
+    return {
+      venceEm,
+      canal: typeof c['canal'] === 'string' ? c['canal'] : 'email',
+      cobrancaId: typeof c['cobrancaId'] === 'number' ? c['cobrancaId'] : null,
+      casoId: typeof c['casoId'] === 'string' ? c['casoId'] : null,
+      tentativaChave: typeof c['tentativaChave'] === 'string' ? c['tentativaChave'] : null,
+      evidenciaHash: typeof c['evidenciaHash'] === 'string' ? c['evidenciaHash'] : null,
+    };
+  }
+  const leitura = dados['leitura'];
+  if (!leitura || typeof leitura !== 'object') return null;
+  const l = leitura as LeituraResposta;
+  if (l.tipo !== 'promessa') return null;
+  const venceEm = prazoRetornoValido(l.retornoAte, Date.now());
+  if (venceEm === null) return null;
+  return {
+    venceEm,
+    canal: typeof dados['canal'] === 'string' ? dados['canal'] : 'email',
+    cobrancaId: cobrancaIdDoDados(dados),
+    casoId: typeof dados['casoId'] === 'string' ? dados['casoId'] : null,
+    tentativaChave: typeof dados['tentativaChave'] === 'string' ? dados['tentativaChave'] : null,
+    evidenciaHash: typeof dados['emlHash'] === 'string' ? dados['emlHash'] : null,
+  };
+}
+
+function cobrancaIdDoDados(dados: Record<string, unknown> | undefined): number | null {
+  const id = dados?.['cobrancaId'];
+  return typeof id === 'number' && Number.isFinite(id) ? id : null;
 }
 
 // --- Operador (spec 0017, RF18; T727) ---
@@ -528,7 +727,10 @@ export function ouvirSinaisOperador(fn: (aviso: AvisoOperador) => void): () => v
   return () => ouvintesOperador.delete(fn);
 }
 
-function avisarOperador(aviso: AvisoOperador): void {
+// Exportado para a rota de rejeicao (spec 0019, RF6): o item descartado
+// tambem acorda o operador — a resposta foi lida como nao utilizavel e o
+// fluxo volta a contar o tempo que ja passou.
+export function avisarOperador(aviso: AvisoOperador): void {
   for (const fn of ouvintesOperador) {
     try {
       fn(aviso);
