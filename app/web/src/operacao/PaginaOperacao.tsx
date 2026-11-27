@@ -70,6 +70,9 @@ export interface PaginaOperacaoProps {
   aoAbrirNaTorre: (pedidoId: string) => void;
   // Abre a gaveta da Fila de revisão (declaração da transportadora).
   aoAbrirRevisao?: () => void;
+  // Abre o assistente com comando inicial e pedido-alvo predefinidos
+  // (spec 0020, RF20): o caso não precisa ser recontado.
+  aoAbrirAssistente?: (comando?: string, pedidoId?: string) => void;
   // Deep link #/operacao/caso/<id>(/revisao|/plano) lido pelo App (spec 0019).
   rotaCaso?: RotaOperacao | null;
   // Sobe a cada evento SSE: a fila recarrega junto com o resto da torre.
@@ -78,7 +81,7 @@ export interface PaginaOperacaoProps {
 
 const mensagemDe = (e: unknown): string => (e instanceof Error ? e.message : 'Erro inesperado.');
 
-export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, rotaCaso, pulsoEventoSeq = 0 }: PaginaOperacaoProps) {
+export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoAbrirAssistente, rotaCaso, pulsoEventoSeq = 0 }: PaginaOperacaoProps) {
   const [casos, setCasos] = useState<Carga<CasoLista[]>>({ estado: 'carregando' });
   const [metricas, setMetricas] = useState<Carga<Metricas>>({ estado: 'carregando' });
   const [cobrancas, setCobrancas] = useState<Carga<CobrancaLista[]>>({ estado: 'carregando' });
@@ -236,27 +239,51 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, rot
   const visiveis = useMemo(() => grupos.flatMap((g) => g.casos), [grupos]);
   const rolagemRef = useRef<HTMLDivElement>(null);
 
-  // Selecionar pela UI grava o deep link com replaceState — a barra de
-  // endereço sempre vale para recarregar e compartilhar, sem encher o
-  // histórico (setas do teclado trocam de caso a cada toque).
-  const selecionarCaso = useCallback((id: string, atualizarUrl: boolean) => {
+  // Todo caso aberto vale como deep link na barra de endereço. Clique empilha
+  // no histórico (mobile: Voltar do navegador retorna à fila); as setas do
+  // teclado substituem, porque trocam de caso a cada toque (spec 0020, RF3).
+  const selecionarCaso = useCallback((id: string, modo: 'push' | 'replace' | 'nenhum') => {
     setSel(id);
-    if (atualizarUrl) window.history.replaceState(null, '', linkCaso(id));
+    if (modo === 'push') {
+      window.location.hash = linkCaso(id);
+    } else if (modo === 'replace') {
+      window.history.replaceState(null, '', linkCaso(id));
+    }
   }, []);
 
   // O deep link manda: caso na URL seleciona mesmo fora da fila visível;
   // caso inexistente cai no estado de erro do detalhe sem quebrar a fila.
+  // Rota nua de casos limpa a seleção: no mobile, a fila volta a ser a
+  // superfície principal (spec 0020, RF3).
   const casoIdRota = rotaCaso?.casoId ?? null;
   useEffect(() => {
-    if (casoIdRota) setSel(casoIdRota);
-  }, [casoIdRota]);
+    if (casoIdRota) {
+      setSel(casoIdRota);
+    } else if (rotaCaso) {
+      setSel(null);
+    }
+  }, [casoIdRota, rotaCaso]);
 
-  // Seleciona o primeiro caso visível quando nenhum está aberto e a URL não
-  // aponta para um caso.
+  // Desktop pré-seleciona o primeiro caso visível quando a URL não aponta
+  // para um caso — as duas colunas ficam preenchidas. No mobile a fila é a
+  // superfície principal e nada é pré-aberto.
   useEffect(() => {
     if (casoIdRota) return;
-    if (visiveis.length > 0 && !selRef.current) selecionarCaso(visiveis[0]!.id, true);
+    if (!window.matchMedia('(min-width: 861px)').matches) return;
+    if (visiveis.length > 0 && !selRef.current) selecionarCaso(visiveis[0]!.id, 'replace');
   }, [visiveis, casoIdRota, selecionarCaso]);
+
+  // Deep link de caso no mobile: o detalhe é a tela principal — foco e
+  // scroll vão para o título do caso ao abrir (spec 0020, RF3).
+  const detalheTituloRef = useRef<HTMLHeadingElement>(null);
+  const focoFeitoRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!casoIdRota || detalhe.estado !== 'ok') return;
+    if (window.matchMedia('(min-width: 861px)').matches) return;
+    if (focoFeitoRef.current === casoIdRota) return;
+    focoFeitoRef.current = casoIdRota;
+    detalheTituloRef.current?.focus();
+  }, [casoIdRota, detalhe.estado]);
 
   // Subalvo de plano: rola até o painel do plano (ou da lista) depois que
   // os planos carregam.
@@ -285,7 +312,7 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, rot
             ? visiveis.length - 1
             : Math.min(visiveis.length - 1, Math.max(0, atual + passo));
       const alvo = visiveis[i]!;
-      selecionarCaso(alvo.id, true);
+      selecionarCaso(alvo.id, 'replace');
       rolagemRef.current?.querySelector<HTMLButtonElement>(`[data-caso-id="${CSS.escape(alvo.id)}"]`)?.focus();
     },
     [visiveis, selecionarCaso],
@@ -443,34 +470,40 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, rot
     <section className="op" aria-labelledby="op-titulo">
       <header className="op-cab">
         <div>
-          <h1 id="op-titulo">Operação</h1>
+          <h1 id="op-titulo">Casos</h1>
           <p className="meta">
-            Fila de exceções, cobranças de status por e-mail e métricas medidas
-            dos eventos. Exemplos da seed são somente leitura.
+            Divergências e pendências que pedem ação, com o próximo passo de cada uma.
+            Exemplos da demonstração são somente leitura.
           </p>
         </div>
       </header>
 
-      <dl className="op-metricas slab-mineral" aria-label="Métricas da operação">
-        {metricas.estado === 'ok' ? (
-          cartoesMetricas(metricas.dados).map((c) => (
-            <div key={c.rotulo} className="op-metrica">
-              <dt className="op-metrica-rotulo">{c.rotulo}</dt>
-              <dd className="op-metrica-valor num">{c.valor}</dd>
-              {c.ajuda && <dd className="meta">{c.ajuda}</dd>}
+      <details className="op-metricas-recolhivel">
+        <summary>
+          <span>Métricas da operação</span>
+          <span className="meta mesa-sec-nota">gerencial, medida dos eventos — não pede ação</span>
+        </summary>
+        <dl className="op-metricas" aria-label="Métricas da operação">
+          {metricas.estado === 'ok' ? (
+            cartoesMetricas(metricas.dados).map((c) => (
+              <div key={c.rotulo} className="op-metrica">
+                <dt className="op-metrica-rotulo">{c.rotulo}</dt>
+                <dd className="op-metrica-valor num">{c.valor}</dd>
+                {c.ajuda && <dd className="meta">{c.ajuda}</dd>}
+              </div>
+            ))
+          ) : (
+            <div className="op-metrica">
+              <dt className="op-metrica-rotulo">Métricas</dt>
+              <dd className="meta">
+                {metricas.estado === 'carregando' ? 'Carregando…' : metricas.mensagem}
+              </dd>
             </div>
-          ))
-        ) : (
-          <div className="op-metrica">
-            <dt className="op-metrica-rotulo">Métricas</dt>
-            <dd className="meta">
-              {metricas.estado === 'carregando' ? 'Carregando…' : metricas.mensagem}
-            </dd>
-          </div>
-        )}
-      </dl>
+          )}
+        </dl>
+      </details>
 
-      <div className="op-grade">
+      <div className="op-grade" data-tem-caso={sel ? 'true' : undefined}>
         <section className="op-col" aria-labelledby="op-fila-t">
           <div className="op-fila-cab">
             <h2 id="op-fila-t" className="op-col-t">
@@ -517,7 +550,7 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, rot
                 Resolvidos
               </label>
             </div>
-            {origemAtual === 'exemplos' && <p className="meta op-fila-nota">Exemplos da seed: só leitura.</p>}
+            {origemAtual === 'exemplos' && <p className="meta op-fila-nota">Exemplos da demonstração: só leitura.</p>}
           </div>
           {casos.estado === 'erro' && <p className="meta">{casos.mensagem}</p>}
           {casos.estado === 'ok' && visiveis.length === 0 && (
@@ -554,7 +587,7 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, rot
                           data-caso-id={c.id}
                           data-ativo={sel === c.id ? 'true' : undefined}
                           aria-current={sel === c.id ? 'true' : undefined}
-                          onClick={() => selecionarCaso(c.id, true)}
+                          onClick={() => selecionarCaso(c.id, 'push')}
                         >
                           <span className="op-caso-titulo">{tituloCaso(c)}</span>
                           {linhaExcecao(c) && <span className="meta op-caso-excecao">{linhaExcecao(c)}</span>}
@@ -593,7 +626,7 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, rot
                   <span className={classeStatusCobranca(cb.status)}>
                     {rotuloStatusCobranca(cb.status)}
                   </span>
-                  {!cb.daSessao && <span className="pilula-sutil">exemplo</span>}
+                  {!cb.daSessao && <span className="pilula-sutil">exemplo da demonstração</span>}
                   {cb.daSessao && <span className="pilula-ok">sua sessão</span>}
                   <button
                     type="button"
@@ -648,10 +681,15 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, rot
           </details>
         </section>
 
-        <section className="op-col op-detalhe" aria-labelledby="op-detalhe-t" aria-live="polite">
-          <h2 id="op-detalhe-t" className="op-col-t">
-            Caso em detalhe
-          </h2>
+        <section className="op-col op-detalhe" aria-labelledby="op-detalhe-t">
+          <div className="op-detalhe-cab">
+            <a className="botao-sutil op-voltar-fila" href="#/casos">
+              ← Voltar à fila
+            </a>
+            <h2 id="op-detalhe-t" className="op-col-t" tabIndex={-1} ref={detalheTituloRef}>
+              Caso em detalhe
+            </h2>
+          </div>
           {detalhe.estado === 'carregando' && <p className="meta">Carregando…</p>}
           {detalhe.estado === 'erro' && (
             <div className="op-card" role="alert">
@@ -674,18 +712,34 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, rot
                 <span className="pilula-neutra">
                   {casoAtual.origem === 'pendencia' ? 'pendência' : 'divergência'}
                 </span>
-                {!casoAtual.daSessao && <span className="pilula-sutil">exemplo, somente leitura</span>}
+                {!casoAtual.daSessao && <span className="pilula-sutil">exemplo da demonstração, somente leitura</span>}
                 {casoAtual.daSessao && <span className="pilula-ok">Sua sessão</span>}
               </div>
 
               <h3 className="op-card-titulo">{tituloCaso(casoAtual)}</h3>
-              <button
-                type="button"
-                className="botao-sutil op-link-pedido"
-                onClick={() => aoAbrirNaTorre(casoAtual.pedidoId)}
-              >
-                Abrir pedido <span className="mono">{chaveCurta(casoAtual.pedidoId)}</span> na torre
-              </button>
+              <div className="op-caso-links">
+                <button
+                  type="button"
+                  className="botao-sutil op-link-pedido"
+                  onClick={() => aoAbrirNaTorre(casoAtual.pedidoId)}
+                >
+                  Abrir a visão do pedido <span className="mono">{chaveCurta(casoAtual.pedidoId)}</span>
+                </button>
+                {aoAbrirAssistente && (
+                  <button
+                    type="button"
+                    className="botao-sutil"
+                    onClick={() =>
+                      aoAbrirAssistente(
+                        `Estou no caso ${casoAtual.id} do pedido ${casoAtual.pedidoId}: ${tituloCaso(casoAtual)}. O que está acontecendo e qual o próximo passo?`,
+                        casoAtual.pedidoId,
+                      )
+                    }
+                  >
+                    Perguntar ao assistente sobre este caso
+                  </button>
+                )}
+              </div>
 
               {casoAtual.divergencia && (
                 <dl className="op-dupla">
@@ -700,6 +754,39 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, rot
                 </dl>
               )}
               {casoAtual.pendencia?.detalhe && <p className="meta">{casoAtual.pendencia.detalhe}</p>}
+
+              <dl className="op-fat-lista">
+                <div>
+                  <dt className="meta">Aberto</dt>
+                  <dd className="meta mono">{formatarMomento(casoAtual.abertoEm)}</dd>
+                </div>
+                <div>
+                  <dt className="meta">Responsável</dt>
+                  <dd className="meta">
+                    {casoAtual.donoPapel ? rotuloParte(casoAtual.donoPapel) : 'Sem responsável'}
+                  </dd>
+                </div>
+                {prazo && (
+                  <div>
+                    <dt className="meta">{prazo.rotulo}</dt>
+                    <dd className="meta mono">
+                      <time dateTime={prazo.em}>{formatarMomento(prazo.em)}</time>
+                    </dd>
+                  </div>
+                )}
+                {casoAtual.ciclos > 0 && (
+                  <div>
+                    <dt className="meta">Reaberturas</dt>
+                    <dd className="meta num">{casoAtual.ciclos}</dd>
+                  </div>
+                )}
+                {casoAtual.resolucao && (
+                  <div>
+                    <dt className="meta">Resolução</dt>
+                    <dd className="meta">{casoAtual.resolucao}</dd>
+                  </div>
+                )}
+              </dl>
 
               {retorno && (
                 <div className="op-retorno" data-tipo={retorno.tipo} role={retorno.tipo === 'erro' ? 'alert' : 'status'}>
@@ -772,38 +859,6 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, rot
                 <LinhaTempoCaso casoId={casoAtual.id} carga={linha} />
               </section>
 
-              <dl className="op-fat-lista">
-                <div>
-                  <dt className="meta">Aberto</dt>
-                  <dd className="meta mono">{formatarMomento(casoAtual.abertoEm)}</dd>
-                </div>
-                <div>
-                  <dt className="meta">Responsável</dt>
-                  <dd className="meta">
-                    {casoAtual.donoPapel ? rotuloParte(casoAtual.donoPapel) : 'Sem responsável'}
-                  </dd>
-                </div>
-                {prazo && (
-                  <div>
-                    <dt className="meta">{prazo.rotulo}</dt>
-                    <dd className="meta mono">
-                      <time dateTime={prazo.em}>{formatarMomento(prazo.em)}</time>
-                    </dd>
-                  </div>
-                )}
-                {casoAtual.ciclos > 0 && (
-                  <div>
-                    <dt className="meta">Reaberturas</dt>
-                    <dd className="meta num">{casoAtual.ciclos}</dd>
-                  </div>
-                )}
-                {casoAtual.resolucao && (
-                  <div>
-                    <dt className="meta">Resolução</dt>
-                    <dd className="meta">{casoAtual.resolucao}</dd>
-                  </div>
-                )}
-              </dl>
 
               {excResumo && (excResumo.vezes > 1 || !excResumo.ehPrincipal || irmaosExcecao.length > 0) && (
                 <div className="op-excecao">
@@ -853,21 +908,27 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, rot
               )}
 
               {detalhe.dados.custo.itens.length > 0 && (
-                <div className="op-custo">
-                  <span className="meta">
-                    Custo estimado do atraso <span className="pilula-sutil">simulação</span>
-                  </span>
-                  <span className="op-custo-valor num">
-                    R$ {detalhe.dados.custo.valor.toLocaleString('pt-BR')}
-                  </span>
-                  <ul className="meta">
-                    {detalhe.dados.custo.itens.map((i) => (
-                      <li key={i.rotulo}>
-                        {i.rotulo}: R$ {i.valor.toLocaleString('pt-BR')}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
+                <details className="op-custo-recolhivel">
+                  <summary>
+                    <span>Simulação de custo do atraso</span>
+                    <span className="meta mesa-sec-nota">estimativa para dimensionar, não é medição</span>
+                  </summary>
+                  <div className="op-custo">
+                    <span className="meta">
+                      Custo estimado do atraso <span className="pilula-sutil">simulação</span>
+                    </span>
+                    <span className="op-custo-valor num">
+                      R$ {detalhe.dados.custo.valor.toLocaleString('pt-BR')}
+                    </span>
+                    <ul className="meta">
+                      {detalhe.dados.custo.itens.map((i) => (
+                        <li key={i.rotulo}>
+                          {i.rotulo}: R$ {i.valor.toLocaleString('pt-BR')}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </details>
               )}
 
               {detalhe.dados.documentos.length > 0 && (

@@ -26,9 +26,11 @@ export type CasoLista = Caso & { daSessao?: boolean; excecao?: ExcecaoResumo };
 export type CobrancaLista = Cobranca & { daSessao?: boolean };
 export type CompromissoLista = Compromisso & { daSessao?: boolean };
 
-// --- Deep links estáveis (spec 0019, RF19) ---
-// Hash local do app: #/operacao e, sob ele, o caso com subalvos de revisão e
-// plano. Só ids de caso/item/plano — nunca token, segredo, credencial ou PII.
+// --- Deep links estáveis (spec 0019, RF19; spec 0020, RF17) ---
+// Canônico da navegação por tarefas: #/casos e, sob ele, o caso com subalvos
+// de revisão e plano. O prefixo antigo #/operacao segue como alias de
+// leitura para não quebrar link compartilhado. Só ids de caso/item/plano —
+// nunca token, segredo, credencial ou PII.
 
 function decodificarSeg(seg: string): string {
   try {
@@ -44,11 +46,25 @@ export interface RotaOperacao {
   alvoId: string | null;
 }
 
-// Lê #/operacao, #/operacao/caso/<id>, .../revisao(/<itemId>) e .../plano(/<planoId>).
+// Prefixos que abrem a página de casos: o canônico e o alias antigo.
+export const PREFIXO_CASOS = '#/casos';
+export const PREFIXO_CASOS_ALIAS = '#/operacao';
+
+export function ehHashCasos(hash: string): boolean {
+  return hash.startsWith(PREFIXO_CASOS) || hash.startsWith(PREFIXO_CASOS_ALIAS);
+}
+
+// Lê #/casos, #/casos/caso/<id>, .../revisao(/<itemId>) e .../plano(/<planoId>),
+// aceitando o alias #/operacao nas mesmas formas.
 export function lerRotaOperacao(hash: string): RotaOperacao | null {
-  if (!hash.startsWith('#/operacao')) return null;
+  const prefixo = hash.startsWith(PREFIXO_CASOS)
+    ? PREFIXO_CASOS
+    : hash.startsWith(PREFIXO_CASOS_ALIAS)
+      ? PREFIXO_CASOS_ALIAS
+      : null;
+  if (prefixo === null) return null;
   const segs = hash
-    .slice('#/operacao'.length)
+    .slice(prefixo.length)
     .split('/')
     .filter(Boolean)
     .map(decodificarSeg);
@@ -60,7 +76,12 @@ export function lerRotaOperacao(hash: string): RotaOperacao | null {
 }
 
 export function linkCaso(casoId: string): string {
-  return `#/operacao/caso/${encodeURIComponent(casoId)}`;
+  return `${PREFIXO_CASOS}/caso/${encodeURIComponent(casoId)}`;
+}
+
+// Hash canônico da fila de casos, sem caso aberto.
+export function linkFilaCasos(): string {
+  return PREFIXO_CASOS;
 }
 
 export function linkCasoAlvo(
@@ -78,12 +99,13 @@ export function linkRevisao(itemId?: number | null): string {
 }
 
 // Hash que abre a revisão a partir da rota atual: pendurada no caso quando
-// existe, rota própria dentro da operação e, fora dela, o hash intacto (o
-// drawer abre por cima sem tirar o pedido do lugar). itemId foca o item exato.
+// existe, rota própria dentro da página de casos e, fora dela, o hash
+// intacto (o drawer abre por cima sem tirar o pedido do lugar). itemId foca
+// o item exato.
 export function rotaRevisao(hash: string, itemId?: number | null): string {
   const r = lerRotaOperacao(hash);
   if (r?.casoId) return linkCasoAlvo(r.casoId, 'revisao', itemId ?? null);
-  if (hash.startsWith('#/operacao') || hash.startsWith('#/revisao')) {
+  if (ehHashCasos(hash) || hash.startsWith('#/revisao')) {
     return linkRevisao(itemId ?? null);
   }
   return hash;
@@ -258,7 +280,7 @@ export function cartoesMetricas(m: {
     cards.push({
       rotulo: 'Ocorrências abertas',
       valor: String(m.casosAbertos),
-      ajuda: 'casos registrados no ledger',
+      ajuda: 'casos registrados no pedido',
     });
   } else {
     cards.push({ rotulo: 'Casos abertos', valor: String(m.casosAbertos) });

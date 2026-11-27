@@ -218,11 +218,10 @@
   gap: 0.5rem;
 }
 
-.mesa-grade {
+.mesa-secundarias {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.75rem;
-  align-items: start;
+  gap: 0.5rem;
+  margin-block-start: 0.25rem;
 }
 
 .mesa-sec {
@@ -302,5 +301,209 @@
 }
 
 @media (max-width: 960px) {
-  .mesa-grade { grid-template-columns: 1fr; }
+}
+
+/* --- Fila de trabalho dominante (spec 0020, RF1-RF5) ---
+   A fila é o elemento principal da entrada: linhas inteiras clicáveis com
+   deep link específico, sem cartões dentro de cartões. O nível de prioridade
+   aparece como texto visível no item; a cor reforça, nunca carrega sozinha. */
+
+.mesa-fila {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.fila-itens {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0;
+  background: var(--surface);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-slab);
+  overflow: hidden;
+}
+
+.fila-itens > li + li {
+  border-block-start: 1px solid var(--line);
+}
+
+.fila-item {
+  display: grid;
+  gap: 0.3rem;
+  padding: 0.8rem 1rem;
+  color: inherit;
+  text-decoration: none;
+  border-inline-start: 3px solid transparent;
+}
+
+.fila-item[data-nivel='decisao_vencida'] {
+  border-inline-start-color: var(--warn, #b3541e);
+}
+
+.fila-item[data-nivel='prazo_vencido'] {
+  border-inline-start-color: var(--accent);
+}
+
+.fila-item:hover {
+  background: var(--tint-soft);
+}
+
+.fila-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.fila-item-topo {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.fila-item-titulo {
+  font-weight: 650;
+  font-size: 0.95rem;
+  line-height: 1.35;
+}
+
+.fila-item-empresa {
+  font-size: 0.85rem;
+  color: var(--ink);
+}
+
+.fila-item-detalhe {
+  font-size: 0.83rem;
+}
+
+.fila-item-fatos {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  font-size: 0.8rem;
+}
+
+.fila-item-prazo {
+  font-weight: 600;
+  font-size: 0.8rem;
+}
+
+.fila-item-prazo[data-vencido='true'] {
+  color: var(--warn, #b3541e);
+}
+
+.fila-item-prazo[data-proximo='true'] {
+  color: var(--accent);
+}
+
+.fila-item-motivo {
+  font-size: 0.8rem;
+  color: var(--ink-soft, var(--ink));
+  font-style: italic;
+}
+
+.fila-item-ultima {
+  font-size: 0.78rem;
+}
+
+.fila-item-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin-block-start: 0.15rem;
+  font-size: 0.83rem;
+  font-weight: 650;
+  color: var(--accent);
+}
+
+.fila-item-cta svg {
+  width: 0.9em;
+  height: 0.9em;
+}
+
+/* Falha de configuração consolidada: visível, fora da fila, com ação. */
+.mesa-aviso-config {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding: 0.7rem 1rem;
+  margin-block-end: 0.5rem;
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  border-inline-start: 3px solid var(--warn, #b3541e);
+  box-shadow: var(--shadow-slab);
+}
+
+.mesa-aviso-config-texto {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.mesa-aviso-config-texto p {
+  margin: 0;
+}
+
+/* Secundárias recolhíveis: o <summary> nativo já é teclável e anunciado. */
+.mesa-sec-recolhivel {
+  background: var(--surface);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-slab);
+}
+
+.mesa-sec-recolhivel > summary {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  padding: 0.65rem 1rem;
+  cursor: pointer;
+  font-weight: 650;
+  font-size: 0.9rem;
+  list-style: none;
+}
+
+.mesa-sec-recolhivel > summary::-webkit-details-marker {
+  display: none;
+}
+
+.mesa-sec-recolhivel > summary::before {
+  content: '';
+  inline-size: 0.45em;
+  block-size: 0.45em;
+  border-inline-end: 2px solid currentColor;
+  border-block-end: 2px solid currentColor;
+  transform: rotate(-45deg);
+  align-self: center;
+  transition: transform 0.15s ease;
+}
+
+.mesa-sec-recolhivel[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+.mesa-sec-recolhivel > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  border-radius: var(--r-lg);
+}
+
+.mesa-sec-nota {
+  font-weight: 400;
+  font-size: 0.78rem;
+}
+
+.mesa-sec-recolhivel .mesa-sec {
+  box-shadow: none;
+  background: transparent;
+  padding-block-start: 0.25rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mesa-sec-recolhivel > summary::before {
+    transition: none;
+  }
 }

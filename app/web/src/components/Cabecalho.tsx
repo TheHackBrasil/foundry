@@ -72,7 +72,7 @@ export function Cabecalho({
           <IconeMenu />
         </button>
 
-        <a href={hrefTorre} className="topo-marca-mobile topo-so-mobile" aria-label="Forseti · Torre operacional">
+        <a href={hrefTorre} className="topo-marca-mobile topo-so-mobile" aria-label="Forseti · Visão geral">
           <Marca tema={tema} />
           <span className="topo-nome-mobile">Forseti</span>
         </a>
