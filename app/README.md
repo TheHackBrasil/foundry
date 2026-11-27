@@ -54,12 +54,12 @@ bloqueia toda primeira escrita e funciona como kill-switch.
 ```bash
 cd app
 npm run typecheck
-npx vitest run shared server operador --maxWorkers=3
+npx vitest run shared server operador --maxWorkers=1
 npm --prefix web run typecheck
 npm --prefix web run test
 npm --prefix web run build
 npx tsc -p harness/tsconfig.json --noEmit
-npx vitest run --config harness/vitest.config.ts
+npx vitest run --config harness/vitest.config.ts --maxWorkers=1
 ```
 
 `npm test` cobre `shared`, `server`, `operador` e a suíte web. A harness
@@ -108,7 +108,7 @@ Rodar a suíte reproduzível da harness:
 
 ```bash
 cd app
-npx vitest run --config harness/vitest.config.ts
+npx vitest run --config harness/vitest.config.ts --maxWorkers=1
 ```
 
 Rodar a contraparte no terminal:
@@ -130,7 +130,7 @@ A suíte da harness é o exemplo completo que não depende de credenciais:
 
 ```bash
 cd app
-npx vitest run --config harness/vitest.config.ts
+npx vitest run --config harness/vitest.config.ts --maxWorkers=1
 ```
 
 Ela executa localmente pendência, cobrança, SMTP sink, resposta da
@@ -139,12 +139,37 @@ fechamento pelo motor. O cenário DBOS completo usa Postgres real quando a
 variável de teste está disponível; sem ela, esse cenário é pulado e o
 resto continua executando.
 
+## Valor operacional da spec 0020
+
+A entrada principal virou uma fila priorizada com motivo explícito, CTA e
+avisos consolidados de configuração. O caso mostra problema, prazo,
+responsável, decisões por setor, ciência, conclusão e evidências. Dados
+operacionais como janela de recebimento, prazo de resposta, tolerância e
+responsável têm formato validado no servidor; ausência não vira suposição.
+
+Transportadoras têm contatos próprios, viagens e romaneios. Uma
+solicitação de posição por viagem envia uma mensagem lógica só ao contato
+da transportadora dona da viagem, mantém cobrança e trilha por carga e
+usa referência forte para aplicar resposta. Resposta ambígua vai para
+revisão. Nenhum envio externo acontece sem configuração e ação humana
+explícita.
+
+O dossiê do caso tem leitura humana com problema, pendências, fontes,
+valores declarados, decisões, ações e documentos. A trilha técnica fica
+na verificação de integridade. O compartilhamento cria credencial somente
+leitura e página pública imprimível; contato, segredo, transcrição e
+identificadores internos ficam fora do objeto compartilhado.
+
+A demonstração interativa usa namespace sintético isolado, adaptadores da
+harness e rótulo de simulação. Resultados operacionais são auditáveis por
+evento, separam demonstração de real e não apresentam custo padrão como
+impacto medido.
+
 ## Limites restantes
 
 - A harness não prova fornecedor real, LLM real nem voz real.
-- A entidade transportadora ainda não existe no modelo do pedido.
+- PDF sem texto extraível ou sem LLM configurada continua indo para revisão.
 - Redespacho, OCOREN e portal com login ficam fora desta entrega.
-- O comprovante público é JSON verificável, não uma página HTML.
 - Deploy, túnel e credenciais reais são operação manual fora dos testes.
 
 Mais contexto de produto nas specs `specs/0010` a `specs/0019` e na fila
