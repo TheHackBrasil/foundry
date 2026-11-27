@@ -38,6 +38,8 @@ import {
 } from './api.ts';
 import { LinhaTempoCaso, type CargaLinha } from './LinhaTempoCaso.tsx';
 import { PainelAprovacao } from './PainelAprovacao.tsx';
+import { DecisoesCaso } from '../components/DecisoesCaso.tsx';
+import { DossieCaso } from '../components/DossieCaso.tsx';
 import { motivoDoPlano, ordenarPlanos, planoPedeDecisao, rotuloItemLinha } from './operador.ts';
 import {
   cartoesMetricas,
@@ -859,6 +861,22 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
                 <LinhaTempoCaso casoId={casoAtual.id} carga={linha} />
               </section>
 
+              <DecisoesCaso
+                casoId={casoAtual.id}
+                pedidoId={casoAtual.pedidoId}
+                autorInicial="operador"
+                somenteLeitura={!casoAtual.daSessao}
+                aoMudar={() => {
+                  void recarregar();
+                  void carregarDetalhe(casoAtual.id, true);
+                }}
+              />
+
+              <DossieCaso
+                casoId={casoAtual.id}
+                autorInicial="operador"
+                somenteLeitura={!casoAtual.daSessao}
+              />
 
               {excResumo && (excResumo.vezes > 1 || !excResumo.ehPrincipal || irmaosExcecao.length > 0) && (
                 <div className="op-excecao">
