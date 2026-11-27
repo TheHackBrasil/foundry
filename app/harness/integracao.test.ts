@@ -53,7 +53,10 @@ import { criarServidorSmtp, type ServidorSmtp } from './servidor-smtp.js';
 
 const PEDIDO = '35260211222333000181550010000048211000004821';
 const EMAIL_TRANSP = 'ops@transp-sim.dev';
-const FONE_TRANSP = '+5511999990000';
+// O banco de teste nao e limpo entre runs e o contador de tentativas do dia
+// soma por destino E.164 entre workspaces (RF9): fone fixo reaproveitado
+// estourava o limite da politica na sexta execucao do mesmo dia.
+const FONE_TRANSP = `+55119${String(Math.floor(Math.random() * 100_000_000)).padStart(8, '0')}`;
 
 // --- doubles declarados ---------------------------------------------------------
 
