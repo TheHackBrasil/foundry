@@ -521,3 +521,75 @@ describe('CC-e com texto de data nao vira atraso (R-006, D-020)', () => {
     });
   });
 });
+
+// Spec 0019, T016 (RF13/RF14): as contagens consolidadas e o agrupamento
+// do caso principal saem da mesma projecao — excecoes* contam identidades
+// canonicas, casos* contam ocorrencias.
+describe('spec 0019: contagens consolidadas e agrupamento do caso', () => {
+  let app: Awaited<ReturnType<typeof buildServer>>['app'];
+  const WS = '00000000-0000-4000-8000-00000000b016';
+  beforeAll(async () => {
+    app = (await buildServer(await createLiteDb(), { workspacePadrao: WS })).app;
+    await app.inject({ method: 'POST', url: '/api/ingest', payload: { nome: 'nfe-ok.xml', conteudo: ler('nfe-ok.xml') } });
+    await app.inject({ method: 'POST', url: '/api/ingest', payload: { nome: 'cte-ok.xml', conteudo: ler('cte-ok.xml') } });
+  });
+  afterAll(async () => {
+    await app.close();
+  });
+
+  it('GET /api/metricas distingue ocorrencias (casos*) de identidades (excecoes*)', async () => {
+    const m = (await app.inject({ method: 'GET', url: '/api/metricas' })).json() as {
+      metricas: { casosAbertos: number; excecoesTotal?: number; excecoesAbertas?: number };
+    };
+    // nfe + cte divergem em pesoTotal e volumes: 2 casos, 2 excecoes.
+    expect(m.metricas.casosAbertos).toBe(2);
+    expect(m.metricas.excecoesTotal).toBe(2);
+    expect(m.metricas.excecoesAbertas).toBe(2);
+  });
+
+  it('GET /api/casos expoe o agrupamento da excecao em cada caso', async () => {
+    const body = (await app.inject({ method: 'GET', url: '/api/casos' })).json() as {
+      casos: Array<{ id: string; excecao?: { identidade: string; principalId: string; ocorrencias: number; recorrencias: number; exigeAcao: boolean } }>;
+    };
+    expect(body.casos.length).toBe(2);
+    for (const c of body.casos) {
+      expect(c.excecao).toBeDefined();
+      expect(c.excecao!.principalId).toBe(c.id); // caso unico na excecao: e o principal
+      expect(c.excecao!.ocorrencias).toBe(1);
+      expect(c.excecao!.exigeAcao).toBe(true);
+      expect(c.excecao!.identidade).toMatch(/^(contradicao|mudanca|pendencia):/);
+    }
+  });
+
+  it('caso_recorrencia consolidado: duas ocorrencias uma so excecao', async () => {
+    // Reingestao alterada do CT-e: mesmo caso canonico, sem duplicata.
+    const cteAlt = ler('cte-ok.xml').replace('<qCarga>520.000</qCarga>', '<qCarga>530.000</qCarga>');
+    await app.inject({ method: 'POST', url: '/api/ingest', payload: { nome: 'cte-alt.xml', conteudo: cteAlt } });
+
+    const m = (await app.inject({ method: 'GET', url: '/api/metricas' })).json() as {
+      metricas: { casosAbertos: number; excecoesTotal?: number; excecoesAbertas?: number };
+    };
+    // As duas contradicoes recorreram (agregadas) e a mudanca da fonte e a
+    // unica excecao nova: 3 casos, 3 excecoes.
+    expect(m.metricas.casosAbertos).toBe(3);
+    expect(m.metricas.excecoesTotal).toBe(3);
+
+    const body = (await app.inject({ method: 'GET', url: '/api/casos' })).json() as {
+      casos: Array<{ id: string; divergencia?: { campo: string }; excecao?: { identidade: string; principalId: string; recorrencias: number } }>;
+    };
+    const peso = body.casos.find((c) => c.divergencia?.campo === 'pesoTotal' && c.excecao!.identidade.startsWith('contradicao'));
+    expect(peso!.excecao!.recorrencias).toBe(1);
+    expect(peso!.excecao!.principalId).toBe(peso!.id);
+  });
+
+  it('GET /api/casos/:id traz o mesmo agrupamento no detalhe', async () => {
+    const lista = (await app.inject({ method: 'GET', url: '/api/casos' })).json() as {
+      casos: Array<{ id: string }>;
+    };
+    const det = (await app.inject({ method: 'GET', url: `/api/casos/${lista.casos[0]!.id}` })).json() as {
+      caso: { id: string; excecao?: { identidade: string; principalId: string } };
+    };
+    expect(det.caso.excecao).toBeDefined();
+    expect(det.caso.excecao!.principalId).toBe(det.caso.id);
+  });
+});

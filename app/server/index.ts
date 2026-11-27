@@ -32,6 +32,7 @@ import {
 } from '../shared/model.js';
 import { projetar } from '../shared/projection.js';
 import { metricasDosCasos, projetarCasos, tokenDoCaso } from '../shared/casos.js';
+import { projetarExcecoes } from '../shared/excecoes.js';
 import { estimarCusto } from '../shared/custo.js';
 import { montarComprovante } from '../shared/comprovante.js';
 import type { Caso } from '../shared/model.js';
@@ -996,11 +997,34 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
     return storeDoPedido(sessao, pedidoId);
   }
 
+  // Agrupamento do caso principal (spec 0019, RF14): cada caso expoe a
+  // excecao consolidada a que pertence — identidade canonica, principal e
+  // contagens — sem reescrever a lista de casos.
+  function excecoesPorCaso(casos: Caso[]): Map<string, Record<string, unknown>> {
+    const out = new Map<string, Record<string, unknown>>();
+    for (const e of projetarExcecoes(casos)) {
+      const resumo = {
+        identidade: e.identidade,
+        principalId: e.principal.id,
+        ocorrencias: e.ocorrencias.length,
+        recorrencias: e.recorrencias,
+        exigeAcao: e.exigeAcao,
+      };
+      for (const c of e.ocorrencias) out.set(c.id, resumo);
+    }
+    return out;
+  }
+
   app.get('/api/casos', async (req) => {
     const sessao = store.paraWorkspace(req.workspace);
     const casos = await casosDaSessao(sessao);
+    const excecoes = excecoesPorCaso(casos);
     return {
-      casos: casos.map((c) => ({ ...c, daSessao: c.workspaceId === req.workspace })),
+      casos: casos.map((c) => ({
+        ...c,
+        daSessao: c.workspaceId === req.workspace,
+        ...(excecoes.get(c.id) ? { excecao: excecoes.get(c.id) } : {}),
+      })),
     };
   });
 
@@ -1009,7 +1033,8 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
     const s = await storeDoCaso(sessao, req.params.id);
     if (!s) return reply.code(404).send({ erro: 'caso não encontrado' });
     const eventos = await s.eventosDoPedido(req.params.id.split(':')[0]!);
-    const caso = projetarCasos(eventos).find((c) => c.id === req.params.id);
+    const casos = projetarCasos(eventos);
+    const caso = casos.find((c) => c.id === req.params.id);
     if (!caso) return reply.code(404).send({ erro: 'caso não encontrado' });
     // O link do parceiro so aparece para a sessao dona: visitante nao ve.
     const daSessao = s.workspace === req.workspace;
@@ -1018,6 +1043,10 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
         ...caso,
         workspaceId: s.workspace,
         daSessao,
+        ...(() => {
+          const e = excecoesPorCaso(casos).get(caso.id);
+          return e ? { excecao: e } : {};
+        })(),
         ...(daSessao ? { tokenParceiro: tokenDoCaso(eventos, caso) } : {}),
       },
       custo: estimarCusto(caso),
