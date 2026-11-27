@@ -44,6 +44,7 @@ import {
   proximoPasso,
   type CanalEscada,
   type DegrauEscada,
+  type EstadoCompromisso,
   type MotivoPulo,
   type PuloDegrau,
 } from './escada.js';
@@ -79,6 +80,11 @@ export interface EstadoCasoFluxo {
   casoFechado: boolean;
   optout: boolean;
   declaracao: 'nenhuma' | 'em_revisao' | 'aceita';
+  // Compromisso de retorno da contraparte (spec 0019): 'vencido' dispara a
+  // subida de degrau uma so vez; quem le com consumirRetornoVencido marca
+  // consumido_em na mesma leitura.
+  compromisso?: EstadoCompromisso;
+  compromissoRestanteMs?: number;
   // Fim do contato do degrau (na ligacao, fim da chamada). null: ainda nao
   // terminou. Ausente: vale o instante do aceite.
   fimContatoMs?: number | null;
@@ -120,7 +126,15 @@ export interface PortasFluxo {
   contato(workspace: string, parte: Parte, canal: CanalOperador): Promise<ContatoDaAgenda | null>;
   contadores(consulta: { workspace: string; casoId: string; destinoE164: string | null; agoraMs: number }): Promise<ContadoresPolitica>;
   destinosPermitidos(): Promise<readonly string[]>;
-  estadoCaso(workspace: string, pedidoId: string, casoId: string): Promise<EstadoCasoFluxo>;
+  estadoCaso(
+    workspace: string,
+    pedidoId: string,
+    casoId: string,
+    // consumirRetornoVencido: a leitura marca consumido_em nos compromissos
+    // vencidos (spec 0019); so o laco de espera do degrau passa true; a
+    // espera de aprovacao le sem consumir.
+    opcoes?: { consumirRetornoVencido?: boolean },
+  ): Promise<EstadoCasoFluxo>;
   // Plano projetado do ledger (relido a cada vez que o fluxo acorda).
   planoContato(workspace: string, pedidoId: string, planoId: string): Promise<PlanoContatoProjetado | null>;
   // Roteiro preenchido e outras evidencias: fora do ledger (RF25).
@@ -343,7 +357,9 @@ export function registrarFluxoCaso(portas: PortasFluxo): FluxoCaso {
     if (motivos.length) return { tipo: 'bloqueado', motivos };
 
     // WhatsApp e ligacao: a aprovacao e revalidada sob a trava do pedido, na
-    // mesma transacao que grava a intencao (T751).
+    // mesma transacao que grava a intencao (T751). Canal sem plano (e-mail)
+    // revalida o caso aberto: fechado entre a decisao e a intencao, nenhum
+    // contato novo sai (spec 0019, RF7).
     const revalidar = plano
       ? (eventos: Evento[]) =>
           motivoAprovacaoInvalida(eventos, {
@@ -354,7 +370,10 @@ export function registrarFluxoCaso(portas: PortasFluxo): FluxoCaso {
             agoraMs,
             validadeMin: p.aprovacaoValidadeMin,
           })
-      : undefined;
+      : (eventos: Evento[]) => {
+          const caso = projetarCasos(eventos).find((c) => c.id === entrada.casoId);
+          return !caso || caso.status === 'resolvido' ? 'caso_fechado' : null;
+        };
     const gravou = await portas.ledger.registrarIntencao(
       entrada.workspace,
       entrada.pedidoId,
@@ -567,14 +586,26 @@ export function registrarFluxoCaso(portas: PortasFluxo): FluxoCaso {
       let esperaS = 0;
       for (;;) {
         if (esperaS > 0) await DBOS.recv<unknown>(TOPICO_ACORDAR, { timeoutSeconds: esperaS });
-        const estado = await DBOS.runStep(() => portas.estadoCaso(entrada.workspace, entrada.pedidoId, entrada.casoId), {
-          name: 'estadoCaso',
-        });
+        // consumirRetornoVencido: a leitura que decide ja marca consumido_em,
+        // entao a subida pelo mesmo vencimento nao repete (spec 0019, RF5).
+        const estado = await DBOS.runStep(
+          () => portas.estadoCaso(entrada.workspace, entrada.pedidoId, entrada.casoId, { consumirRetornoVencido: true }),
+          { name: 'estadoCaso' },
+        );
         const agora = await DBOS.runStep(async () => portas.agora(), { name: 'agora' });
         const fim = estado.fimContatoMs === undefined ? inicioPrazo : estado.fimContatoMs;
         const decorridoMs = fim === null ? null : Math.max(0, agora - Math.max(fim, inicioPrazo));
         const passo = proximoPasso(
-          { ...canais, degrau: canal, decorridoMs, declaracao: estado.declaracao, optout: estado.optout, casoFechado: estado.casoFechado },
+          {
+            ...canais,
+            degrau: canal,
+            decorridoMs,
+            declaracao: estado.declaracao,
+            optout: estado.optout,
+            casoFechado: estado.casoFechado,
+            compromisso: estado.compromisso,
+            compromissoRestanteMs: estado.compromissoRestanteMs,
+          },
           config,
         );
         if (passo.acao === 'encerrar') return encerrar(passo.para, passo.motivo);

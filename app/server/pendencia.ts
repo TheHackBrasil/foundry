@@ -132,6 +132,51 @@ export async function expirarCobrancasComEvento(store: LedgerStore, agora: Date)
   });
 }
 
+// Retorno prometido vencido (spec 0019, RF5): marca vencido_em e grava
+// retorno_vencido na mesma transacao — o vencimento nao gera prazo novo nem
+// contato duplicado; quem acorda e o fluxo do caso, que sobe de degrau.
+export async function vencerCompromissosComEvento(store: LedgerStore, agora: Date): Promise<Evento[]> {
+  return store.transaction(async (tx) => {
+    const eventos: Evento[] = [];
+    for (const c of await tx.vencerCompromissos(agora)) {
+      eventos.push(
+        await tx.append(c.pedidoId, 'retorno_vencido', {
+          compromissoId: c.id,
+          ...(c.cobrancaId ? { cobrancaId: c.cobrancaId } : {}),
+          ...(c.casoId ? { casoId: c.casoId } : {}),
+        }),
+      );
+    }
+    return eventos;
+  });
+}
+
+// Fechamento do caso (spec 0019, RF7): cobrancas pendentes dele viram
+// 'cancelada' com o evento cobranca_cancelada e os compromissos abertos
+// encerram. Enviadas seguem o prazo natural — ja sairam, nao sao "passos
+// ainda nao enviados". Idempotente: o segundo tick nao acha mais pendente.
+export async function cancelarPendentesDeCasosFechados(
+  store: LedgerStore,
+  pedidoId: string,
+  eventos: Evento[],
+): Promise<Evento[]> {
+  const fechados = projetarCasos(eventos).filter((c) => c.status === 'resolvido');
+  const out: Evento[] = [];
+  for (const caso of fechados) {
+    for (const c of await store.cancelarCobrancasPendentesDoCaso(pedidoId, caso.id)) {
+      out.push(
+        await store.append(pedidoId, 'cobranca_cancelada', {
+          cobrancaId: c.id,
+          casoId: caso.id,
+          motivo: 'caso_fechado',
+        }),
+      );
+    }
+    await store.encerrarCompromissosDoCaso(pedidoId, caso.id);
+  }
+  return out;
+}
+
 // Uma rodada num workspace: abre pendencia so onde ainda nao existe.
 // Gatilho do operador (spec 0017, RF4; T740): recebe o store do workspace
 // depois das pendencias abertas e abre o fluxo de cada caso ainda nao
@@ -178,10 +223,19 @@ export async function verificarWorkspace(
         if (r.evento) canal.evento(r.evento, store.workspace);
       }
     }
+    // RF7: caso fechado cancela o que ainda nao saiu (cobranca pendente e
+    // compromisso aberto dele). `novos` entra junto: pendencia aberta e
+    // caso resolvido no mesmo tick ja cancela na hora.
+    for (const ev of await cancelarPendentesDeCasosFechados(store, p.pedidoId, [...eventos, ...novos])) {
+      canal.evento(ev, store.workspace);
+    }
   }
   // Cobrancas sem resposta expiram: a pendencia segue visivel, o reenvio e
   // manual e respeita a janela (RF5, caso de borda da spec).
   for (const ev of await expirarCobrancasComEvento(store, agora)) canal.evento(ev, store.workspace);
+  // RF5 da 0019: o compromisso vencido vira retorno_vencido uma vez; a
+  // escalada e do fluxo, acordado pelo sinal ou pelo proprio timeout.
+  for (const ev of await vencerCompromissosComEvento(store, agora)) canal.evento(ev, store.workspace);
   if (gatilho) {
     await gatilho(store).catch((e) =>
       console.error(`pendencias: gatilho do operador falhou (${e instanceof Error ? e.message : e})`),

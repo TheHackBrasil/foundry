@@ -52,7 +52,7 @@ import {
   type ResultadoExecucao,
 } from './mandatos.js';
 import { notificarTarefa } from './nvoip.js';
-import { ErroParser, aprovarRevisao, ingerir, ouvirSinaisOperador, responderImap } from './pipeline.js';
+import { ErroParser, aprovarRevisao, avisarOperador, ingerir, ouvirSinaisOperador, responderImap } from './pipeline.js';
 import { assuntoECorpo, configCobrancaDoEnv, dentroDaJanela, enviarCobranca } from './cobranca.js';
 import { configPendenciaDoEnv, detectarPendencias, iniciarTickPendencias } from './pendencia.js';
 import { assumirCasosPendentes, configOperadorDoEnv, registrarOperador, type AlvoOperador } from '../operador/index.js';
@@ -961,6 +961,18 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
       if (!(await s.resolverRevisao(id, 'descartado'))) {
         return reply.code(404).send({ erro: 'item não encontrado ou já decidido' });
       }
+      // RF6 (spec 0019): a rejeicao acorda o operador como resposta nao
+      // utilizavel — o fluxo rele o caso e volta a contar o tempo ja
+      // decorrido, sem reiniciar prazo nenhum.
+      const p = item['payload'] as { pedidoId?: unknown; fonte?: unknown } | undefined;
+      if (typeof p?.pedidoId === 'string') {
+        avisarOperador({
+          workspaceId: String(item['workspace_id']),
+          pedidoId: p.pedidoId,
+          revisaoId: id,
+          fonte: typeof p.fonte === 'string' ? p.fonte : 'desconhecida',
+        });
+      }
       return { ok: true };
     },
   );
@@ -1103,11 +1115,23 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
     if (cobranca.status === 'respondida') {
       return reply.code(409).send({ erro: 'cobrança já respondida' });
     }
+    if (cobranca.status === 'cancelada') {
+      return reply.code(409).send({ erro: 'cobrança cancelada' });
+    }
+    const dono = store.paraWorkspace(cobranca.workspaceId);
+    // RF7 (spec 0019): caso fechado impede contatos novos — a cobranca
+    // pendente dele e cancelada pelo tick, mas mesmo uma 'enviada' de um
+    // caso resolvido nao dispara reenvio.
+    if (cobranca.casoId) {
+      const caso = projetarCasos(await dono.eventosDoPedido(cobranca.pedidoId)).find((c) => c.id === cobranca.casoId);
+      if (caso && caso.status === 'resolvido') {
+        return reply.code(409).send({ erro: 'caso fechado: não permite contato novo' });
+      }
+    }
     const cobCfg = configCobrancaDoEnv();
     if (cobranca.status === 'enviada' && dentroDaJanela(cobranca, cobCfg.intervaloHoras)) {
       return reply.code(409).send({ erro: 'janela anti-spam: aguarde antes de reenviar' });
     }
-    const dono = store.paraWorkspace(cobranca.workspaceId);
     const r = await enviarCobranca(dono, cobranca);
     if (r.evento) canal.evento(r.evento, dono.workspace);
     const atual = await dono.cobrancaPorId(cobranca.id);

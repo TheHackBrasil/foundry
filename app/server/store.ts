@@ -1190,12 +1190,13 @@ export class LedgerStore {
     return rows.map((r) => this.compromissoRow(r)).sort((a, b) => a.id - b.id);
   }
 
-  // consumido_em marca que a escada ja subiu por este vencimento: a leitura
-  // seguinte ve 'vigente'/'nenhuma', nao escala de novo pelo mesmo prazo.
+  // consumido_em + encerrado_em: a escada ja subiu por este vencimento, o
+  // compromisso cumpriu o papel e fecha o ciclo — a leitura seguinte ve
+  // 'nenhuma' e a mesma promessa nao escala duas vezes.
   async consumirCompromissosVencidos(ids: number[]): Promise<void> {
     if (ids.length === 0) return;
     await this.db.query(
-      `UPDATE compromissos SET consumido_em = now()
+      `UPDATE compromissos SET consumido_em = now(), encerrado_em = now()
        WHERE workspace_id = $1 AND id = ANY($2) AND encerrado_em IS NULL AND consumido_em IS NULL`,
       [this.workspace, ids],
     );

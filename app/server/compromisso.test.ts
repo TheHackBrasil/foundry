@@ -5,6 +5,8 @@
 // coberta pelo indice parcial, que o INSERT direto testa aqui.
 
 import { describe, expect, it } from 'vitest';
+import { projetarCasos } from '../shared/casos.js';
+import { estadoCasoDoStore } from './portas-operador.js';
 import { createLiteDb } from './db.js';
 import { LedgerStore } from './store.js';
 
@@ -82,8 +84,9 @@ describe('spec 0019: compromissos de retorno (RF4-RF5)', () => {
     expect(dele.consumidoEm).toBeUndefined();
 
     await store.consumirCompromissosVencidos([vencido.id]);
-    const depois = (await store.compromissosAbertosDoPedido(CHAVE)).find((c) => c.id === vencido.id)!;
-    expect(depois.consumidoEm).toBeTruthy();
+    // consumido pela escada fecha o ciclo: sai dos abertos e a mesma
+    // promessa nao escala duas vezes
+    expect((await store.compromissosAbertosDoPedido(CHAVE)).some((c) => c.id === vencido.id)).toBe(false);
     // segunda leitura da escada nao consome de novo nem falha
     await store.consumirCompromissosVencidos([vencido.id]);
   });
@@ -118,5 +121,68 @@ describe('spec 0019: compromissos de retorno (RF4-RF5)', () => {
     // 'cancelada' e terminal: nao segura o indice parcial, criacao nova entra
     const b = await store.criarCobrancaPendente(CHAVE, null, null, EM_7_DIAS(), 'caso:b');
     expect(b.criada).toBe(true);
+  });
+});
+
+
+// estadoCasoDoStore (spec 0019, RF4-RF7): o fluxo le o compromisso junto do
+// caso — vigente segura o degrau ate o prazo, vencido escala uma so vez,
+// documento novo cumpre e caso fechado cancela.
+describe('spec 0019: compromisso no estado do caso', () => {
+  const EM_1H = () => new Date(Date.now() + 3600e3).toISOString();
+  const HA_1H = () => new Date(Date.now() - 3600e3).toISOString();
+
+  async function comCaso(ws = 'w1') {
+    const { store } = await storeNova(ws);
+    const div = await store.append(CHAVE, 'divergencia', {
+      campo: 'previsaoEntrega',
+      fonteA: 'nfe',
+      fonteB: 'cte',
+      valorA: '2026-02-01',
+      valorB: '2026-02-03',
+    });
+    const caso = projetarCasos(await store.eventosDoPedido(CHAVE)).find((c) => c.id === `${CHAVE}:${div.seq}`)!;
+    return { store, casoId: caso.id };
+  }
+
+  it('vigente devolve vigente com o restante ate o prazo prometido', async () => {
+    const { store, casoId } = await comCaso();
+    await store.criarCompromisso({ pedidoId: CHAVE, casoId, canal: 'email', venceEm: EM_1H() });
+    const est = await estadoCasoDoStore(store, store.workspace, CHAVE, casoId);
+    expect(est.compromisso).toBe('vigente');
+    expect(est.compromissoRestanteMs).toBeGreaterThan(0);
+    expect(est.casoFechado).toBe(false);
+  });
+
+  it('vencido devolve vencido uma vez; consumido, a proxima leitura ve nenhuma', async () => {
+    const { store, casoId } = await comCaso();
+    await store.criarCompromisso({ pedidoId: CHAVE, casoId, canal: 'email', venceEm: HA_1H() });
+    // leitura sem consumir (espera de aprovacao): ve vencido mas nao gasta
+    expect((await estadoCasoDoStore(store, store.workspace, CHAVE, casoId)).compromisso).toBe('vencido');
+    expect((await estadoCasoDoStore(store, store.workspace, CHAVE, casoId)).compromisso).toBe('vencido');
+    // laco da escada consome: ainda devolve vencido nesta leitura
+    expect(
+      (await estadoCasoDoStore(store, store.workspace, CHAVE, casoId, { consumirRetornoVencido: true })).compromisso,
+    ).toBe('vencido');
+    // e na seguinte a mesma promessa nao escala de novo
+    expect((await estadoCasoDoStore(store, store.workspace, CHAVE, casoId)).compromisso).toBe('nenhuma');
+  });
+
+  it('documento depois da promessa cumpre o compromisso', async () => {
+    const { store, casoId } = await comCaso();
+    await store.criarCompromisso({ pedidoId: CHAVE, casoId, canal: 'email', venceEm: EM_1H() });
+    await store.append(CHAVE, 'status_declarado', { fonte: 'email_transportadora', campos: { status: 'em_transito' }, dados: {} });
+    expect((await estadoCasoDoStore(store, store.workspace, CHAVE, casoId)).compromisso).toBe('nenhuma');
+    expect(await store.compromissosAbertosDoPedido(CHAVE)).toHaveLength(0);
+  });
+
+  it('caso resolvido cancela os compromissos abertos dele', async () => {
+    const { store, casoId } = await comCaso();
+    await store.criarCompromisso({ pedidoId: CHAVE, casoId, canal: 'email', venceEm: EM_1H() });
+    await store.append(CHAVE, 'caso_resolvido', { casoId, resolvidoPor: 'analista' });
+    const est = await estadoCasoDoStore(store, store.workspace, CHAVE, casoId);
+    expect(est.casoFechado).toBe(true);
+    expect(est.compromisso).toBe('nenhuma');
+    expect(await store.compromissosAbertosDoPedido(CHAVE)).toHaveLength(0);
   });
 });

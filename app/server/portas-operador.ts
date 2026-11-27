@@ -162,7 +162,13 @@ export async function contadoresDoStore(
 // Estado do caso relido pelo fluxo ao acordar (o ledger e a fonte). A
 // declaracao aprovada na revisao chega como sinal em operador_sinais (RF18):
 // lido aqui e marcado, ele reinicia o prazo do degrau uma vez.
-export async function estadoCasoDoStore(raiz: LedgerStore, workspace: string, pedidoId: string, casoId: string): Promise<EstadoCasoFluxo> {
+export async function estadoCasoDoStore(
+  raiz: LedgerStore,
+  workspace: string,
+  pedidoId: string,
+  casoId: string,
+  opcoes: { consumirRetornoVencido?: boolean } = {},
+): Promise<EstadoCasoFluxo> {
   const s = raiz.paraWorkspace(workspace);
   const eventos = await s.eventosDoPedido(pedidoId);
   const caso = projetarCasos(eventos).find((c) => c.id === casoId);
@@ -175,7 +181,49 @@ export async function estadoCasoDoStore(raiz: LedgerStore, workspace: string, pe
     for (const sinal of sinais) await s.marcarSinalLido(sinal.id);
     if (sinais.length > 0) declaracao = 'aceita';
   }
-  return { casoFechado, optout, declaracao, ...fimDaLigacao(eventos, casoId) };
+  const compromisso = await estadoDosCompromissos(s, pedidoId, casoId, eventos, casoFechado, opcoes);
+  return { casoFechado, optout, declaracao, ...compromisso, ...fimDaLigacao(eventos, casoId) };
+}
+
+// Compromissos de retorno (spec 0019, RF4-RF5): do caso ou do pedido sem
+// caso. Caso fechado cancela os abertos; documento novo depois da promessa
+// cumpre o retorno. Vencido e so lido uma vez pela escada (consumido_em);
+// vigente devolve o tempo ate o prazo prometido.
+async function estadoDosCompromissos(
+  s: LedgerStore,
+  pedidoId: string,
+  casoId: string,
+  eventos: readonly Evento[],
+  casoFechado: boolean,
+  opcoes: { consumirRetornoVencido?: boolean },
+): Promise<Pick<EstadoCasoFluxo, 'compromisso' | 'compromissoRestanteMs'>> {
+  const abertos = (await s.compromissosAbertosDoPedido(pedidoId)).filter(
+    (c) => c.casoId === casoId || c.casoId === undefined,
+  );
+  if (abertos.length === 0) return { compromisso: 'nenhuma' };
+  if (casoFechado) {
+    for (const c of abertos) await s.encerrarCompromisso(c.id);
+    return { compromisso: 'nenhuma' };
+  }
+  const ultimoDocMs = Math.max(
+    0,
+    ...eventos.filter((e) => DOCUMENTOS.has(e.tipo)).map((e) => Date.parse(e.ts)),
+  );
+  // Chegou documento depois da promessa: o retorno veio, compromisso cumprido.
+  const cumpridos = abertos.filter((c) => ultimoDocMs > Date.parse(c.prometidoEm));
+  for (const c of cumpridos) await s.encerrarCompromisso(c.id);
+  const restam = abertos.filter((c) => !cumpridos.includes(c));
+  if (restam.length === 0) return { compromisso: 'nenhuma' };
+  const agora = Date.now();
+  const vencidos = restam.filter((c) => c.consumidoEm === undefined && Date.parse(c.venceEm) <= agora);
+  if (vencidos.length > 0) {
+    if (opcoes.consumirRetornoVencido) await s.consumirCompromissosVencidos(vencidos.map((c) => c.id));
+    return { compromisso: 'vencido' };
+  }
+  return {
+    compromisso: 'vigente',
+    compromissoRestanteMs: Math.max(0, Math.min(...restam.map((c) => Date.parse(c.venceEm))) - agora),
+  };
 }
 
 // Ligacao (RF17): o contato so termina quando a ligacao_concluida chega pelo
@@ -232,7 +280,7 @@ export function portasDoServidor(o: OpcoesPortasServidor): PortasFluxo {
     contato: (workspace, parte, canal) => o.raiz.paraWorkspace(workspace).contatoDaParte(parte, canal),
     contadores: (consulta) => contadoresDoStore(o.raiz, consulta),
     destinosPermitidos: async () => (typeof o.destinosPermitidos === 'function' ? o.destinosPermitidos() : o.destinosPermitidos),
-    estadoCaso: (workspace, pedidoId, casoId) => estadoCasoDoStore(o.raiz, workspace, pedidoId, casoId),
+    estadoCaso: (workspace, pedidoId, casoId, opcoes) => estadoCasoDoStore(o.raiz, workspace, pedidoId, casoId, opcoes),
     planoContato: (workspace, pedidoId, planoId) => planoDoStore(o.raiz, workspace, pedidoId, planoId),
     guardarEvidencia: (workspace, hash, tipo, conteudo) =>
       o.raiz.paraWorkspace(workspace).guardarEvidencia(hash, tipo, conteudo, new Date(agora() + retencaoMs)),

@@ -49,6 +49,12 @@ export interface CanaisEscada {
   motivosPulo?: Partial<Record<CanalEscada, MotivoPulo>>;
 }
 
+// Estado do compromisso de retorno da contraparte (spec 0019, RF4-RF5),
+// lido da tabela compromissos por estadoCaso: 'vigente' mantem o degrau ate
+// o prazo prometido; 'vencido' sobe uma vez; a leitura ja marcou o
+// consumo, entao o mesmo vencimento nao escala de novo.
+export type EstadoCompromisso = 'nenhuma' | 'vigente' | 'vencido';
+
 export interface EntradaEscada extends CanaisEscada {
   degrau: DegrauEscada;
   // null enquanto o contato do degrau nao saiu (plano esperando o OK,
@@ -59,6 +65,10 @@ export interface EntradaEscada extends CanaisEscada {
   declaracao: 'nenhuma' | 'em_revisao' | 'aceita';
   optout: boolean;
   casoFechado: boolean;
+  compromisso?: EstadoCompromisso;
+  // Em 'vigente': quanto falta para o retorno prometido; o fluxo dorme
+  // ate ele em vez do prazo normal do degrau.
+  compromissoRestanteMs?: number;
 }
 
 export type AcaoEscada = 'manter' | 'pausar' | 'reiniciar' | 'subir' | 'encerrar';
@@ -69,6 +79,8 @@ export type MotivoEscada =
   | 'declaracao_em_revisao'
   | 'declaracao_aceita'
   | 'prazo_vencido'
+  | 'retorno_prometido'
+  | 'retorno_vencido'
   | 'caso_fechado'
   | 'optout'
   | 'escada_esgotada';
@@ -125,6 +137,17 @@ export function proximoPasso(entrada: EntradaEscada, config: ConfigEscada): Pass
   if (de === 'analista') return passo('encerrar', 'analista', 'escada_esgotada');
   if (entrada.declaracao === 'em_revisao') return passo('pausar', de, 'declaracao_em_revisao');
   if (entrada.declaracao === 'aceita') return passo('reiniciar', de, 'declaracao_aceita');
+  // Compromisso de retorno (spec 0019, RF5): vencido sobe de degrau como
+  // prazo vencido; sem prazo novo e sem contato duplicado do mesmo degrau;
+  // vigente substitui o prazo do degrau pelo prazo prometido (RF4).
+  if (entrada.compromisso === 'vencido') {
+    const { degrau, pulos } = proximoDisponivel(ORDEM_ESCADA.indexOf(de) + 1, entrada);
+    if (degrau === 'analista') return passo('encerrar', 'analista', 'escada_esgotada', { pulos });
+    return passo('subir', degrau, 'retorno_vencido', { pulos });
+  }
+  if (entrada.compromisso === 'vigente') {
+    return passo('manter', de, 'retorno_prometido', { restanteMs: entrada.compromissoRestanteMs });
+  }
   if (entrada.decorridoMs === null) return passo('manter', de, 'aguardando_contato');
 
   const prazo = config.prazoMs[de];
