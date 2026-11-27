@@ -23,7 +23,8 @@ import { extrairEml } from './ingest/eml.js';
 import { aprovarRevisao, processarRespostaEml } from './pipeline.js';
 import { CanalSSE } from './sse.js';
 import { LedgerStore } from './store.js';
-import type { Remetente } from './smtp.js';
+import type { Remetente, SmtpConfig } from './smtp.js';
+import { ValorStore } from './valor-store.js';
 
 const FIX = join(dirname(fileURLToPath(import.meta.url)), 'fixtures');
 const ler = (f: string): string => readFileSync(join(FIX, f), 'utf8');
@@ -118,6 +119,8 @@ describe('spec 0010: ciclo de vida da cobranca', () => {
     const atual = await store.cobrancaPorId(r.cobranca.id);
     expect(r.criada).toBe(true);
     expect(atual?.destinatario).toBeUndefined();
+    expect(atual?.status).toBe('pendente_envio');
+    expect(atual?.motivo).toContain('nao e-mail');
   });
 
   it('envio sem SMTP marca pendente_envio; com remetente, enviada + Message-Id', async () => {
@@ -167,6 +170,82 @@ describe('spec 0010: ciclo de vida da cobranca', () => {
     const { assunto, corpo } = assuntoECorpo(CHAVE);
     expect(assunto).toContain(CHAVE);
     expect(corpo).toContain(CHAVE);
+  });
+});
+
+describe('contato da transportadora vinculada e SMTP demo', () => {
+  it('duas transportadoras no mesmo workspace conservam destinatarios independentes no envio', async () => {
+    const store = await storeNova('ws-cob-duas-transp');
+    await contatoEmail(store); // agenda legada: nao pode vencer a transportadora do CT-e
+    const outraChave = '35260123456789000123550010000000011000000020';
+    await store.append(outraChave, 'nfe', { fonte: 'nfe', campos: { status: 'emitida' }, dados: {} });
+    const valor = new ValorStore(store.banco, store.workspace);
+    const a = await valor.criarTransportadora({ nome: 'Transportadora A' });
+    const b = await valor.criarTransportadora({ nome: 'Transportadora B' });
+    await valor.adicionarContatoTransportadora(a.id, { nome: 'Ops A', canal: 'email', destino: 'ops-a@transp-sim.dev' });
+    await valor.adicionarContatoTransportadora(b.id, { nome: 'Ops B', canal: 'email', destino: 'ops-b@transp-sim.dev' });
+    await store.append(CHAVE, 'transportadora_vinculada', { transportadoraId: a.id, cnpj: null, motivo: 'teste', chaveCte: null });
+    await store.append(outraChave, 'transportadora_vinculada', { transportadoraId: b.id, cnpj: null, motivo: 'teste', chaveCte: null });
+
+    const ca = (await criarCobrancaParaPendencia(store, CHAVE, 72)).cobranca;
+    const cb = (await criarCobrancaParaPendencia(store, outraChave, 72)).cobranca;
+    expect(ca.destinatario).toBe('ops-a@transp-sim.dev');
+    expect(cb.destinatario).toBe('ops-b@transp-sim.dev');
+    expect(ca.contatoId).toBeNull();
+    expect(cb.contatoId).toBeNull();
+
+    const enviadas: Array<{ para: string }> = [];
+    const remetenteFalso: Remetente = { async enviar(m) { enviadas.push(m); } };
+    process.env['SMTP_HOST'] = 'smtp.teste.dev';
+    process.env['SMTP_FROM'] = 'sistema@foundry.dev';
+    try {
+      expect((await enviarCobranca(store, ca, remetenteFalso)).ok).toBe(true);
+      expect((await enviarCobranca(store, cb, remetenteFalso)).ok).toBe(true);
+    } finally {
+      delete process.env['SMTP_HOST'];
+      delete process.env['SMTP_FROM'];
+    }
+    expect(enviadas.map((m) => m.para)).toEqual(['ops-a@transp-sim.dev', 'ops-b@transp-sim.dev']);
+    expect((await store.cobrancaPorId(ca.id))!.destinatario).toBe('ops-a@transp-sim.dev');
+    expect((await store.cobrancaPorId(cb.id))!.destinatario).toBe('ops-b@transp-sim.dev');
+  });
+
+  it('demo aceita so SMTP loopback explicitamente injetado e nunca configuracao de ambiente', async () => {
+    const store = await storeNova('demo-costura-ab12cd-g1');
+    await contatoEmail(store);
+    const enviadas: Array<{ para: string }> = [];
+    const remetenteFalso: Remetente = { async enviar(m) { enviadas.push(m); } };
+    const baseCfg: SmtpConfig = {
+      host: '127.0.0.1',
+      port: 2525,
+      from: 'sistema@forseti.local',
+      dominio: 'forseti.local',
+      timeoutMs: 1_000,
+    };
+
+    const primeira = (await criarCobrancaParaPendencia(store, CHAVE, 72)).cobranca;
+    process.env['SMTP_HOST'] = '127.0.0.1';
+    process.env['SMTP_FROM'] = 'sistema@forseti.local';
+    try {
+      const ambiente = await enviarCobranca(store, primeira, remetenteFalso);
+      expect(ambiente.ok).toBe(false);
+      expect(ambiente.motivo).toContain('loopback explicitamente injetado');
+    } finally {
+      delete process.env['SMTP_HOST'];
+      delete process.env['SMTP_FROM'];
+    }
+    expect(enviadas).toHaveLength(0);
+
+    const externo = await enviarCobranca(store, primeira, remetenteFalso, { ...baseCfg, host: 'smtp.exemplo.dev' });
+    expect(externo.ok).toBe(false);
+    const localhost = await enviarCobranca(store, primeira, remetenteFalso, { ...baseCfg, host: 'localhost' });
+    expect(localhost.ok).toBe(false);
+    expect(enviadas).toHaveLength(0);
+
+    const loopback = await enviarCobranca(store, primeira, remetenteFalso, baseCfg);
+    expect(loopback.ok).toBe(true);
+    expect(enviadas).toHaveLength(1);
+    expect(enviadas[0]!.para).toBe(EMAIL_TRANSP);
   });
 });
 

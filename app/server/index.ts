@@ -34,7 +34,7 @@ import { projetar } from '../shared/projection.js';
 import { metricasDosCasos, projetarCasos, tokenDoCaso } from '../shared/casos.js';
 import { projetarExcecoes } from '../shared/excecoes.js';
 import { estimarCusto } from '../shared/custo.js';
-import { ehWorkspaceDemonstracao } from '../shared/namespaces.js';
+import { analisarNamespaceDemo, ehWorkspaceDemonstracao } from '../shared/namespaces.js';
 import { montarComprovante } from '../shared/comprovante.js';
 import type { Caso } from '../shared/model.js';
 import { executarAgente } from './agente/motor.js';
@@ -56,6 +56,8 @@ import {
 import { notificarTarefa } from './nvoip.js';
 import { ErroParser, aprovarRevisao, avisarOperador, ingerir, ouvirSinaisOperador, responderImap } from './pipeline.js';
 import { assuntoECorpo, configCobrancaDoEnv, dentroDaJanela, enviarCobranca } from './cobranca.js';
+import { DemoService, registrarRotasDemo } from './demo.js';
+import { DemoStore } from './demo-store.js';
 import { configPendenciaDoEnv, detectarPendencias, iniciarTickPendencias } from './pendencia.js';
 import { assumirCasosPendentes, configOperadorDoEnv, registrarOperador, type AlvoOperador } from '../operador/index.js';
 import { criarCanalEmail } from '../operador/canais/email.js';
@@ -283,6 +285,9 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
   await store.init();
   const valorStore = new ValorStore(db, seedWs);
   await valorStore.init();
+  const demoStore = new DemoStore(db);
+  await demoStore.init();
+  const demoService = new DemoService(db, demoStore);
   // Backoffice (/#/admin): numeros liberados e aprovacao sem senha, no banco
   // e por cima do env. Le uma vez no boot; muda pela rota de admin.
   const opEnv = configOperadorDoEnv();
@@ -317,17 +322,24 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
   const corpoJsonMax = Math.ceil((limites.bytesPorArquivo * 4) / 3) + 64 * 1024;
 
   // Sessao: workspace vem so do cookie emitido pelo servidor, nunca do body.
-  // Cookie igual ao WORKSPACE_SEED e recusado: a seed nao e sessao de ninguem.
+  // UUID operacional vale pelo formato; namespace demo vale pelo formato estrito
+  // e pelo registro de sessao criado pelo servidor. Um namespace apenas bem
+  // formado ou forjado cai numa sessao UUID nova, nunca vira workspace valido.
   app.addHook('onRequest', async (req, reply) => {
     reply.header('x-content-type-options', 'nosniff');
     reply.header('referrer-policy', 'same-origin');
     if (req.url === '/api/health') return; // healthcheck da hospedagem: sem sessao
     const cookie = req.headers.cookie?.match(new RegExp(`(?:^|;\\s*)${COOKIE_WS}=([^;]+)`))?.[1];
-    const valido = cookie !== undefined && REGEX_WS.test(cookie) && cookie !== seedWs;
+    const uuidValido = cookie !== undefined && REGEX_WS.test(cookie) && cookie !== seedWs;
+    const demoValido = cookie !== undefined &&
+      analisarNamespaceDemo(cookie).valido &&
+      (await demoStore.sessaoCriada(cookie));
+    const valido = uuidValido || demoValido;
     const local = opts.workspaceLocal && ehLocalDireto(req) ? opts.workspaceLocal : undefined;
     const ws = local ?? (valido ? cookie : (opts.workspacePadrao ?? randomUUID()));
     req.workspace = ws;
-    if (cookie !== ws) {
+    const criaSessaoDemo = req.method === 'POST' && req.url.split('?')[0] === '/api/demo/sessoes';
+    if (cookie !== ws && !criaSessaoDemo) {
       const https = String(req.headers['x-forwarded-proto'] ?? req.protocol).split(',')[0]?.trim() === 'https';
       reply.header('set-cookie', `${COOKIE_WS}=${ws}; Path=/; HttpOnly; SameSite=Lax${https ? '; Secure' : ''}`);
     }
@@ -937,6 +949,7 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
   });
   registrarRotasBackoffice(app, { store, config: backoffice, senha: cfg.operadorAprovadorToken, limiteEscrita });
   registrarRotasValor(app, { store, valorStore, seedWs, limiteEscrita });
+  registrarRotasDemo(app, demoService, limiteEscrita);
 
   // Fila de revisao (RF7/T035): docs sem pedido ou extracao incerta. A sessao
   // le a propria fila e a da seed, mas so decide os proprios itens.
@@ -1247,10 +1260,11 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
     canal.fechar();
   });
   app.addHook('onClose', async () => {
+    await demoService.encerrar();
     await db.close();
   });
 
-  return { app, store, canal, operador };
+  return { app, store, canal, operador, demo: demoService };
 }
 
 // IMAP: polling so liga quando IMAP_HOST esta configurado; canal do

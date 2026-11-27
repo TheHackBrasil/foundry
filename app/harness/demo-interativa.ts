@@ -100,6 +100,9 @@ export async function criarDemonstracaoInterativa(o: {
   db?: Db;
   fatorRelogio?: number;
   pedidoId?: string;
+  // API server-side compartilha um sink loopback entre sessoes demo. Sem ele,
+  // a CLI cria e fecha um sink exclusivo como antes.
+  smtpExterno?: ServidorSmtp;
 }): Promise<DemonstracaoInterativa> {
   const namespace = o.namespace ?? criarNamespaceDemo(o.seed);
   const controleNamespace = criarControladorNamespacesDemo();
@@ -137,7 +140,8 @@ export async function criarDemonstracaoInterativa(o: {
     fonte: 'manual',
   });
 
-  const smtp = await criarServidorSmtp({ porta: 0 });
+  const smtp = o.smtpExterno ?? (await criarServidorSmtp({ porta: 0 }));
+  const smtpProprio = o.smtpExterno === undefined;
   const smtpCfg: SmtpConfig = {
     host: '127.0.0.1',
     port: smtp.porta(),
@@ -161,7 +165,15 @@ export async function criarDemonstracaoInterativa(o: {
   const passos: ResultadoEtapaDemo[] = [];
   let indice = 0;
   let cobrancaId: number | null = null;
+  let messageIdCobranca: string | null = null;
   let fechado = false;
+
+  // Com o sink SMTP compartilhado da API, a ultima mensagem pode ser de outra
+  // sessao demo. O envelope certo e o da thread gravada na cobranca.
+  const envelopeDaCobranca = () => {
+    if (!messageIdCobranca) return undefined;
+    return smtp.recebidas.find((env) => env.raw.toString('utf8').includes(messageIdCobranca!));
+  };
 
   const estado = (): EstadoDemoInterativa => ({
     namespace,
@@ -185,7 +197,8 @@ export async function criarDemonstracaoInterativa(o: {
     async cobranca() {
       const envio = await portas.cobranca.enviar(pedidoId);
       cobrancaId = envio.cobrancaId;
-      const envelope = smtp.recebidas.at(-1);
+      messageIdCobranca = envio.messageId ?? null;
+      const envelope = envelopeDaCobranca();
       const ok = envio.ok && envelope !== undefined;
       return registrar({
         etapa: 'cobranca',
@@ -204,7 +217,7 @@ export async function criarDemonstracaoInterativa(o: {
     },
 
     async resposta_insuficiente() {
-      const envelope = smtp.recebidas.at(-1);
+      const envelope = envelopeDaCobranca();
       if (!envelope) throw new Error('sem cobranca capturada no SMTP local');
       const resp = await email.responderCobranca(envelope);
       if (!resp) throw new Error('persona retorno_prometido ficou em silencio inesperadamente');
@@ -237,7 +250,7 @@ export async function criarDemonstracaoInterativa(o: {
       const avancoMs = 13 * HORA_MS;
       dominio.avancar(avancoMs);
       const relogio = usoRelogioDemo(avancoMs, o.fatorRelogio ?? 10_000);
-      const envelope = smtp.recebidas.at(-1);
+      const envelope = envelopeDaCobranca();
       if (!envelope) throw new Error('sem thread de cobranca para o retorno');
       const resp = await email.responderCobranca(envelope);
       if (!resp) throw new Error('retorno prometido nao foi composto');
@@ -342,7 +355,7 @@ export async function criarDemonstracaoInterativa(o: {
     async encerrar() {
       if (fechado) return;
       fechado = true;
-      await smtp.encerrar();
+      if (smtpProprio) await smtp.encerrar();
       if (dbProprio) await db.close();
     },
   };

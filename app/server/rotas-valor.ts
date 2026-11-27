@@ -436,7 +436,8 @@ export function registrarRotasValor(app: FastifyInstance, ctx: Ctx): void {
       horas,
       workspaceFiltro: filtro,
       seedWorkspace: ctx.seedWs,
-      incluirDemonstracao: req.query.incluirDemonstracao === '1' || ehWorkspaceDemonstracao(filtro),
+      incluirDemonstracao:
+        req.query.incluirDemonstracao === '1' || ehWorkspaceDemonstracao(filtro) || ehWorkspaceDemonstracao(req.workspace),
     });
   });
 }

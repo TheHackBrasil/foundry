@@ -7,6 +7,7 @@
 
 import { CANAIS_CONTATO, type Cobranca, type Evento } from '../shared/model.js';
 import { ehWorkspaceDemonstracao } from '../shared/namespaces.js';
+import type { ContatoTransportadora } from '../shared/transportadoras.js';
 import { smtpConfigDoEnv, criarRemetente, type Remetente, type SmtpConfig } from './smtp.js';
 import type { EscopoCobranca, LedgerStore } from './store.js';
 import { ValorStore } from './valor-store.js';
@@ -27,6 +28,28 @@ export function configCobrancaDoEnv(): ConfigCobranca {
   };
 }
 
+interface EmailTransportadoraVinculada {
+  vinculada: boolean;
+  contato: ContatoTransportadora | null;
+}
+
+// A vinculacao do CT-e escolhe a transportadora da cobranca. Quando ela
+// existe, a agenda legada por parte nao pode substituir nem completar o
+// contato dela, senao duas transportadoras no mesmo workspace se misturam.
+async function emailTransportadoraVinculada(
+  store: LedgerStore,
+  pedidoId: string,
+): Promise<EmailTransportadoraVinculada> {
+  const vinculo = (await store.eventosDoPedido(pedidoId)).reverse().find((e) => e.tipo === 'transportadora_vinculada');
+  const transportadoraId = (vinculo?.payload as { transportadoraId?: unknown } | undefined)?.transportadoraId;
+  if (typeof transportadoraId !== 'string') return { vinculada: false, contato: null };
+  const contatos = await new ValorStore(store.banco, store.workspace).contatosTransportadora(transportadoraId);
+  return {
+    vinculada: true,
+    contato: contatos.find((c) => c.canal === 'email' && !c.naoContatarIa) ?? null,
+  };
+}
+
 // A cobranca nasce mesmo sem contato de e-mail: fica pendente com o motivo
 // visivel e o operador corrige a agenda antes de enviar (RF1). casoId e o
 // caso de pendencia que pediu a cobranca (spec 0017, T705).
@@ -38,27 +61,27 @@ export async function criarCobrancaParaPendencia(
 ): Promise<{ cobranca: Cobranca; criada: boolean }> {
   // Transportadora vinculada pelo CT-e tem agenda propria; o contato dela
   // prevalece sobre a agenda legada de uma unica transportadora por parte.
-  let destinoTransportadora: string | null = null;
-  const vinculo = (await store.eventosDoPedido(pedidoId)).reverse().find((e) => e.tipo === 'transportadora_vinculada');
-  const transportadoraId = (vinculo?.payload as { transportadoraId?: unknown } | undefined)?.transportadoraId;
-  if (typeof transportadoraId === 'string') {
-    const contatos = await new ValorStore(store.banco, store.workspace).contatosTransportadora(transportadoraId);
-    destinoTransportadora = contatos.find((c) => c.canal === 'email' && !c.naoContatarIa)?.destino ?? null;
-  }
-  const email = destinoTransportadora ? null : await store.contatoDaParte('transportadora', 'email');
+  const vinculada = await emailTransportadoraVinculada(store, pedidoId);
+  const email = vinculada.vinculada ? null : await store.contatoDaParte('transportadora', 'email');
   // Sem e-mail, o contato de outro canal so explica o motivo.
-  const contato = email ?? (await store.contatoDaParte('transportadora', CANAIS_CONTATO));
+  const contato = vinculada.vinculada ? null : email ?? (await store.contatoDaParte('transportadora', CANAIS_CONTATO));
+  const destinatario = vinculada.contato?.destino ?? email?.destino ?? null;
   const r = await store.criarCobrancaPendente(
     pedidoId,
     contato?.id ?? null,
-    destinoTransportadora ?? email?.destino ?? null,
+    destinatario,
     new Date(Date.now() + expiraHoras * 3_600_000),
     casoId,
   );
-  if (r.criada && contato && !email) {
+  if (r.criada && !destinatario) {
+    const motivo = vinculada.vinculada
+      ? 'transportadora vinculada sem canal de e-mail'
+      : contato
+        ? `contato da transportadora usa ${contato.canal}, nao e-mail`
+        : 'contato da transportadora sem canal de e-mail';
     await store.atualizarCobranca(r.cobranca.id, {
       status: 'pendente_envio',
-      motivo: `contato da transportadora usa ${contato.canal}, nao e-mail`,
+      motivo,
     });
     r.cobranca = (await store.cobrancaPorId(r.cobranca.id)) ?? r.cobranca;
   }
@@ -127,20 +150,33 @@ export interface ResultadoEnvio {
   evento?: Evento;
 }
 
+function hostLoopbackEstrito(host: string): boolean {
+  return host === '127.0.0.1' || host === '::1' || host === '[::1]';
+}
+
 // Envia a cobranca pendente. Sem SMTP configurado, marca pendente_envio sem
 // erro; falha de envio vira erro_envio com o motivo, nunca retry cego.
 // smtp: config injetada (o degrau de e-mail do operador e os testes); ausente,
-// vale o env.
+// vale o env. Workspace demo nunca le o env: so aceita remetente e SMTP
+// explicitamente injetados num host loopback estrito.
 export async function enviarCobranca(
   store: LedgerStore,
   cobranca: Cobranca,
   remetente?: Remetente | null,
   smtp?: SmtpConfig | null,
 ): Promise<ResultadoEnvio> {
-  if (ehWorkspaceDemonstracao(store.workspace)) {
-    return { ok: false, status: cobranca.status, motivo: 'namespace de demonstracao nao permite efeito externo real' };
-  }
   const cfg = smtp === undefined ? smtpConfigDoEnv() : smtp;
+  if (ehWorkspaceDemonstracao(store.workspace)) {
+    const injetadoLoopback =
+      smtp !== undefined &&
+      remetente !== undefined &&
+      smtp !== null &&
+      remetente !== null &&
+      hostLoopbackEstrito(smtp.host);
+    if (!injetadoLoopback) {
+      return { ok: false, status: cobranca.status, motivo: 'namespace de demonstracao exige SMTP loopback explicitamente injetado' };
+    }
+  }
   const enviar = remetente === undefined ? (cfg ? criarRemetente(cfg) : null) : remetente;
   if (!enviar || !cfg) {
     await store.atualizarCobranca(cobranca.id, {
@@ -150,11 +186,22 @@ export async function enviarCobranca(
     return { ok: false, status: 'pendente_envio', motivo: 'SMTP nao configurado' };
   }
   // Re-resolve na hora do envio: o operador pode ter corrigido a agenda
-  // depois que a pendencia criou a cobranca sem e-mail valido.
-  const email = await store.contatoDaParte('transportadora', 'email');
-  const contato = email ?? (await store.contatoDaParte('transportadora', CANAIS_CONTATO));
-  const destinatario = email ? email.destino : cobranca.destinatario;
-  if (contato && (contato.id !== cobranca.contatoId || destinatario !== cobranca.destinatario)) {
+  // depois que a pendencia criou a cobranca sem e-mail valido. Com CT-e
+  // vinculado, apenas a agenda daquela transportadora participa da escolha.
+  const vinculada = await emailTransportadoraVinculada(store, cobranca.pedidoId);
+  const email = vinculada.vinculada ? null : await store.contatoDaParte('transportadora', 'email');
+  const contato = vinculada.vinculada ? null : email ?? (await store.contatoDaParte('transportadora', CANAIS_CONTATO));
+  const destinatario = vinculada.vinculada
+    ? vinculada.contato?.destino
+    : email ? email.destino : cobranca.destinatario;
+  if (vinculada.vinculada) {
+    if (cobranca.contatoId !== null || destinatario !== cobranca.destinatario) {
+      await store.atualizarCobranca(cobranca.id, {
+        contatoId: null,
+        destinatario: destinatario ?? null,
+      });
+    }
+  } else if (contato && (contato.id !== cobranca.contatoId || destinatario !== cobranca.destinatario)) {
     await store.atualizarCobranca(cobranca.id, {
       contatoId: contato.id,
       destinatario: destinatario ?? null,
