@@ -66,6 +66,14 @@ describe('spec 0019: compromissos de retorno (RF4-RF5)', () => {
     expect(await store.compromissosDoCaso(CHAVE, 'caso:b')).toMatchObject([{ id: c2.id }]);
   });
 
+  it('criar dentro da tx do chamador junta a dela (sem tx paralela nem deadlock)', async () => {
+    const { store } = await storeNova();
+    const c = await store.transaction((tx) =>
+      tx.criarCompromisso({ pedidoId: CHAVE, casoId: 'caso:tx', canal: 'email', venceEm: EM_7_DIAS().toISOString() }),
+    );
+    expect((await store.compromissosAbertosDoPedido(CHAVE)).map((x) => x.id)).toEqual([c.id]);
+  });
+
   it('vencerCompromissos marca e devolve uma vez; consumir marca a escalada', async () => {
     const { store } = await storeNova();
     const agora = new Date();

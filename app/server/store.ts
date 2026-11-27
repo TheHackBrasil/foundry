@@ -1106,7 +1106,11 @@ export class LedgerStore {
   }
 
   // Promessa mais nova substitui a aberta do mesmo caso (ou do pedido,
-  // quando a promessa nao aponta caso): encerra as anteriores e insere.
+  // quando a promessa nao aponta caso): encerra as anteriores e insere. O
+  // par UPDATE+INSERT vai na mesma tx sob a trava do pedido (a mesma de
+  // appendVarios): sem isso, duas promessas lidas em paralelo — uma pelo
+  // IMAP autenticado e outra pela revisao — deixam as duas abertas. Quem ja
+  // chama dentro de uma tx (aprovarRevisao) so junta a dela.
   async criarCompromisso(c: {
     pedidoId: string;
     cobrancaId?: number | null;
@@ -1116,27 +1120,30 @@ export class LedgerStore {
     evidenciaHash?: string | null;
     venceEm: string;
   }): Promise<Compromisso> {
-    await this.db.query(
-      `UPDATE compromissos SET encerrado_em = now()
-       WHERE workspace_id = $1 AND pedido_id = $2 AND encerrado_em IS NULL
-         AND caso_id IS NOT DISTINCT FROM $3`,
-      [this.workspace, c.pedidoId, c.casoId ?? null],
-    );
-    const rows = await this.db.query<Record<string, unknown>>(
-      `INSERT INTO compromissos (workspace_id, pedido_id, cobranca_id, caso_id, tentativa_chave, canal, evidencia_hash, vence_em)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
-      [
-        this.workspace,
-        c.pedidoId,
-        c.cobrancaId ?? null,
-        c.casoId ?? null,
-        c.tentativaChave ?? null,
-        c.canal,
-        c.evidenciaHash ?? null,
-        c.venceEm,
-      ],
-    );
-    return this.compromissoRow(rows[0]!);
+    return this.transaction(async (tx) => {
+      await tx.travarPedido(c.pedidoId);
+      await tx.db.query(
+        `UPDATE compromissos SET encerrado_em = now()
+         WHERE workspace_id = $1 AND pedido_id = $2 AND encerrado_em IS NULL
+           AND caso_id IS NOT DISTINCT FROM $3`,
+        [this.workspace, c.pedidoId, c.casoId ?? null],
+      );
+      const rows = await tx.db.query<Record<string, unknown>>(
+        `INSERT INTO compromissos (workspace_id, pedido_id, cobranca_id, caso_id, tentativa_chave, canal, evidencia_hash, vence_em)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
+        [
+          this.workspace,
+          c.pedidoId,
+          c.cobrancaId ?? null,
+          c.casoId ?? null,
+          c.tentativaChave ?? null,
+          c.canal,
+          c.evidenciaHash ?? null,
+          c.venceEm,
+        ],
+      );
+      return tx.compromissoRow(rows[0]!);
+    });
   }
 
   async compromissosAbertosDoPedido(pedidoId: string): Promise<Compromisso[]> {
