@@ -77,6 +77,7 @@ describe('namespace sintetico da demonstracao', () => {
   it('rejeita namespace fora da convencao no controlador', () => {
     expect(analisarNamespaceDemo('operacao-real').valido).toBe(false);
     expect(analisarNamespaceDemo('demo-sem-geracao').valido).toBe(false);
+    expect(analisarNamespaceDemo('demo-a-g1').valido).toBe(false);
     expect(() => namespaceResetado('operacao-real')).toThrow(/invalido/);
   });
 

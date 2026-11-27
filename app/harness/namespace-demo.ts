@@ -21,7 +21,7 @@ export const CONTRATO_SERVIDOR_NAMESPACE_DEMO = {
   ],
 } as const;
 
-const RE_NAMESPACE_DEMO = /^demo-[a-z0-9](?:[a-z0-9-]{0,36})-g([1-9]\d{0,3})$/;
+const RE_NAMESPACE_DEMO = /^demo-[a-z0-9][a-z0-9-]{0,34}-[a-z0-9]{1,10}-g([1-9]\d{0,3})$/;
 
 function hash36(texto: string): string {
   let h = 2166136261;
@@ -35,7 +35,7 @@ function hash36(texto: string): string {
 function slug(seed: string): string {
   const s = seed
     .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
