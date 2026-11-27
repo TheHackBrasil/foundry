@@ -51,8 +51,8 @@ export interface CanaisEscada {
 
 // Estado do compromisso de retorno da contraparte (spec 0019, RF4-RF5),
 // lido da tabela compromissos por estadoCaso: 'vigente' mantem o degrau ate
-// o prazo prometido; 'vencido' sobe uma vez; a leitura ja marcou o
-// consumo, entao o mesmo vencimento nao escala de novo.
+// o prazo prometido; 'vencido' sobe uma vez — quem decide subir consome o
+// vencimento, entao pausa ou reinicio por declaracao nao o queimam.
 export type EstadoCompromisso = 'nenhuma' | 'vigente' | 'vencido';
 
 export interface EntradaEscada extends CanaisEscada {

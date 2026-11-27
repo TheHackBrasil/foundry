@@ -187,8 +187,9 @@ export async function estadoCasoDoStore(
 
 // Compromissos de retorno (spec 0019, RF4-RF5): do caso ou do pedido sem
 // caso. Caso fechado cancela os abertos; documento novo depois da promessa
-// cumpre o retorno. Vencido e so lido uma vez pela escada (consumido_em);
-// vigente devolve o tempo ate o prazo prometido.
+// cumpre o retorno. Vencido so e consumido quando a escada decide subir
+// por ele (consumirRetornoVencido): a leitura comum deixa o aviso inteiro
+// para a pausa passar. Vigente devolve o tempo ate o prazo prometido.
 async function estadoDosCompromissos(
   s: LedgerStore,
   pedidoId: string,

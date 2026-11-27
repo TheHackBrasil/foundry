@@ -157,10 +157,11 @@ describe('spec 0019: compromisso no estado do caso', () => {
   it('vencido devolve vencido uma vez; consumido, a proxima leitura ve nenhuma', async () => {
     const { store, casoId } = await comCaso();
     await store.criarCompromisso({ pedidoId: CHAVE, casoId, canal: 'email', venceEm: HA_1H() });
-    // leitura sem consumir (espera de aprovacao): ve vencido mas nao gasta
+    // leitura sem consumir (a do laco de espera, que so decide): ve vencido
+    // e nao gasta — a pausa por revisao nao queima o aviso
     expect((await estadoCasoDoStore(store, store.workspace, CHAVE, casoId)).compromisso).toBe('vencido');
     expect((await estadoCasoDoStore(store, store.workspace, CHAVE, casoId)).compromisso).toBe('vencido');
-    // laco da escada consome: ainda devolve vencido nesta leitura
+    // o passo que efetivamente sobe consome: ainda devolve vencido nesta leitura
     expect(
       (await estadoCasoDoStore(store, store.workspace, CHAVE, casoId, { consumirRetornoVencido: true })).compromisso,
     ).toBe('vencido');
