@@ -3,6 +3,7 @@
 // eventos caso_*. Nenhum estado mutavel: reimportar a trilha reproduz tudo.
 
 import { projetarExcecoes } from './excecoes.js';
+import { entregaComprovadaAntes, eventoComprovanteValido, eventoDeclaraEntrega } from './entrega.js';
 import {
   TIPOS_DOCUMENTO,
   type Caso,
@@ -104,11 +105,16 @@ export function projetarCasos(eventos: Evento[]): Caso[] {
           texto: typeof p.texto === 'string' ? p.texto : undefined,
           em: ev.ts,
         };
-        // confirmar fecha; contestar devolve para o operador decidir e
-        // zera o fechamento anterior — contestado nao conta como resolvido.
-        caso.status = caso.ultimaRespostaParceiro.acao === 'contestar' ? 'contestado' : 'resolvido';
-        if (caso.status === 'resolvido') caso.resolvidoEm = ev.ts;
-        else caso.resolvidoEm = undefined;
+        // Contestar devolve para o operador. Confirmar nao cria prova: em
+        // pendencia de entrega, so resolve se um comprovante valido ja estiver
+        // vinculado; sem isso fica registrada apenas a ciencia/declaracao.
+        if (caso.ultimaRespostaParceiro.acao === 'contestar') {
+          caso.status = 'contestado';
+          caso.resolvidoEm = undefined;
+        } else if (caso.pendencia?.motivo !== 'entrega_sem_confirmacao' || entregaComprovadaAntes(eventos, caso.id, ev.seq ?? 0)) {
+          caso.status = 'resolvido';
+          caso.resolvidoEm = ev.ts;
+        }
         break;
     }
   }
@@ -119,8 +125,8 @@ export function projetarCasos(eventos: Evento[]): Caso[] {
 // IA e sem analista, quando um caso de pendencia acabou.
 // - sem_atualizacao fecha com declaracao aceita (status_declarado no
 //   ledger, com algum campo declarado) posterior ao caso;
-// - entrega_sem_confirmacao fecha so com status 'entregue' declarado por
-//   algum documento posterior ao caso.
+// - entrega_sem_confirmacao exige declaracao de entrega e comprovante valido
+//   vinculado; a ciencia isolada nunca fecha a pendencia.
 // "Posterior" conta pela seq da cadeia, a partir da abertura ou da ultima
 // reabertura: o analista que reabre um caso nao o ve fechar de novo pelo
 // mesmo documento. Outros motivos e divergencias nao fecham pelo motor.
@@ -153,15 +159,22 @@ function fecha(regra: RegraFechamento, ev: Evento): boolean {
 function inicioDosCasos(eventos: Evento[]): Map<string, number> {
   const desde = new Map<string, number>();
   const resolvido = new Set<string>();
+  const motivoPorCaso = new Map<string, string>();
   for (const ev of eventos) {
     const id = ev.tipo === 'pendencia_aberta' ? `${ev.pedidoId}:${ev.seq}` : (ev.payload as PayloadCaso).casoId;
     if (ev.tipo === 'pendencia_aberta' && typeof id === 'string') {
       desde.set(id, ev.seq ?? 0);
       resolvido.delete(id);
+      motivoPorCaso.set(id, String((ev.payload as PayloadCaso).motivo ?? ''));
       continue;
     }
     if (typeof id !== 'string' || !desde.has(id)) continue;
-    if (ev.tipo === 'caso_resolvido' || (ev.tipo === 'caso_resposta_parceiro' && (ev.payload as PayloadCaso).acao !== 'contestar')) {
+    const confirmacaoSemProva =
+      ev.tipo === 'caso_resposta_parceiro' &&
+      (ev.payload as PayloadCaso).acao === 'confirmar' &&
+      motivoPorCaso.get(id) === 'entrega_sem_confirmacao' &&
+      !entregaComprovadaAntes(eventos, id, ev.seq ?? 0);
+    if (ev.tipo === 'caso_resolvido' || (ev.tipo === 'caso_resposta_parceiro' && (ev.payload as PayloadCaso).acao !== 'contestar' && !confirmacaoSemProva)) {
       resolvido.add(id);
     } else if (ev.tipo === 'caso_reaberto' || (ev.tipo === 'caso_recorrencia' && resolvido.has(id)) || (ev.tipo === 'caso_resposta_parceiro' && (ev.payload as PayloadCaso).acao === 'contestar')) {
       desde.set(id, ev.seq ?? 0);
@@ -182,6 +195,14 @@ export function fechamentosDoMotor(eventos: Evento[]): FechamentoMotor[] {
     const regra = regraDoMotivo(caso.pendencia?.motivo);
     const inicio = desde.get(caso.id);
     if (!regra || inicio === undefined) continue;
+    if (regra === 'entrega_confirmada') {
+      const declaracao = eventos.find((ev) => ev.pedidoId === caso.pedidoId && (ev.seq ?? 0) > inicio && eventoDeclaraEntrega(ev));
+      const comprovante = eventos.find((ev) => ev.pedidoId === caso.pedidoId && (ev.seq ?? 0) > inicio && eventoComprovanteValido(ev, caso.id));
+      if (declaracao && comprovante) {
+        out.push({ casoId: caso.id, regra, seqDocumento: Math.max(declaracao.seq ?? 0, comprovante.seq ?? 0) });
+      }
+      continue;
+    }
     const doc = eventos.find(
       (ev) => ev.pedidoId === caso.pedidoId && (ev.seq ?? 0) > inicio && fecha(regra, ev),
     );
