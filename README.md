@@ -119,6 +119,15 @@ da call em [`docs/`](docs/).
   fiscal; `.xlsx` entra por worker blindado com mapeamento de layout
   proposto pela LLM e aprovado em revisão. O modelo propõe, o ledger
   decide e registra.
+- **Operação de exceções** (specs 0010, 0011 e 0019): pendências viram
+  casos, cobranças por e-mail e revisão humana. Respostas automáticas,
+  sem informação, promessas de retorno e status informado têm destinos
+  separados; exceções equivalentes são consolidadas por identidade
+  canônica sem reescrever o ledger.
+- **Operador e harness local** (specs 0018 e 0019): o operador conduz
+  contato por escada com aprovação humana para WhatsApp e ligação. A
+  harness local simula a transportadora por SMTP/IMAP e voz de teste,
+  com cenários reproduzíveis e dados sintéticos rotulados.
 - **Pitch:** v10 publicado na
   [release `pitch-v10`](https://github.com/TheHackBrasil/foundry/releases/tag/pitch-v10)
   (D-014); o vídeo do produto (regulamento 7.3) segue na fila para 30/11.
@@ -133,10 +142,9 @@ da call em [`docs/`](docs/).
 
 | Caminho | O que tem |
 |---|---|
-| [`app/`](app/) | MVP da camada de coordenação: `shared`, `server`, `web`, `contracts`, `seed` (um dono por pasta) |
+| [`app/`](app/) | Produto da camada de coordenação: `shared`, `server`, `operador`, `harness`, `web`, `contracts`, `seed` |
 | [`docs/`](docs/) | Pesquisa e escopo: plano do MVP, resumo e transcrição da call, fontes e contatos, dossiê da visão de arco |
 | [`site/`](site/) | Site do diário (Astro + TypeScript) |
-| [`app/`](app/) | MVP da camada (spec 0004): API de eventos, ledger verificável, torre de controle, contratos |
 | [`slides/`](slides/) | Deck de descoberta preparado para a call Enviagora |
 | [`specs/`](specs/) | Specs de cada mudança não trivial; a `0004` guarda o plano e os briefs das frentes |
 | [`PRODUCT.md`](PRODUCT.md) · [`DECISIONS.md`](DECISIONS.md) · [`BACKLOG.md`](BACKLOG.md) · [`RULES.md`](RULES.md) | Produto, log de decisões, fila de trabalho, regras da competição |

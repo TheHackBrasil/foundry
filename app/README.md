@@ -1,30 +1,151 @@
-# app/: MVP da camada de coordenação
+# app/: produto Forseti
 
-Demonstração funcional da spec 0004: a camada lê os documentos que
-cada parceiro já produz (XML de NF-e, CT-e, CC-e, e-mail, planilha),
-monta um registro único do pedido em cadeia de hashes e, quando duas
-fontes divergem (atraso, peso, volumes, status), propaga a tarefa que
-cabe a cada parte em tempo real. O histórico é verificável e o resumo
-é ancorado numa blockchain pública de teste.
+O app é a camada de coordenação do Forseti. Ele lê documentos que cada
+parte já produz, monta um ledger por pedido, compara as versões e abre
+exceções consolidadas. Quando uma pendência precisa de resposta, o sistema
+cobra a transportadora, classifica o que volta e separa três fatos: a
+mensagem chegou, a coleta foi satisfeita e a exceção foi resolvida.
 
-**Status:** em construção. Plano, tasks e briefs das frentes em
-[`../specs/0004-mvp-atraso-propagado/`](../specs/0004-mvp-atraso-propagado/spec.md);
-fila em `../BACKLOG.md` (item 8).
+Status em 27/11/2026: uso local e demo pública já existem, mas esta rodada
+não inclui deploy. O operador automático existe com limites explícitos; a
+harness local simula a contraparte sem usar pessoas, credenciais ou
+fornecedores reais.
 
 ## Partes
 
 | Pasta | Papel |
 |---|---|
-| `shared/` | Tipos e regras puras: modelo canônico, cadeia de hashes, detecção de divergência, tabela de propagação |
-| `server/` | API REST (Fastify) + Postgres append-only (trigger anti UPDATE/DELETE) + SSE + cliente ethers da âncora |
-| `server/ingest/` | Parsers: NF-e, CT-e, eventos fiscais (CC-e), CSV, e-mail (.eml), caixa IMAP, PDF por LLM com revisão |
-| `web/` | Painel de alertas por papel (Vite + React): upload, propagação ao vivo, linha do tempo, fila de revisão |
-| `contracts/` | `FoundryAnchor.sol` (âncora Merkle) em Hardhat, Base Sepolia |
-| `seed/` | Corpus de XMLs sintéticos coerentes (mesma chave, CNPJ fictício), rotulado |
+| `shared/` | Tipos e regras puras: modelo canônico, projeção, divergências, casos, resposta da contraparte e consolidação de exceções |
+| `server/` | API REST, Postgres append-only, SSE, ingestão, revisão, cobrança por e-mail, métricas e comprovantes |
+| `server/ingest/` | Parsers de NF-e, CT-e, eventos fiscais, CSV, `.eml`, IMAP, PDF e `.xlsx` |
+| `operador/` | Fluxo DBOS da escada de contato, aprovação humana, MCP interno e adaptadores de canal |
+| `harness/` | Transportadora simulada local: domínio evolutivo, SMTP/IMAP reais de teste, cenários e relatório sintético |
+| `web/` | Interface da torre, entrada permanente, operação de casos, revisão e admin |
+| `contracts/` | Contrato `FoundryAnchor.sol` da âncora Merkle na Base Sepolia |
+| `seed/` | Corpus sintético coerente, rotulado |
 
-## Rodando
+## Setup local
 
-Quando a fase 1 fechar: `docker compose up -d` (Postgres) mais
-`npm install` em `app/`, `npm run dev` (server mais web) e
-`npm run seed`. Contrato de execução e roteiro de demo no `plan.md` e
-`tasks.md` da spec 0004.
+Requisitos: Node compatível com o `package-lock`, npm e Docker para o
+Postgres local. Não use o Postgres nem credenciais de produção.
+
+```bash
+cd app
+docker compose up -d
+cp .env.example .env
+npm install
+npm --prefix web install
+npm run seed
+npm run dev:all
+```
+
+`DATABASE_URL` é obrigatória. Com o compose padrão ela é
+`postgres://foundry:foundry@localhost:5432/foundry`. `npm run dev` sobe só
+o servidor; `npm run dev:all` sobe servidor e web. O servidor também serve
+`app/web/dist` depois do build.
+
+O arquivo `.env` é ignorado pelo git. `.env.example` documenta os limites,
+o operador, SMTP/IMAP, LLM, Nvoip, âncora, Retell e os kill-switches da
+demo. `SEED_ON_BOOT=1` aplica a seed no boot. `MAX_WRITING_WORKSPACES=0`
+bloqueia toda primeira escrita e funciona como kill-switch.
+
+## Testes e verificação
+
+```bash
+cd app
+npm run typecheck
+npx vitest run shared server operador --maxWorkers=3
+npm --prefix web run typecheck
+npm --prefix web run test
+npm --prefix web run build
+npx tsc -p harness/tsconfig.json --noEmit
+npx vitest run --config harness/vitest.config.ts
+```
+
+`npm test` cobre `shared`, `server`, `operador` e a suíte web. A harness
+fica de fora por usar servidores locais de transporte; rode os dois
+comandos dela separadamente. Testes de DBOS que precisam de Postgres real
+pulam quando a variável de banco de teste não existe.
+
+Na raiz do repo:
+
+```bash
+node --check scripts/repo-guard.mjs
+node scripts/repo-guard.mjs
+node scripts/prose-evals.mjs
+```
+
+## Canais disponíveis
+
+| Canal | Estado |
+|---|---|
+| Upload pela web | Disponível para XML, CSV, `.xlsx`, PDF e `.eml` |
+| IMAP/SMTP | Disponível quando configurado; use caixa de teste |
+| WhatsApp e ligação do operador | Só com operador habilitado, destinos permitidos e aprovação conforme a política |
+| Webhook de saída | Disponível pela agenda de contatos |
+| Âncora pública de teste | Opcional, na Base Sepolia |
+| Harness local | Simula a contraparte em SMTP/IMAP e voz de teste, sem fornecedor real |
+
+Sem credenciais externas, nada sai para a rede. O operador fica desligado
+por padrão (`OPERADOR_ATIVO=0`) e só age nos workspaces permitidos.
+
+## Operador x harness
+
+O operador é parte do produto. Ele abre uma escada por caso, registra cada
+passo no ledger e pede aprovação humana antes de WhatsApp ou ligação. A
+harness não é o produto falando sozinho: ela é a contraparte simulada do
+outro lado da linha. Ela usa os mesmos transportes locais para responder
+como uma transportadora responderia.
+
+A harness tem cenários nomeados: `cooperativa`, `retorno_prometido`,
+`silenciosa`, `contraditoria` e `entrega_sem_comprovante`. O domínio da
+carga evolui por tempo e eventos. A contraparte tem livros separados para
+o fato físico, o que ela sabe e o que ela declarou. O relatório JSONL leva
+`runId`, cenário, seed, commit, esperado, observado, evidências e rótulo
+de dado sintético.
+
+Rodar a suíte reproduzível da harness:
+
+```bash
+cd app
+npx vitest run --config harness/vitest.config.ts
+```
+
+Rodar a contraparte no terminal:
+
+```bash
+cd app
+npx tsx harness/harness.ts --cenario retorno_prometido --seed demo-1 --namespace ws-demo --relatorio /tmp/forseti-harness-demo.jsonl
+```
+
+O comando imprime as variáveis SMTP/IMAP que o app deve usar. Sem
+`--upload`, a resposta fica na caixa IMAP local. Com `--upload` e o cookie
+da sessão, o `.eml` também entra pela borda HTTP real. O adaptador de voz
+de teste usa o contrato do operador, mas substitui fornecedor, telefonia e
+modelo de voz; ele não valida Retell, LLM nem voz real.
+
+## Exemplo reproduzível mínimo
+
+A suíte da harness é o exemplo completo que não depende de credenciais:
+
+```bash
+cd app
+npx vitest run --config harness/vitest.config.ts
+```
+
+Ela executa localmente pendência, cobrança, SMTP sink, resposta da
+contraparte, classificação, revisão, compromisso de retorno, timeout e
+fechamento pelo motor. O cenário DBOS completo usa Postgres real quando a
+variável de teste está disponível; sem ela, esse cenário é pulado e o
+resto continua executando.
+
+## Limites restantes
+
+- A harness não prova fornecedor real, LLM real nem voz real.
+- A entidade transportadora ainda não existe no modelo do pedido.
+- Redespacho, OCOREN e portal com login ficam fora desta entrega.
+- O comprovante público é JSON verificável, não uma página HTML.
+- Deploy, túnel e credenciais reais são operação manual fora dos testes.
+
+Mais contexto de produto nas specs `specs/0010` a `specs/0019` e na fila
+`../BACKLOG.md`.
