@@ -91,7 +91,7 @@ async function main(): Promise<void> {
         cenario: o.cenario,
         seed: o.seed,
         namespace: o.namespace,
-        esperado: cenario.esperado.verificacoes.map((v, i) => ({ nome: `v${i + 1}`, esperado: v })),
+        esperado: cenario.esperado.verificacoes.map((v, i) => ({ nome: `v${i + 1}`, esperado: v.esperado })),
       })
     : null;
 
@@ -152,6 +152,16 @@ async function main(): Promise<void> {
 
   const encerrar = (): void => {
     if (rel && o.relatorio) {
+      // RF27: cada esperado sai com o observado medido nos livros do
+      // dominio e nas respostas compostas. O que a execucao nao exerceu
+      // (a voz, por exemplo) sai como falha com a razao no observado —
+      // nunca como aprovado nem omitido.
+      const obs = { dominio, respostas: adaptador.respostas };
+      const evidencias = adaptador.respostas.map((m) => ({ tipo: 'mensagem' as const, ref: m.messageId }));
+      for (const [i, v] of cenario.esperado.verificacoes.entries()) {
+        const r = v.avaliar(obs);
+        rel.verificar({ nome: `v${i + 1}`, esperado: v.esperado, ok: r.ok, observado: r.observado, evidencias });
+      }
       rel.exportar(o.relatorio);
       log(`relatorio em ${o.relatorio}`);
     }
