@@ -1,58 +1,69 @@
-// Orquestrador da transportadora simulada (frente harness-transp): sobe o
-// SMTP sink e a caixa IMAP TLS, aplica o roteiro nomeado e fecha o loop da
-// demo pelas bordas reais (SMTP de entrada, IMAP de saida). Zero acoplamento
-// interno: env vars que o app ja le apontam para estas portas.
+// Orquestrador da contraparte simulada (frente harness, spec 0019): sobe o
+// SMTP sink e a caixa IMAP TLS, aplica o cenario nomeado sobre o modelo de
+// dominio e fecha o loop da demo pelas bordas reais (SMTP de entrada, IMAP
+// de saida). Com --relatorio <arq>, cada resposta vira linha JSONL com
+// runId, cenario, seed e rotulo de dado sintetico.
 //
-// Uso: npx tsx harness/harness.ts --cenario evasiva
+// Uso: npx tsx harness/harness.ts --cenario retorno_prometido --seed demo-1
 // Env que o app precisa (impresso no boot):
 //   SMTP_HOST=127.0.0.1 SMTP_PORT=<smtp> SMTP_FROM=sistema@forseti.local
 //   IMAP_HOST=localhost IMAP_PORT=<imap> IMAP_USER=caixa IMAP_PASS=caixa
 //   NODE_EXTRA_CA_CERTS=<cert.pem gerado>
 
-import { comporResposta, lerCobranca } from './mensagens.js';
-import { EstadoPersonas, decidir } from './personas.js';
-import { NOMES_CENARIOS, roteiro } from './cenarios.js';
+import { criarAdaptadorEmail } from './adaptadores.js';
+import { criarCenario, NOMES_CENARIOS } from './cenarios.js';
+import { iniciarRelatorio } from './relatorio.js';
 import { criarServidorImap, type ServidorImap } from './servidor-imap.js';
 import { criarServidorSmtp, type EnvelopeSmtp } from './servidor-smtp.js';
 import { garantirCertificado } from './tls-dev.js';
 
 interface OpcoesCli {
   cenario: string;
+  seed: string;
+  namespace: string;
   smtpPorta: number;
   imapPorta: number;
   semImap: boolean;
   atrasoMs: number | null;
   upload: string | null; // URL /api/ingest para entrega alternativa
   workspace: string | null; // cookie foundry_ws do upload
+  relatorio: string | null; // caminho .jsonl de saida
 }
 
 function args(argv: string[]): OpcoesCli {
   const o: OpcoesCli = {
-    cenario: 'evasiva',
+    cenario: 'retorno_prometido',
+    seed: `demo-${Date.now().toString(36)}`,
+    namespace: `ws-${Date.now().toString(36)}`,
     smtpPorta: 2525,
     imapPorta: 10993,
     semImap: false,
     atrasoMs: null,
     upload: null,
     workspace: null,
+    relatorio: null,
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     const proximo = () => argv[++i];
     if (a === '--cenario') o.cenario = proximo()!;
+    else if (a === '--seed') o.seed = proximo()!;
+    else if (a === '--namespace') o.namespace = proximo()!;
     else if (a === '--smtp-porta') o.smtpPorta = Number(proximo());
     else if (a === '--imap-porta') o.imapPorta = Number(proximo());
     else if (a === '--sem-imap') o.semImap = true;
     else if (a === '--atraso-ms') o.atrasoMs = Number(proximo());
     else if (a === '--upload') o.upload = proximo()!;
     else if (a === '--workspace') o.workspace = proximo()!;
-    else if (a === '--roteiros') {
+    else if (a === '--relatorio') o.relatorio = proximo()!;
+    else if (a === '--cenarios' || a === '--roteiros') {
       console.log(NOMES_CENARIOS.join('\n'));
       process.exit(0);
     } else if (a === '--ajuda' || a === '--help') {
       console.log(
-        'uso: tsx harness/harness.ts [--cenario cooperativa|evasiva|silenciosa] ' +
-          '[--smtp-porta 2525] [--imap-porta 10993] [--sem-imap] [--atraso-ms N] ' +
+        `uso: tsx harness/harness.ts [--cenario ${NOMES_CENARIOS.join('|')}] ` +
+          '[--seed S] [--namespace N] [--smtp-porta 2525] [--imap-porta 10993] ' +
+          '[--sem-imap] [--atraso-ms N] [--relatorio saida.jsonl] ' +
           '[--upload http://localhost:3000/api/ingest --workspace <uuid>]',
       );
       process.exit(0);
@@ -67,13 +78,25 @@ const esperar = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, 
 
 async function main(): Promise<void> {
   const o = args(process.argv.slice(2));
-  const r = roteiro(o.cenario);
-  const estado = new EstadoPersonas();
+  const cenario = criarCenario(o.cenario, { seed: o.seed, namespace: o.namespace });
+  const dominio = cenario.transportadora.dominio;
+  const adaptador = criarAdaptadorEmail({
+    transportadora: cenario.transportadora,
+    remetente: cenario.remetente,
+  });
   const log = (m: string): void => console.log(`harness: ${m}`);
+  const rel = o.relatorio
+    ? iniciarRelatorio({
+        runId: dominio.ids.proximo('run'),
+        cenario: o.cenario,
+        seed: o.seed,
+        namespace: o.namespace,
+        esperado: cenario.esperado.verificacoes.map((v, i) => ({ nome: `v${i + 1}`, esperado: v })),
+      })
+    : null;
 
   // Entrega alternativa pela borda HTTP real (POST /api/ingest): cobre o
-  // workspace da sessao que envia — precisa do cookie foundry_ws (com
-  // WORKSPACE_LOCAL todos os navegadores locais dividem o mesmo).
+  // workspace da sessao que envia — precisa do cookie foundry_ws.
   const entregarUpload = async (raw: Buffer): Promise<void> => {
     if (!o.upload) return;
     const res = await fetch(o.upload, {
@@ -97,40 +120,26 @@ async function main(): Promise<void> {
   }
 
   const aoReceber = async (env: EnvelopeSmtp): Promise<void> => {
-    const cb = await lerCobranca(env.de, env.para, env.raw);
-    const chave = cb.pedidoId ?? cb.lida.cabecalho.messageId ?? `sem-id-${cb.recebidaEm.getTime()}`;
-    const sequencia = estado.proximaSequencia(chave);
-    log(
-      `cobranca recebida: de=${env.de} para=${env.para.join(',')} ` +
-        `pedido=${cb.pedidoId ?? '?'} msgid=${cb.lida.cabecalho.messageId ?? '?'} thread#${sequencia}`,
-    );
-    const decisao = decidir(r, { sequencia, pedidoId: cb.pedidoId, agora: new Date() });
-    if (decisao.tipo === 'silencio') {
-      log('persona silenciosa: sem resposta (a escada sobe)');
+    log(`cobranca recebida: de=${env.de} para=${env.para.join(',')}`);
+    const atraso = o.atrasoMs ?? 1_500;
+    if (atraso > 0) await esperar(atraso);
+    const resp = await adaptador.responderCobranca(env);
+    if (!resp) {
+      log('persona em silencio: sem resposta (a escada sobe)');
+      rel?.marcar('cobranca recebida; persona decidiu silencio');
       return;
     }
-    const atraso = o.atrasoMs ?? r.atrasoRespostaMs;
-    if (atraso > 0) await esperar(atraso);
-    const resp = comporResposta({
-      de: r.remetente,
-      para: env.de,
-      assuntoOriginal: cb.lida.cabecalho.assunto,
-      inReplyTo: cb.lida.cabecalho.messageId,
-      references: cb.lida.cabecalho.references,
-      corpo: decisao.corpo,
-      dominio: r.dominio,
-      sequencia,
-    });
+    rel?.marcar(`resposta composta ${resp.messageId}`);
     if (imap) {
       const dep = imap.depositar(resp.raw);
-      log(`resposta depositada na caixa (uid ${dep.uid}, thread#${sequencia})`);
+      log(`resposta depositada na caixa (uid ${dep.uid}, ${resp.messageId})`);
     }
     await entregarUpload(resp.raw);
   };
 
   const smtp = await criarServidorSmtp({ porta: o.smtpPorta, aoReceber, log });
-  log(`smtp em 127.0.0.1:${smtp.porta()} — cenario "${r.nome}" (${r.remetente})`);
-  log(`verdade do roteiro: ${r.verdade.statusReal}, previsao real hoje+${r.verdade.previsaoRealDias} (${r.verdade.motivoReal})`);
+  log(`smtp em 127.0.0.1:${smtp.porta()} — cenario "${cenario.nome}" seed "${o.seed}"`);
+  log(`fato do dominio: ${dominio.fato.status}, previsao real ${dominio.fato.previsaoIso ?? '?'} (${dominio.fato.motivoAtraso ?? 'sem ocorrencia'})`);
   console.log('');
   console.log('Env para o app (app/.env):');
   console.log(`  SMTP_HOST=127.0.0.1 SMTP_PORT=${smtp.porta()} SMTP_FROM=sistema@forseti.local SMTP_DOMAIN=forseti.local`);
@@ -142,6 +151,10 @@ async function main(): Promise<void> {
   console.log('');
 
   const encerrar = (): void => {
+    if (rel && o.relatorio) {
+      rel.exportar(o.relatorio);
+      log(`relatorio em ${o.relatorio}`);
+    }
     void smtp.encerrar().then(() => imap?.encerrar()).then(() => process.exit(0));
   };
   process.once('SIGINT', encerrar);

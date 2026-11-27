@@ -43,6 +43,8 @@ export interface OpcoesResposta {
   dominio: string; // dominio do Message-ID da resposta
   sequencia: number; // sufixo unico por resposta da sessao
   data?: Date;
+  // Message-ID explicito (seed-reproduzivel); padrao: aleatorio.
+  messageId?: string;
 }
 
 export interface RespostaComposta {
@@ -105,7 +107,8 @@ function assuntoRe(original: string | undefined): string {
 // simulacao sem poluir o corpo (A7): o parser nao guarda cabecalho (RF27),
 // mas a evidencia .eml guardada por hash fica distinguivel de um e-mail real.
 export function comporResposta(o: OpcoesResposta): RespostaComposta {
-  const messageId = `<resp.${o.sequencia}.${randomBytes(6).toString('hex')}@${o.dominio}>`;
+  const messageId =
+    o.messageId ?? `<resp.${o.sequencia}.${randomBytes(6).toString('hex')}@${o.dominio}>`;
   const referencias = [...(o.references ?? []), ...(o.inReplyTo ? [o.inReplyTo] : [])];
   const linhas = [
     `From: ${o.de}`,
