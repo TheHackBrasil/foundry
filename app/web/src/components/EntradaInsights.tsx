@@ -16,8 +16,13 @@ import { comporFilaTrabalho, atrasoTexto, type ItemTrabalho, type AvisoConfig } 
 import { chaveCurta, formatarMomento } from '../format.ts';
 import { listarCasos, listarCobrancas, listarCompromissos, listarMetricas, listarPlanos } from '../operacao/api.ts';
 import type { CasoLista, CobrancaLista, CompromissoLista } from '../operacao/dominio.ts';
+import { listarFilaOperacional, type FilaOperacionalResposta } from '../valor/api.ts';
+import { adaptarFilaServidor } from '../valor/fila.ts';
 import { useMovimentoReduzido } from '../shaders/index.ts';
 import { IconeMais, IconePausa, IconeRetomar, IconeSeta } from './icones.tsx';
+import { DemoInterativa } from './DemoInterativa.tsx';
+import { PrimeiroUso } from './PrimeiroUso.tsx';
+import { ResultadosAuditaveis } from './ResultadosAuditaveis.tsx';
 import '../insights.css';
 
 export interface EntradaInsightsProps {
@@ -77,6 +82,7 @@ function paraFonte<T>(r: PromiseSettledResult<T>, prev: Fonte<T>): Fonte<T> {
 }
 
 interface FontesMesa {
+  filaServidor: Fonte<FilaOperacionalResposta>;
   casos: Fonte<CasoLista[]>;
   metricas: Fonte<Metricas>;
   cobrancas: Fonte<CobrancaLista[]>;
@@ -86,6 +92,7 @@ interface FontesMesa {
 }
 
 const ROTULO_FONTE: Record<keyof FontesMesa, string> = {
+  filaServidor: 'a fila priorizada pelo servidor',
   casos: 'a fila de casos',
   metricas: 'as métricas',
   cobrancas: 'as cobranças',
@@ -180,25 +187,37 @@ function FilaTrabalhoSecao({
   fontesMesa,
   aguardando,
   agoraIso,
+  usandoServidor,
 }: {
   itens: ItemTrabalho[];
   fontesMesa: FontesMesa;
   aguardando: boolean;
   agoraIso: string;
+  usandoServidor: boolean;
 }) {
-  const fontesFila: Array<keyof FontesMesa> = ['revisao', 'planos', 'casos', 'cobrancas', 'compromissos'];
-  const carregando = fontesFila.some((f) => fontesMesa[f].estado === 'carregando') && itens.length === 0;
-  const falhas = fontesFila
-    .map((f) => ({ nome: ROTULO_FONTE[f], f: fontesMesa[f] }))
-    .filter(({ f }) => f.estado === 'erro' || (f.estado === 'ok' && f.aviso))
-    .map(({ nome, f }) =>
-      f.estado === 'erro'
-        ? `Não foi possível ler ${nome}.`
-        : f.estado === 'ok' && f.aviso
-          ? `${nome.charAt(0).toUpperCase()}${nome.slice(1)}: ${f.aviso}`
-          : '',
-    )
-    .filter(Boolean);
+  const fontesApoio: Array<keyof FontesMesa> = ['revisao', 'planos', 'casos', 'cobrancas', 'compromissos'];
+  const fontePrincipalCarregando = fontesMesa.filaServidor.estado === 'carregando';
+  const carregando = fontePrincipalCarregando && itens.length === 0;
+  const falhasServidor =
+    fontesMesa.filaServidor.estado === 'erro'
+      ? [`Não foi possível ler ${ROTULO_FONTE.filaServidor}. A lista abaixo é o recorte local de segurança, montado com as fontes disponíveis, e pode divergir da prioridade oficial.`]
+      : fontesMesa.filaServidor.estado === 'ok' && fontesMesa.filaServidor.aviso
+        ? [`${ROTULO_FONTE.filaServidor}: ${fontesMesa.filaServidor.aviso}`]
+        : [];
+  const falhasApoio = usandoServidor
+    ? []
+    : fontesApoio
+        .map((f) => ({ nome: ROTULO_FONTE[f], f: fontesMesa[f] }))
+        .filter(({ f }) => f.estado === 'erro' || (f.estado === 'ok' && f.aviso))
+        .map(({ nome, f }) =>
+          f.estado === 'erro'
+            ? `Não foi possível ler ${nome}.`
+            : f.estado === 'ok' && f.aviso
+              ? `${nome.charAt(0).toUpperCase()}${nome.slice(1)}: ${f.aviso}`
+              : '',
+        )
+        .filter(Boolean);
+  const falhas = [...falhasServidor, ...falhasApoio];
 
   return (
     <section className="mesa-fila" aria-label="Fila de trabalho por prioridade">
@@ -216,7 +235,7 @@ function FilaTrabalhoSecao({
         <p className="meta">
           {aguardando
             ? 'Carregando a fila de pedidos…'
-            : fontesFila.some((f) => fontesMesa[f].estado === 'erro')
+            : fontesMesa.filaServidor.estado === 'erro' || (!usandoServidor && fontesApoio.some((f) => fontesMesa[f].estado === 'erro'))
               ? 'Parte da fila não pôde ser lida. O que aparece acima é só o que falhou; tente atualizar.'
               : 'Nada esperando decisão ou ação. Quando uma divergência, revisão ou retorno vencido aparecer, entra aqui.'}
         </p>
@@ -500,6 +519,7 @@ export function EntradaInsights({
   const [apresentacao, setApresentacao] = useState(false);
   const [visto, setVisto] = useState(jaViu);
   const [fontes, setFontes] = useState<FontesMesa>({
+    filaServidor: { estado: 'carregando' },
     casos: { estado: 'carregando' },
     metricas: { estado: 'carregando' },
     cobrancas: { estado: 'carregando' },
@@ -514,7 +534,8 @@ export function EntradaInsights({
   // Cada fonte cai no próprio estado: parcial explícito, nunca tela quebrada.
   const carregar = useCallback(async () => {
     const seq = ++fetchSeq.current;
-    const [rCasos, rMetricas, rCobrancas, rCompromissos, rRevisao] = await Promise.allSettled([
+    const [rFilaServidor, rCasos, rMetricas, rCobrancas, rCompromissos, rRevisao] = await Promise.allSettled([
+      listarFilaOperacional(),
       listarCasos(),
       listarMetricas(),
       listarCobrancas(),
@@ -552,6 +573,12 @@ export function EntradaInsights({
                 : {}),
             };
       return {
+        filaServidor: paraFonte(
+          rFilaServidor.status === 'fulfilled'
+            ? { status: 'fulfilled', value: rFilaServidor.value }
+            : { status: 'rejected', reason: rFilaServidor.reason },
+          prev.filaServidor,
+        ),
         casos: paraFonte(
           rCasos.status === 'fulfilled'
             ? { status: 'fulfilled', value: rCasos.value.casos }
@@ -620,6 +647,21 @@ export function EntradaInsights({
     [casos, cobrancas],
   );
 
+  const usandoServidor = fontes.filaServidor.estado === 'ok';
+  const filaServidor = useMemo(
+    () =>
+      fontes.filaServidor.estado === 'ok'
+        ? adaptarFilaServidor(fontes.filaServidor.dados.itens, fontes.filaServidor.dados.avisosConfiguracao)
+        : { itens: [], avisos: [] },
+    [fontes.filaServidor],
+  );
+  const filaVisivel = usandoServidor ? filaServidor.itens : trabalho.fila;
+  const avisosVisiveis = usandoServidor
+    ? filaServidor.avisos
+    : trabalho.avisoConfig
+      ? [trabalho.avisoConfig]
+      : [];
+
   const insights = useMemo(() => comporInsights(pedidos, casos, metricas), [pedidos, casos, metricas]);
 
   const abrirApresentacao = useCallback(() => {
@@ -672,14 +714,21 @@ export function EntradaInsights({
         />
       )}
 
-      {trabalho.avisoConfig && <AvisoConfiguracao aviso={trabalho.avisoConfig} />}
+      {avisosVisiveis.map((aviso) => (
+        <AvisoConfiguracao key={`${aviso.titulo}-${aviso.cta.href}`} aviso={aviso} />
+      ))}
 
       <FilaTrabalhoSecao
-        itens={trabalho.fila}
+        itens={filaVisivel}
         fontesMesa={fontes}
         aguardando={aguardando}
         agoraIso={new Date().toISOString()}
+        usandoServidor={usandoServidor}
       />
+
+      <PrimeiroUso pedidos={pedidos} casos={casos} revisao={revisao} aoEnviarDocumento={aoEnviarDocumento} />
+      <DemoInterativa aoAnunciar={aoAnunciar} />
+      <ResultadosAuditaveis />
 
       <div className="mesa-secundarias">
         <details className="mesa-sec-recolhivel">
