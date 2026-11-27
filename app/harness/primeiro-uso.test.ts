@@ -23,7 +23,7 @@ describe('primeiro uso real local', () => {
       expect(r.contato.destino).toBe('ops@transp-sim.dev');
       expect(r.revisaoAmbigua.motivo).toBe('pedido_desconhecido');
       expect(r.revisaoAmbigua.decisao).toBe('descartado');
-      expect(['volumes', 'pesoKg']).toContain(r.primeiraExcecao.campo);
+      expect(['volumes', 'pesoTotal']).toContain(r.primeiraExcecao.campo);
       expect(r.primeiraExcecao.status).toBe('aberto');
       expect(r.reingestaoNfe).toEqual({ eventos: 0, semDuplicacao: true });
     } finally {

@@ -102,16 +102,31 @@ describe('api de decisoes, dossie, transportadoras e fila', () => {
     expect(eventos.some((e) => e.tipo === 'comprovante_vinculado')).toBe(true);
   });
 
-  it('compartilha dossie somente leitura, filtra token e nao atravessa workspace', async () => {
+  it('compartilha dossie somente leitura, filtra segredo e contato e nao atravessa workspace', async () => {
     const casoId = `${PEDIDO}:2`;
+    await store.append(PEDIDO, 'status_declarado', {
+      fonte: 'email_transportadora',
+      campos: { status: 'em_transito' },
+      dados: {
+        remetente: 'ops-sigilo@transp.dev',
+        telefone: '+55 11 91234-5678',
+        segredo_msgid: 'segredo-interno-001',
+      },
+    });
     const share = await app.inject({ method: 'POST', url: `/api/casos/${encodeURIComponent(casoId)}/compartilhamentos`, payload: { criadoPor: 'Ana' } });
     expect(share.statusCode).toBe(200);
     const { token } = share.json() as { token: string };
     const pub = await app.inject({ method: 'GET', url: `/api/dossie-compartilhado/${token}` });
     expect(pub.statusCode).toBe(200);
-    const texto = JSON.stringify(pub.json());
+    const corpo = pub.json() as { escopo: string; dossie: { trilha: Array<{ tipo: string; payloadOmitido?: boolean }> } };
+    const texto = JSON.stringify(corpo);
     expect(texto).not.toContain('tok-secreto');
-    expect((pub.json() as { escopo: string }).escopo).toBe('dossie_leitura');
+    expect(texto).not.toContain('segredo-interno-001');
+    expect(texto).not.toContain('ops-sigilo@transp.dev');
+    expect(texto).not.toContain('91234-5678');
+    expect(corpo.dossie.trilha.find((e) => e.tipo === 'pendencia_aberta')?.payloadOmitido).toBe(true);
+    expect(corpo.dossie.trilha.find((e) => e.tipo === 'status_declarado')?.payloadOmitido).toBe(true);
+    expect(corpo.escopo).toBe('dossie_leitura');
     const escrita = await app.inject({ method: 'POST', url: `/api/dossie-compartilhado/${token}`, payload: { acao: 'contestar' } });
     expect(escrita.statusCode).toBe(403);
     const respostaComTokenDossie = await app.inject({ method: 'POST', url: `/api/casos/${encodeURIComponent(casoId)}/resposta`, payload: { token, acao: 'confirmar' } });
@@ -156,7 +171,7 @@ describe('metricas, identidade e demonstracao', () => {
   it('metricas tem composicao, drill-down, denominador e separam seed/real/demo; retentativa nao duplica trabalho', async () => {
     const db = await createLiteDb();
     const r = await buildServer(db, { workspacePadrao: WS });
-    for (const ws of ['real-ws', 'seed', 'demo:demo1']) {
+    for (const ws of ['real-ws', 'seed', 'demo-demo1-ab12cd-g1']) {
       const s = r.store.paraWorkspace(ws);
       await s.appendVarios(PEDIDO, [
         { tipo: 'nfe', payload: { fonte: 'nfe', campos: {}, dados: {} } },
@@ -165,7 +180,7 @@ describe('metricas, identidade e demonstracao', () => {
       ]);
     }
     const evs = [];
-    for (const ws of ['real-ws', 'seed', 'demo:demo1']) for (const evento of await r.store.paraWorkspace(ws).eventosDoPedido(PEDIDO)) evs.push({ workspaceId: ws, evento });
+    for (const ws of ['real-ws', 'seed', 'demo-demo1-ab12cd-g1']) for (const evento of await r.store.paraWorkspace(ws).eventosDoPedido(PEDIDO)) evs.push({ workspaceId: ws, evento });
     const out = calcularMetricasOperacionais({ eventos: evs, totalPedidos: 3, totalCasos: 1, agoraMs: Date.now(), seedWorkspace: 'seed' });
     const trabalho = out.metricas.find((m) => m.codigo === 'trabalho_automatico')!;
     expect(trabalho.valor).toBe(2); // real + seed; demo fora do recorte default e retries deduped
@@ -173,6 +188,14 @@ describe('metricas, identidade e demonstracao', () => {
     expect(trabalho.workspace.origens.demonstracao).toBe(0);
     expect(trabalho.denominador.valor).toBe(3);
     expect(out.custo.incluidoComoImpactoReal).toBe(false);
+    const comDemo = calcularMetricasOperacionais({ eventos: evs, totalPedidos: 3, totalCasos: 1, agoraMs: Date.now(), seedWorkspace: 'seed', incluirDemonstracao: true });
+    const trabalhoComDemo = comDemo.metricas.find((m) => m.codigo === 'trabalho_automatico')!;
+    expect(trabalhoComDemo.valor).toBe(3);
+    expect(trabalhoComDemo.workspace.origens).toEqual({ real: 1, seed: 1, demonstracao: 1 });
+    const soDemo = calcularMetricasOperacionais({ eventos: evs, totalPedidos: 3, totalCasos: 1, agoraMs: Date.now(), seedWorkspace: 'seed', incluirDemonstracao: true, workspaceFiltro: 'demo-demo1-ab12cd-g1' });
+    const trabalhoDemo = soDemo.metricas.find((m) => m.codigo === 'trabalho_automatico')!;
+    expect(trabalhoDemo.valor).toBe(1);
+    expect(trabalhoDemo.workspace.origens).toEqual({ real: 0, seed: 0, demonstracao: 1 });
     await r.app.close();
   });
 
@@ -185,8 +208,8 @@ describe('metricas, identidade e demonstracao', () => {
   });
 
   it('namespace demo nunca entra na politica nem com curinga', () => {
-    expect(ehWorkspaceDemonstracao('demo:cliente')).toBe(true);
-    expect(workspaceNaLista([TODOS_WORKSPACES], 'demo:cliente')).toBe(false);
+    expect(ehWorkspaceDemonstracao('demo-cliente-ab12cd-g1')).toBe(true);
+    expect(workspaceNaLista([TODOS_WORKSPACES], 'demo-cliente-ab12cd-g1')).toBe(false);
     expect(workspaceNaLista([TODOS_WORKSPACES], 'real-ws')).toBe(true);
   });
 });

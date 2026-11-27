@@ -75,7 +75,7 @@ function args(argv: string[]): OpcoesCli {
         `uso: tsx harness/harness.ts [--cenario ${NOMES_CENARIOS.join('|')}] ` +
           '[--seed S] [--namespace N] [--smtp-porta 2525] [--imap-porta 10993] ' +
           '[--sem-imap] [--atraso-ms N] [--relatorio saida.jsonl] ' +
-          '[--upload http://localhost:3000/api/ingest --workspace <uuid> # bloqueado na demo 0020] ' +
+          '[--upload http://localhost:3000/api/ingest # bloqueado: use a API server-side /api/demo] ' +
           '[--demo-interativa] [--primeiro-uso]',
       );
       process.exit(0);
@@ -173,8 +173,8 @@ async function main(): Promise<void> {
   const o = args(process.argv.slice(2));
   if (o.upload) {
     throw new Error(
-      '--upload esta bloqueado na demo 0020: o servidor atual so aceita workspace UUID operacional. ' +
-        'Use --demo-interativa ou --primeiro-uso ate existir namespace demo server-side.',
+      '--upload segue bloqueado na demo 0020: a resposta .eml solta nao prova o fluxo de cobranca, ' +
+        'porque workspace demo nao usa SMTP do ambiente. Use --demo-interativa, --primeiro-uso ou as rotas /api/demo do servidor.',
     );
   }
   if (o.primeiroUso) {
@@ -203,9 +203,9 @@ async function main(): Promise<void> {
       })
     : null;
 
-  // A entrega por POST /api/ingest fica bloqueada no arranque ate o servidor
-  // aceitar namespace demo server-side; sem isso ela misturaria sintetico e
-  // operacao num workspace UUID comum.
+  // A entrega por POST /api/ingest segue bloqueada no arranque: o servidor ja
+  // tem namespace demo, mas o fluxo solto de upload dependeria de SMTP ambiente,
+  // que a fronteira demo recusa por seguranca.
   let imap: ServidorImap | null = null;
   let certInfo = '';
   if (!o.semImap) {
