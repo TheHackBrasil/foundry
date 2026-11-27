@@ -56,7 +56,8 @@ const EMAIL_TRANSP = 'ops@transp-sim.dev';
 // O banco de teste nao e limpo entre runs e o contador de tentativas do dia
 // soma por destino E.164 entre workspaces (RF9): fone fixo reaproveitado
 // estourava o limite da politica na sexta execucao do mesmo dia.
-const FONE_TRANSP = `+55119${String(Math.floor(Math.random() * 100_000_000)).padStart(8, '0')}`;
+const DIGITOS_FONE = randomUUID().replace(/\D/g, '').padEnd(8, '0').slice(0, 8);
+const FONE_TRANSP = `+55119${DIGITOS_FONE}`;
 
 // --- doubles declarados ---------------------------------------------------------
 
