@@ -428,6 +428,34 @@
         "app/web/src/components/EntradaInsights.tsx",
         "speckit/frentes.json"
       ]
+    },
+    "valor-dominio": {
+      "brief": "specs/0020-valor-operacional/brief-dominio.md",
+      "paths": [
+        "app/shared/",
+        "app/server/",
+        "app/operador/",
+        "app/package.json",
+        "app/package-lock.json",
+        "app/tsconfig.json",
+        "app/vitest.config.ts",
+        "app/.env.example",
+        "specs/0020-valor-operacional/brief-dominio.md"
+      ]
+    },
+    "valor-demo": {
+      "brief": "specs/0020-valor-operacional/brief-demo.md",
+      "paths": [
+        "app/harness/",
+        "specs/0020-valor-operacional/brief-demo.md"
+      ]
+    },
+    "valor-web": {
+      "brief": "specs/0020-valor-operacional/brief-web.md",
+      "paths": [
+        "app/web/",
+        "specs/0020-valor-operacional/brief-web.md"
+      ]
     }
   }
 }
