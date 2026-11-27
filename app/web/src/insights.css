@@ -301,7 +301,6 @@
 }
 
 @media (max-width: 960px) {
-  .mesa-grade { grid-template-columns: 1fr; }
 }
 
 /* --- Fila de trabalho dominante (spec 0020, RF1-RF5) ---
