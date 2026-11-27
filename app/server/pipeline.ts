@@ -22,6 +22,7 @@ import {
   type PropostaMapeamento,
   type Sinal,
 } from '../shared/model.js';
+import { avisarOperador } from './sinais-operador.js';
 import { camposPorFonte, docDataParaPayload } from '../shared/projection.js';
 import { cobrancaDaReferencia } from './cobranca.js';
 import type { Limites } from './config.js';
@@ -465,6 +466,10 @@ export async function processarRespostaEml(
         venceEm: prazo!,
       });
       await resposta(classe, { dkim: dkim.resultado, venceEm: prazo, compromissoId: comp.id });
+      // RF4/RF5: o fluxo dorme no prazo do degrau; sem o aviso ele so
+      // descobre a promessa no proximo vencimento dele. O aviso so acorda —
+      // quem decide e a escada, relendo o compromisso vigente.
+      avisarOperador({ workspaceId: store.workspace, pedidoId, fonte: 'email_transportadora' });
       return true;
     }
     case 'revisao_compromisso': {
@@ -723,35 +728,11 @@ export async function enfileirarDeclaracaoOperador(
   });
 }
 
-// Aviso em memoria para acordar o fluxo do caso antes do proximo tick
-// (o DBOS.send so acelera; a fonte da verdade e a tabela operador_sinais e
-// o ledger). Ouvinte que lanca nao derruba a aprovacao.
-export interface AvisoOperador {
-  workspaceId: string;
-  pedidoId: string;
-  revisaoId: number;
-  fonte: string;
-}
-
-const ouvintesOperador = new Set<(aviso: AvisoOperador) => void>();
-
-export function ouvirSinaisOperador(fn: (aviso: AvisoOperador) => void): () => void {
-  ouvintesOperador.add(fn);
-  return () => ouvintesOperador.delete(fn);
-}
-
-// Exportado para a rota de rejeicao (spec 0019, RF6): o item descartado
-// tambem acorda o operador — a resposta foi lida como nao utilizavel e o
-// fluxo volta a contar o tempo que ja passou.
-export function avisarOperador(aviso: AvisoOperador): void {
-  for (const fn of ouvintesOperador) {
-    try {
-      fn(aviso);
-    } catch {
-      // o sinal duravel ja esta gravado
-    }
-  }
-}
+// O mecanismo mora em sinais-operador.ts (modulo sem import do pipeline, o
+// que deixa pendencia.ts acordar o fluxo sem ciclo). Reexporta para quem
+// importa daqui.
+export { avisarOperador, ouvirSinaisOperador } from './sinais-operador.js';
+export type { AvisoOperador } from './sinais-operador.js';
 
 // Aprovacao do item de layout desconhecido (RF11/T124): a proposta aceita
 // roda o parser deterministico linha a linha (a LLM propos coluna -> campo,
