@@ -44,11 +44,11 @@ const ORDEM_ETAPAS: readonly EtapaDemo[] = [
 ];
 
 const TITULOS: Record<EtapaDemo, string> = {
-  cobranca: 'Enviar cobranca sintetica pelo SMTP local',
-  resposta_insuficiente: 'Receber promessa sem posicao e abrir revisao',
-  retorno_prometido: 'Avancar o relogio da demo e receber o retorno',
-  revisao: 'Descartar a promessa superada e aprovar a posicao recebida',
-  conclusao: 'Conferir cobranca respondida e caso concluido',
+  cobranca: 'Enviar cobrança sintética pelo SMTP local',
+  resposta_insuficiente: 'Receber promessa sem posição e abrir revisão',
+  retorno_prometido: 'Avançar o relógio da demo e receber o retorno',
+  revisao: 'Descartar a promessa superada e aprovar a posição recebida',
+  conclusao: 'Conferir cobrança respondida e caso concluído',
 };
 
 export interface ResultadoEtapaDemo {
@@ -204,8 +204,8 @@ export async function criarDemonstracaoInterativa(o: {
         etapa: 'cobranca',
         ok,
         resumo: ok
-          ? 'Cobranca enviada ao sink SMTP local da transportadora sintetica.'
-          : `Cobranca nao saiu: ${envio.motivo ?? ' envelope ausente'}`,
+          ? 'Cobrança enviada ao sink SMTP local da transportadora sintética.'
+          : `Cobrança não saiu: ${envio.motivo ?? ' envelope ausente'}`,
         evidencias: {
           cobrancaId: envio.cobrancaId,
           messageId: envio.messageId ?? null,
@@ -233,8 +233,8 @@ export async function criarDemonstracaoInterativa(o: {
         etapa: 'resposta_insuficiente',
         ok,
         resumo: ok
-          ? 'A resposta prometeu retorno, nao trouxe posicao e ficou pendente de revisao.'
-          : 'A resposta insuficiente nao produziu a revisao esperada.',
+          ? 'A resposta prometeu retorno, não trouxe posição e ficou pendente de revisão.'
+          : 'A resposta insuficiente não produziu a revisão esperada.',
         evidencias: {
           messageId: resp.messageId,
           revisaoPromessaId: promessa?.id ?? null,
@@ -263,8 +263,8 @@ export async function criarDemonstracaoInterativa(o: {
         etapa: 'retorno_prometido',
         ok,
         resumo: ok
-          ? 'Depois do avanco visivel do relogio, a transportadora retornou com a posicao na mesma thread.'
-          : 'O retorno nao chegou com a previsao do livro de conhecimento.',
+          ? 'Depois do avanço visível do relógio, a transportadora retornou com a posição na mesma thread.'
+          : 'O retorno não chegou com a previsão do livro de conhecimento.',
         evidencias: {
           messageId: resp.messageId,
           revisaoDeclaracaoId: declaracao?.id ?? null,
@@ -290,8 +290,8 @@ export async function criarDemonstracaoInterativa(o: {
         etapa: 'revisao',
         ok,
         resumo: ok
-          ? 'A promessa superada foi descartada e a posicao recebida foi aprovada na revisao.'
-          : 'A revisao nao gravou a declaracao esperada.',
+          ? 'A promessa superada foi descartada e a posição recebida foi aprovada na revisão.'
+          : 'A revisão não gravou a declaração esperada.',
         evidencias: {
           revisaoPromessaDescartada: promessa?.id ?? null,
           revisaoDeclaracaoAprovada: declaracao.id,
@@ -318,8 +318,8 @@ export async function criarDemonstracaoInterativa(o: {
         etapa: 'conclusao',
         ok,
         resumo: ok
-          ? 'Cobranca respondida, revisao zerada e caso de atualizacao concluido pelo motor.'
-          : 'A conclusao ficou incompleta; veja cobranca, casos e revisao nas evidencias.',
+          ? 'Cobrança respondida, revisão zerada e caso de atualização concluído pelo motor.'
+          : 'A conclusão ficou incompleta; veja cobrança, casos e revisão nas evidências.',
         evidencias: {
           cobrancaStatus: cobranca?.status ?? null,
           casos: casos.map((caso) => ({ id: caso.id, motivo: caso.pendencia?.motivo ?? caso.origem, status: caso.status })),
