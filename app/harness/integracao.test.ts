@@ -80,6 +80,7 @@ const assinarDkim = async (eml: Buffer): Promise<Buffer> => {
 // promessa de retorno e removida antes de extrair a data: prometer retorno
 // nao e declarar previsao.
 const extrator = async (corpo: string): Promise<ExtracaoDeclarada | null> => {
+  const promessa = /retorn[a-z]*\s+(?:com\s+[^.\n]*?\s+)?ate\s+(\d{2})\/(\d{2})\/(\d{4})/i.exec(corpo);
   const semPromessa = corpo.replace(/[^\n.]*retorn[a-z]*[^\n.]*/gi, '');
   const data = /(\d{2})\/(\d{2})\/(\d{4})/.exec(semPromessa);
   const entregue = /\bentregue\b/i.test(semPromessa);
@@ -87,7 +88,15 @@ const extrator = async (corpo: string): Promise<ExtracaoDeclarada | null> => {
   if (data) campos.previsaoEntrega = `${data[3]}-${data[2]}-${data[1]}`;
   if (entregue) campos.status = 'entregue';
   else if (data) campos.status = 'em_transito';
-  if (Object.keys(campos).length === 0) return { campos: {}, confianca: 0.5 };
+  if (Object.keys(campos).length === 0) {
+    return {
+      campos: {},
+      confianca: 0.5,
+      ...(promessa
+        ? { leitura: { tipo: 'promessa', retornoAte: `${promessa[3]}-${promessa[2]}-${promessa[1]}` } }
+        : {}),
+    };
+  }
   return { campos, confianca: 0.9 };
 };
 
@@ -247,40 +256,43 @@ describe('integracao: pendencia -> cobranca -> SMTP -> persona -> revisao -> fec
     const b = await baseComPendencia('retorno_prometido', 'int-ret');
     const deps: DepsResposta = { extrator, resolverDkim };
     try {
-      // 1a cobranca: promessa de retorno (sem campos) -> revisao, cobranca fecha.
-      const c1 = await enviarEResponder(b);
+      // 1a cobranca: promessa sem assinatura vai para revisao. Aprovada,
+      // vira compromisso; nao fecha cobranca, nao gera claim nem contato novo.
+      const c1 = await enviarEResponder(b, { dkim: false });
       const lida1 = await extrairEml(c1.eml!);
       expect(lida1.corpo).toMatch(/retorn|apurando|verificar/i);
       expect(await processarRespostaEml(b.store, b.canal, c1.eml!, lida1, deps)).toBe(true);
-      expect((await b.store.cobrancaPorId(c1.cobrancaId))!.status).toBe('respondida');
+      expect((await b.store.cobrancaPorId(c1.cobrancaId))!.status).toBe('enviada');
       const revisao1 = await b.store.listarRevisao();
       expect(revisao1).toHaveLength(1);
       expect((revisao1[0]!.payload as { campos: unknown }).campos).toEqual({});
-      // promessa nao fecha caso nem gera claim: a separacao recebimento x
-      // satisfacao que a spec exige aparece aqui.
+      expect(tipos(await b.store.eventosDoPedido(PEDIDO))).toContain('resposta_cobranca');
       expect(tipos(await b.store.eventosDoPedido(PEDIDO))).not.toContain('status_declarado');
       expect((await casosDo(b.store)).every((c) => c.status !== 'resolvido')).toBe(true);
 
-      // a informacao chega para a contraparte no dominio; a segunda cobranca
-      // (do caso seguinte) ja recebe a posicao. Sem DKIM: vai para revisao.
-      b.cenario.transportadora.dominio.avancar(13 * 3_600_000);
-      await verificarWorkspace(b.store, b.canal, new Date(), { horasSemAtualizacao: 1 });
-      const c2 = await enviarEResponder(b, { dkim: false });
-      expect(c2.cobrancaId).not.toBe(c1.cobrancaId);
-      const lida2 = await extrairEml(c2.eml!);
-      expect(lida2.corpo).toMatch(/\d{2}\/\d{2}\/\d{4}/);
-      expect(await processarRespostaEml(b.store, b.canal, c2.eml!, lida2, deps)).toBe(true);
-      const revisao2 = await b.store.listarRevisao();
-      expect(revisao2).toHaveLength(2);
-      const item2 = revisao2.find((i) => (i.payload as { campos?: { previsaoEntrega?: string } }).campos?.previsaoEntrega);
-      expect(item2).toBeTruthy();
-      expect(typeof item2!['motivo']).toBe('string');
+      const aprovada = await aprovarRevisao(b.store, b.canal, revisao1[0]!['id'] as number);
+      expect(aprovada).not.toBeNull();
+      const compromissos = await b.store.compromissosAbertosDoPedido(PEDIDO);
+      expect(compromissos).toHaveLength(1);
+      expect(compromissos[0]!.cobrancaId).toBe(c1.cobrancaId);
+      expect((await b.store.cobrancaPorId(c1.cobrancaId))!.status).toBe('enviada');
 
-      // aprovacao real na revisao: grava status_declarado e fecha o caso.
-      const gravados = await aprovarRevisao(b.store, b.canal, item2!['id'] as number);
-      expect(gravados!.some((e) => e.tipo === 'status_declarado')).toBe(true);
-      // nao duplica: a segunda aprovacao do mesmo item devolve null.
-      expect(await aprovarRevisao(b.store, b.canal, item2!['id'] as number)).toBeNull();
+      // A informacao chega para a contraparte. O retorno acontece na mesma
+      // thread, sem segunda cobranca: o compromisso segura a escada e o
+      // contato nao duplica.
+      b.cenario.transportadora.dominio.avancar(13 * 3_600_000);
+      const enviosAntes = b.smtp.recebidas.length;
+      await verificarWorkspace(b.store, b.canal, new Date(), { horasSemAtualizacao: 1 });
+      expect(b.smtp.recebidas).toHaveLength(enviosAntes);
+      expect((await b.store.cobrancaAbertaDoPedido(PEDIDO))!.id).toBe(c1.cobrancaId);
+      const resp2 = await b.email.responderCobranca(b.smtp.recebidas.at(-1)!);
+      expect(resp2).not.toBeNull();
+      const eml2 = await assinarDkim(resp2!.raw);
+      const lida2 = await extrairEml(eml2);
+      expect(lida2.corpo).toMatch(/\d{2}\/\d{2}\/\d{4}/);
+      expect(await processarRespostaEml(b.store, b.canal, eml2, lida2, deps)).toBe(true);
+      expect((await b.store.cobrancaPorId(c1.cobrancaId))!.status).toBe('respondida');
+
       const eventos = await b.store.eventosDoPedido(PEDIDO);
       expect(eventos.filter((e) => e.tipo === 'status_declarado')).toHaveLength(1);
       const claim = eventos.find((e) => e.tipo === 'status_declarado')!;
