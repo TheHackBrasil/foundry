@@ -152,6 +152,29 @@
   line-height: 1.35;
 }
 
+/* Exceção consolidada (spec 0019): sob o título, diz quando o caso é o
+   principal de um grupo ou só mais uma ocorrência da mesma exceção. */
+.op-caso-excecao {
+  font-size: var(--fs-meta);
+  line-height: 1.3;
+}
+
+/* Agrupamento da exceção no detalhe: contagens e acesso às ocorrências. */
+.op-excecao {
+  display: grid;
+  gap: 0.3125rem;
+  padding: 0.625rem 0.75rem;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+}
+
+.op-excecao-irmas {
+  margin: 0;
+  padding-inline-start: 1.125rem;
+  display: grid;
+  gap: 0.1875rem;
+}
+
 /* Cobranças: mesma laje da fila; ação alinhada ao início, link à borda. */
 .op-cobranca {
   background: var(--surface);

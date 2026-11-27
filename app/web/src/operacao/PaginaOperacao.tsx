@@ -44,17 +44,22 @@ import {
   classeStatusCaso,
   classeStatusCobranca,
   contarOrigens,
+  linkCaso,
+  linhaExcecao,
   montarFila,
   ordenarCasos,
   origemInicial,
   podeEnviarCobranca,
+  prazoDoCaso,
   proximoPassoCaso,
+  resumoExcecao,
   rotuloStatusCaso,
   rotuloStatusCobranca,
   tituloCaso,
   type CasoLista,
   type CobrancaLista,
   type OrigemFila,
+  type RotaOperacao,
 } from './dominio.ts';
 import { IconeComprovante, IconeEnvelope } from './icones.tsx';
 import type { Metricas } from '../../../shared/model.ts';
@@ -65,13 +70,15 @@ export interface PaginaOperacaoProps {
   aoAbrirNaTorre: (pedidoId: string) => void;
   // Abre a gaveta da Fila de revisão (declaração da transportadora).
   aoAbrirRevisao?: () => void;
+  // Deep link #/operacao/caso/<id>(/revisao|/plano) lido pelo App (spec 0019).
+  rotaCaso?: RotaOperacao | null;
   // Sobe a cada evento SSE: a fila recarrega junto com o resto da torre.
   pulsoEventoSeq?: number;
 }
 
 const mensagemDe = (e: unknown): string => (e instanceof Error ? e.message : 'Erro inesperado.');
 
-export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, pulsoEventoSeq = 0 }: PaginaOperacaoProps) {
+export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, rotaCaso, pulsoEventoSeq = 0 }: PaginaOperacaoProps) {
   const [casos, setCasos] = useState<Carga<CasoLista[]>>({ estado: 'carregando' });
   const [metricas, setMetricas] = useState<Carga<Metricas>>({ estado: 'carregando' });
   const [cobrancas, setCobrancas] = useState<Carga<CobrancaLista[]>>({ estado: 'carregando' });
@@ -229,10 +236,40 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, pul
   const visiveis = useMemo(() => grupos.flatMap((g) => g.casos), [grupos]);
   const rolagemRef = useRef<HTMLDivElement>(null);
 
-  // Seleciona o primeiro caso visível quando nenhum está aberto.
+  // Selecionar pela UI grava o deep link com replaceState — a barra de
+  // endereço sempre vale para recarregar e compartilhar, sem encher o
+  // histórico (setas do teclado trocam de caso a cada toque).
+  const selecionarCaso = useCallback((id: string, atualizarUrl: boolean) => {
+    setSel(id);
+    if (atualizarUrl) window.history.replaceState(null, '', linkCaso(id));
+  }, []);
+
+  // O deep link manda: caso na URL seleciona mesmo fora da fila visível;
+  // caso inexistente cai no estado de erro do detalhe sem quebrar a fila.
+  const casoIdRota = rotaCaso?.casoId ?? null;
   useEffect(() => {
-    if (visiveis.length > 0 && !selRef.current) setSel(visiveis[0]!.id);
-  }, [visiveis]);
+    if (casoIdRota) setSel(casoIdRota);
+  }, [casoIdRota]);
+
+  // Seleciona o primeiro caso visível quando nenhum está aberto e a URL não
+  // aponta para um caso.
+  useEffect(() => {
+    if (casoIdRota) return;
+    if (visiveis.length > 0 && !selRef.current) selecionarCaso(visiveis[0]!.id, true);
+  }, [visiveis, casoIdRota, selecionarCaso]);
+
+  // Subalvo de plano: rola até o painel do plano (ou da lista) depois que
+  // os planos carregam.
+  const alvoRota = rotaCaso?.alvo ?? null;
+  const alvoIdRota = rotaCaso?.alvoId ?? null;
+  useEffect(() => {
+    if (alvoRota !== 'plano' || planos.estado !== 'ok') return;
+    const reduzir = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const el = alvoIdRota
+      ? document.getElementById(`op-plano-${alvoIdRota}`) ?? document.getElementById('op-planos')
+      : document.getElementById('op-planos');
+    el?.scrollIntoView({ behavior: reduzir ? 'auto' : 'smooth', block: 'start' });
+  }, [alvoRota, alvoIdRota, planos.estado]);
 
   // Setas, Home e End andam pela fila e já abrem o caso.
   const navegarFila = useCallback(
@@ -248,10 +285,10 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, pul
             ? visiveis.length - 1
             : Math.min(visiveis.length - 1, Math.max(0, atual + passo));
       const alvo = visiveis[i]!;
-      setSel(alvo.id);
+      selecionarCaso(alvo.id, true);
       rolagemRef.current?.querySelector<HTMLButtonElement>(`[data-caso-id="${CSS.escape(alvo.id)}"]`)?.focus();
     },
-    [visiveis],
+    [visiveis, selecionarCaso],
   );
 
   const executar = useCallback(
@@ -301,8 +338,8 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, pul
     async (token: string) => {
       try {
         await navigator.clipboard.writeText(token);
-        setRetorno({ tipo: 'ok', texto: 'Código do link copiado. Mande para a transportadora responder.' });
-        aoAnunciar('Código do link copiado.');
+        setRetorno({ tipo: 'ok', texto: 'Código copiado. Mande para a transportadora responder.' });
+        aoAnunciar('Código copiado.');
       } catch {
         setRetorno({ tipo: 'erro', texto: 'Não foi possível copiar. Selecione o código e copie à mão.' });
         aoAnunciar('Não foi possível copiar.');
@@ -344,6 +381,22 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, pul
   const itensLinha = linha.estado === 'ok' ? linha.itens : [];
   const casoDoPasso = detalhe.estado === 'ok' ? detalhe.dados.caso : null;
   const planoPendente = planosOrdenados.find((pl) => planoPedeDecisao(pl)) ?? null;
+
+  // Resumo persistente da investigação (RF14): o prazo só sai de fontes
+  // reais (cobrança enviada esperando resposta, plano pedindo decisão) e o
+  // agrupamento lê a exceção canônica que GET /api/casos já traz.
+  const cobrancasLista = cobrancas.estado === 'ok' ? cobrancas.dados : [];
+  const excResumo = casoAtual ? resumoExcecao(casoAtual) : null;
+  const irmaosExcecao =
+    excResumo && casoAtual && casos.estado === 'ok'
+      ? casos.dados
+          .filter(
+            (c) => c.id !== casoAtual.id && c.excecao && c.excecao.principalId === excResumo.principalId,
+          )
+          .slice(0, 4)
+      : [];
+  const prazo = casoAtual ? prazoDoCaso(casoAtual, cobrancasLista, planosOrdenados) : null;
+
   const ultimoOperador = [...itensLinha].reverse().find((i) => i.categoria !== 'caso');
   const passo = casoDoPasso
     ? proximoPassoCaso(casoDoPasso, {
@@ -500,9 +553,10 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, pul
                           data-caso-id={c.id}
                           data-ativo={sel === c.id ? 'true' : undefined}
                           aria-current={sel === c.id ? 'true' : undefined}
-                          onClick={() => setSel(c.id)}
+                          onClick={() => selecionarCaso(c.id, true)}
                         >
                           <span className="op-caso-titulo">{tituloCaso(c)}</span>
+                          {linhaExcecao(c) && <span className="meta op-caso-excecao">{linhaExcecao(c)}</span>}
                           <span className="op-caso-topo">
                             <span className={classeStatusCaso(c.status)}>{rotuloStatusCaso(c.status)}</span>
                             <time className="meta mono num" dateTime={c.abertoEm}>
@@ -598,7 +652,18 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, pul
             Caso em detalhe
           </h2>
           {detalhe.estado === 'carregando' && <p className="meta">Carregando…</p>}
-          {detalhe.estado === 'erro' && <p className="meta">{detalhe.mensagem}</p>}
+          {detalhe.estado === 'erro' && (
+            <div className="op-card" role="alert">
+              <p className="aviso-erro">
+                {casoIdRota
+                  ? `Caso ${chaveCurta(casoIdRota)} não encontrado — ele pode ter saído da fila ou o link está incompleto.`
+                  : detalhe.mensagem}
+              </p>
+              {casoIdRota && (
+                <p className="meta">{detalhe.mensagem} Escolha um caso na fila ao lado.</p>
+              )}
+            </div>
+          )}
           {detalhe.estado === 'ok' && casoAtual && (
             <article className="op-card slab-mineral" aria-label={`Caso ${casoAtual.id}`}>
               <div className="op-caso-topo">
@@ -688,18 +753,19 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, pul
                 )}
                 <div id="op-planos" />
                 {planosOrdenados.map((pl) => (
-                  <PainelAprovacao
-                    key={`${pl.planoId}-${pl.versao}`}
-                    casoId={casoAtual.id}
-                    plano={pl}
-                    motivo={motivoDoPlano(pl, itensLinha)}
-                    token={tokenAprovador}
-                    aoMudarToken={setTokenAprovador}
-                    semSenha={aprovacaoAberta}
-                    somenteLeitura={!casoAtual.daSessao}
-                    aoRecarregar={recarregarOperador}
-                    aoAnunciar={aoAnunciar}
-                  />
+                  <div key={`${pl.planoId}-${pl.versao}`} id={`op-plano-${pl.planoId}`}>
+                    <PainelAprovacao
+                      casoId={casoAtual.id}
+                      plano={pl}
+                      motivo={motivoDoPlano(pl, itensLinha)}
+                      token={tokenAprovador}
+                      aoMudarToken={setTokenAprovador}
+                      semSenha={aprovacaoAberta}
+                      somenteLeitura={!casoAtual.daSessao}
+                      aoRecarregar={recarregarOperador}
+                      aoAnunciar={aoAnunciar}
+                    />
+                  </div>
                 ))}
 
                 <LinhaTempoCaso casoId={casoAtual.id} carga={linha} />
@@ -710,10 +776,18 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, pul
                   <dt className="meta">Aberto</dt>
                   <dd className="meta mono">{formatarMomento(casoAtual.abertoEm)}</dd>
                 </div>
-                {casoAtual.donoPapel && (
+                <div>
+                  <dt className="meta">Responsável</dt>
+                  <dd className="meta">
+                    {casoAtual.donoPapel ? rotuloParte(casoAtual.donoPapel) : 'Sem responsável'}
+                  </dd>
+                </div>
+                {prazo && (
                   <div>
-                    <dt className="meta">Dono</dt>
-                    <dd className="meta">{rotuloParte(casoAtual.donoPapel)}</dd>
+                    <dt className="meta">{prazo.rotulo}</dt>
+                    <dd className="meta mono">
+                      <time dateTime={prazo.em}>{formatarMomento(prazo.em)}</time>
+                    </dd>
                   </div>
                 )}
                 {casoAtual.ciclos > 0 && (
@@ -729,6 +803,42 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, pul
                   </div>
                 )}
               </dl>
+
+              {excResumo && (excResumo.vezes > 1 || !excResumo.ehPrincipal || irmaosExcecao.length > 0) && (
+                <div className="op-excecao">
+                  <span className="meta">Agrupamento da exceção</span>
+                  <p className="meta">
+                    A mesma exceção apareceu {excResumo.vezes} {excResumo.vezes === 1 ? 'vez' : 'vezes'}
+                    {excResumo.ocorrencias > 1 ? ` em ${excResumo.ocorrencias} casos` : ''} neste pedido.
+                  </p>
+                  {!excResumo.ehPrincipal && (
+                    <a className="op-retorno-link" href={linkCaso(excResumo.principalId)}>
+                      Abrir o caso principal
+                    </a>
+                  )}
+                  {irmaosExcecao.length > 0 && (
+                    <ul className="meta op-excecao-irmas">
+                      {irmaosExcecao.map((c) => (
+                        <li key={c.id}>
+                          <a className="op-retorno-link" href={linkCaso(c.id)}>
+                            {tituloCaso(c)}
+                          </a>{' '}
+                          · {rotuloStatusCaso(c.status)}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+
+              {pedidosEmRevisao.has(casoAtual.pedidoId) && (
+                <p className="meta">
+                  Há declaração deste pedido aguardando na fila de revisão.{' '}
+                  <button type="button" className="botao-sutil" onClick={() => aoAbrirRevisao?.()}>
+                    Abrir a revisão deste caso
+                  </button>
+                </p>
+              )}
 
               {casoAtual.ultimaRespostaParceiro && (
                 <div className="op-resposta-parceiro">
@@ -785,7 +895,7 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, pul
                 <summary className="op-aprovacao-t">
                   <span className="op-summary-texto">
                     Outras ações
-                    <span className="meta">Marcar responsável, resolver, link para a transportadora e comprovante</span>
+                    <span className="meta">Marcar responsável, resolver, código para a transportadora e comprovante</span>
                   </span>
                 </summary>
               {casoAtual.status !== 'resolvido' && (
@@ -868,9 +978,10 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, pul
 
               {casoAtual.daSessao && casoAtual.tokenParceiro && casoAtual.status !== 'resolvido' && (
                 <div className="op-parceiro">
-                  <span className="op-acao-t">Pedir resposta da transportadora por link</span>
+                  <span className="op-acao-t">Pedir resposta da transportadora por código</span>
                   <p className="meta">
-                    Quem recebe este código confirma ou contesta o caso sem login. Copie e mande para a transportadora.
+                    Quem recebe este código confirma ou contesta o caso sem login, pela API ou na
+                    demonstração abaixo. Copie e mande para a transportadora.
                   </p>
                   <div className="op-acao-linha">
                     <code className="mono op-token">{casoAtual.tokenParceiro}</code>
@@ -937,7 +1048,8 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, pul
               <div className="op-comprovante">
                 <span className="op-acao-t">Comprovante do pedido</span>
                 <p className="meta">
-                  Gera uma página pública com o histórico do pedido e as declarações, que qualquer pessoa confere sem login.
+                  Gera o comprovante verificável do pedido: o histórico e as declarações em um
+                  documento que terceiros conferem sem login.
                 </p>
                 <button
                   type="button"
