@@ -3,10 +3,18 @@
 
 import type { DemoAcao, DemoCenarioResposta, DemoPasso, DemoQuota } from './api.ts';
 
+export function estadoInternoDemo(cenario: DemoCenarioResposta | null): Record<string, unknown> | null {
+  if (!cenario) return null;
+  const interno = cenario.estado['cenario'];
+  if (interno !== null && typeof interno === 'object') return interno as Record<string, unknown>;
+  return cenario.estado as Record<string, unknown>;
+}
+
 export function passosDoCenario(cenario: DemoCenarioResposta | null): DemoPasso[] {
   if (!cenario) return [];
   if (Array.isArray(cenario.passos)) return cenario.passos;
-  return Array.isArray(cenario.estado.passos) ? cenario.estado.passos : [];
+  const interno = estadoInternoDemo(cenario);
+  return Array.isArray(interno?.['passos']) ? (interno['passos'] as DemoPasso[]) : [];
 }
 
 export function rotuloProximaAcao(acao: DemoAcao | string | null | undefined): string {

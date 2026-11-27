@@ -9,7 +9,7 @@ import {
   type DemoCenarioResposta,
   type DemoSessaoResposta,
 } from '../valor/api.ts';
-import { consumoQuota, passosDoCenario, relogioSimulado, rotuloPasso, rotuloProximaAcao } from '../valor/demo.ts';
+import { consumoQuota, estadoInternoDemo, passosDoCenario, relogioSimulado, rotuloPasso, rotuloProximaAcao } from '../valor/demo.ts';
 
 const mensagemDe = (e: unknown): string => (e instanceof Error ? e.message : 'Erro inesperado.');
 
@@ -89,6 +89,7 @@ export function DemoInterativa({ aoAnunciar }: { aoAnunciar: (texto: string) => 
   }, [aoAnunciar]);
 
   const passos = passosDoCenario(cenario);
+  const estadoInterno = estadoInternoDemo(cenario);
   const quota = consumoQuota(sessao?.quota, cenario?.estado);
 
   return (
@@ -116,8 +117,8 @@ export function DemoInterativa({ aoAnunciar }: { aoAnunciar: (texto: string) => 
       {estado === 'ok' && cenario && (
         <div className="demo-corpo">
           <dl className="op-fatos demo-fatos">
-            <div><dt>Namespace isolado</dt><dd><code>{sessao?.namespace ?? cenario.estado.namespace ?? 'informado na sessão'}</code></dd></div>
-            {cenario.estado.pedidoId && <div><dt>Pedido sintético</dt><dd><code>{cenario.estado.pedidoId}</code></dd></div>}
+            <div><dt>Namespace isolado</dt><dd><code>{sessao?.namespace ?? String(estadoInterno?.['namespace'] ?? cenario.estado.namespace ?? 'informado na sessão')}</code></dd></div>
+            {typeof estadoInterno?.['pedidoId'] === 'string' && <div><dt>Pedido sintético</dt><dd><code>{String(estadoInterno['pedidoId'])}</code></dd></div>}
             {quota && <div><dt>Quota</dt><dd>{quota}</dd></div>}
           </dl>
           <div className="demo-proxima">
@@ -137,7 +138,7 @@ export function DemoInterativa({ aoAnunciar }: { aoAnunciar: (texto: string) => 
               ))}
             </ol>
           )}
-          {cenario.estado.concluida === true && <p className="mesa-aviso" role="status">Demonstração concluída. Os dados continuam marcados como sintéticos e separados das métricas reais.</p>}
+          {estadoInterno?.['concluida'] === true && <p className="mesa-aviso" role="status">Demonstração concluída. Os dados continuam marcados como sintéticos e separados das métricas reais.</p>}
         </div>
       )}
     </section>
