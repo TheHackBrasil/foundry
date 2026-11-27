@@ -130,14 +130,22 @@ describe.skipIf(!URL_TESTE)('fluxo do caso no DBOS (Postgres)', () => {
 
   const cair = (): Promise<void> => DBOS.shutdown({ deregister: true });
 
-  const entrada = (over: Partial<EntradaFluxoCaso> = {}): EntradaFluxoCaso => {
+  // O caso existe de verdade no ledger: registrarIntencao revalida o caso
+  // aberto sob a trava do pedido (T751) e, sem pendencia_aberta, devolve
+  // caso_fechado — nenhum efeito sairia. Quem passa casoId+seqOrigem
+  // explicitos (o segundo caso do mesmo pedido) dispensa o evento.
+  const entrada = async (over: Partial<EntradaFluxoCaso> = {}): Promise<EntradaFluxoCaso> => {
     const workspace = over.workspace ?? `teste-caso-${randomUUID().slice(0, 8)}`;
     const pedidoId = over.pedidoId ?? `p-${randomUUID()}`;
+    const origem =
+      over.casoId === undefined || over.seqOrigem === undefined
+        ? await new LedgerStore(db, workspace).append(pedidoId, 'pendencia_aberta', { motivo: 'sem_atualizacao' })
+        : null;
     return {
       workspace,
       pedidoId,
-      casoId: `${pedidoId}:3`,
-      seqOrigem: 3,
+      casoId: over.casoId ?? `${pedidoId}:${origem!.seq}`,
+      seqOrigem: over.seqOrigem ?? origem!.seq!,
       ciclo: 1,
       parte: 'transportadora',
       gatilho: 'pendencia_aberta',
@@ -193,14 +201,14 @@ describe.skipIf(!URL_TESTE)('fluxo do caso no DBOS (Postgres)', () => {
     novoMundo();
     await cair();
     await subir();
-    const e = entrada();
+    const e = await entrada();
     const r = await fluxo.abrir(e);
     expect(r.aberto).toBe(true);
     if (!r.aberto) return;
-    expect(r.fluxoId).toBe(`${e.workspace}:${e.pedidoId}:3:1`);
+    expect(r.fluxoId).toBe(idFluxo(e));
     expect(await r.handle.getResult()).toEqual({ motivo: 'caso_fechado', degrau: 'email' });
-    expect(await tipos(e)).toEqual(['operador_assumiu', 'contato_iniciado', 'contato_aceito', 'operador_encerrou']);
-    const [assumiu, iniciado] = await eventos(e);
+    expect(await tipos(e)).toEqual(['pendencia_aberta', 'operador_assumiu', 'contato_iniciado', 'contato_aceito', 'operador_encerrou']);
+    const [, assumiu, iniciado] = await eventos(e);
     const politica = assumiu!.payload['politica'] as Record<string, unknown>;
     expect(politica['destinosHash']).toBe(hashDestinos([]));
     expect(politica).not.toHaveProperty('destinosPermitidos');
@@ -214,47 +222,47 @@ describe.skipIf(!URL_TESTE)('fluxo do caso no DBOS (Postgres)', () => {
     novoMundo();
     await cair();
     await subir();
-    const e = entrada();
+    const e = await entrada();
     await quedaEm('killSwitch', e);
     expect(await resultado(e)).toMatchObject({ motivo: 'caso_fechado' });
     expect(canal.efeitos).toHaveLength(1);
     expect(canal.consultas).toHaveLength(0);
-    expect(await tipos(e)).toEqual(['operador_assumiu', 'contato_iniciado', 'contato_aceito', 'operador_encerrou']);
+    expect(await tipos(e)).toEqual(['pendencia_aberta', 'operador_assumiu', 'contato_iniciado', 'contato_aceito', 'operador_encerrou']);
   }, 60_000);
 
   it('queda entre o contato_iniciado e o aceite: consulta pela chave, nao reenvia', async () => {
     novoMundo();
     await cair();
     await subir();
-    const e = entrada();
+    const e = await entrada();
     await quedaEm('enviar', e);
     expect(await resultado(e)).toMatchObject({ motivo: 'caso_fechado' });
     expect(canal.efeitos).toHaveLength(1);
     expect(canal.consultas).toHaveLength(1);
     const evs = await eventos(e);
-    expect(evs.map((x) => x.tipo)).toEqual(['operador_assumiu', 'contato_iniciado', 'contato_aceito', 'operador_encerrou']);
-    expect(evs[2]!.payload).toMatchObject({ idExterno: 'ext-1', consultado: true });
+    expect(evs.map((x) => x.tipo)).toEqual(['pendencia_aberta', 'operador_assumiu', 'contato_iniciado', 'contato_aceito', 'operador_encerrou']);
+    expect(evs[3]!.payload).toMatchObject({ idExterno: 'ext-1', consultado: true });
   }, 60_000);
 
   it('queda depois do aceite: retoma na espera sem repetir efeito nem evento', async () => {
     novoMundo();
     await cair();
     await subir();
-    const e = entrada();
+    const e = await entrada();
     await quedaEm('estadoCaso', e);
     expect(await resultado(e)).toMatchObject({ motivo: 'caso_fechado' });
     expect(canal.efeitos).toHaveLength(1);
     expect(canal.consultas).toHaveLength(0);
-    expect(await tipos(e)).toEqual(['operador_assumiu', 'contato_iniciado', 'contato_aceito', 'operador_encerrou']);
+    expect(await tipos(e)).toEqual(['pendencia_aberta', 'operador_assumiu', 'contato_iniciado', 'contato_aceito', 'operador_encerrou']);
   }, 60_000);
 
   it('segundo caso da mesma contraparte nao abre fluxo novo', async () => {
     novoMundo();
     estado = { casoFechado: false, optout: false, declaracao: 'nenhuma' };
-    const a = entrada();
+    const a = await entrada();
     const ra = await fluxo.abrir(a);
     expect(ra.aberto).toBe(true);
-    const b = entrada({ workspace: a.workspace, pedidoId: a.pedidoId, casoId: `${a.pedidoId}:9`, seqOrigem: 9 });
+    const b = await entrada({ workspace: a.workspace, pedidoId: a.pedidoId, casoId: `${a.pedidoId}:9`, seqOrigem: 9 });
     const rb = await fluxo.abrir(b);
     expect(rb).toEqual({ aberto: false, motivo: 'fluxo_ativo', fluxoId: idFluxo(a) });
     // O mesmo caso de novo tambem nao duplica.
@@ -270,37 +278,37 @@ describe.skipIf(!URL_TESTE)('fluxo do caso no DBOS (Postgres)', () => {
   it('kill switch acionado: nenhum efeito sai e o caso volta ao analista', async () => {
     novoMundo();
     kill = { global: true, workspaces: [] };
-    const e = entrada();
+    const e = await entrada();
     const r = await fluxo.abrir(e);
     if (!r.aberto) throw new Error('fluxo nao abriu');
     expect(await r.handle.getResult()).toEqual({ motivo: 'politica', degrau: 'email' });
     expect(canal.efeitos).toHaveLength(0);
     const evs = await eventos(e);
-    expect(evs.map((x) => x.tipo)).toEqual(['operador_assumiu', 'operador_encerrou']);
-    expect(evs[1]!.payload['motivos']).toContain('kill_switch_global');
+    expect(evs.map((x) => x.tipo)).toEqual(['pendencia_aberta', 'operador_assumiu', 'operador_encerrou']);
+    expect(evs[2]!.payload['motivos']).toContain('kill_switch_global');
   }, 60_000);
 
   it('falha ambigua sem resposta na consulta: contato_incerto, sem nova tentativa', async () => {
     novoMundo();
     canal.modo = 'lanca';
-    const e = entrada();
+    const e = await entrada();
     const r = await fluxo.abrir(e);
     if (!r.aberto) throw new Error('fluxo nao abriu');
     expect(await r.handle.getResult()).toEqual({ motivo: 'contato_incerto', degrau: 'email' });
     expect(canal.efeitos).toHaveLength(1);
     expect(canal.consultas).toHaveLength(1);
-    expect(await tipos(e)).toEqual(['operador_assumiu', 'contato_iniciado', 'contato_incerto', 'operador_encerrou']);
+    expect(await tipos(e)).toEqual(['pendencia_aberta', 'operador_assumiu', 'contato_iniciado', 'contato_incerto', 'operador_encerrou']);
   }, 60_000);
 
   it('recusa do fornecedor: contato_falhou, sem retry, e sobe de degrau', async () => {
     novoMundo();
     canal.modo = 'recusa';
-    const e = entrada();
+    const e = await entrada();
     const r = await fluxo.abrir(e);
     if (!r.aberto) throw new Error('fluxo nao abriu');
     // Sem contato de WhatsApp nem ligacao, a escada devolve ao analista.
     expect(await r.handle.getResult()).toEqual({ motivo: 'contato_falhou', degrau: 'analista' });
     expect(canal.efeitos).toHaveLength(1);
-    expect(await tipos(e)).toEqual(['operador_assumiu', 'contato_iniciado', 'contato_falhou', 'operador_encerrou']);
+    expect(await tipos(e)).toEqual(['pendencia_aberta', 'operador_assumiu', 'contato_iniciado', 'contato_falhou', 'operador_encerrou']);
   }, 60_000);
 });
