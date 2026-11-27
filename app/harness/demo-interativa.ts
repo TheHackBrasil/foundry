@@ -1,0 +1,336 @@
+// Cenario interativo da demonstracao (spec 0020, T021 a T023). O passo a
+// passo usa portas reais da app nas bordas: cobranca SMTP no sink loopback,
+// parser .eml real, pipeline de resposta real, fila de revisao real e
+// projecao de casos real. Os doubles ficam na borda e sao declarados: a
+// transportadora sintetica e o extrator deterministico anti-LLM.
+
+import { createLiteDb, type Db } from '../server/db.js';
+import { verificarWorkspace } from '../server/pendencia.js';
+import { ingerir } from '../server/pipeline.js';
+import { CanalSSE } from '../server/sse.js';
+import type { SmtpConfig } from '../server/smtp.js';
+import { LedgerStore } from '../server/store.js';
+import type { ItemRevisao } from '../shared/model.js';
+import { criarAdaptadorEmail, type AdaptadorEmailTeste } from './adaptadores.js';
+import { criarCenario, type Cenario } from './cenarios.js';
+import { extratorDeterministicoDemo } from './extrator-demo.js';
+import { HORA_MS } from './dominio.js';
+import {
+  analisarNamespaceDemo,
+  criarNamespaceDemo,
+  ROTULO_SINTETICO_DEMO,
+} from './namespace-demo.js';
+import { criarPortasDemonstracao, type PortasDemonstracao } from './portas-demo.js';
+import { usoRelogioDemo, type UsoRelogioDemo } from './relogio-demo.js';
+import { criarServidorSmtp, type ServidorSmtp } from './servidor-smtp.js';
+
+export const PEDIDO_DEMO_INTERATIVA = '35261111111111000111550010000000011000000019';
+
+export type EtapaDemo =
+  | 'cobranca'
+  | 'resposta_insuficiente'
+  | 'retorno_prometido'
+  | 'revisao'
+  | 'conclusao';
+
+const ORDEM_ETAPAS: readonly EtapaDemo[] = [
+  'cobranca',
+  'resposta_insuficiente',
+  'retorno_prometido',
+  'revisao',
+  'conclusao',
+];
+
+const TITULOS: Record<EtapaDemo, string> = {
+  cobranca: 'Enviar cobranca sintetica pelo SMTP local',
+  resposta_insuficiente: 'Receber promessa sem posicao e abrir revisao',
+  retorno_prometido: 'Avancar o relogio da demo e receber o retorno',
+  revisao: 'Descartar a promessa superada e aprovar a posicao recebida',
+  conclusao: 'Conferir cobranca respondida e caso concluido',
+};
+
+export interface ResultadoEtapaDemo {
+  etapa: EtapaDemo;
+  ok: boolean;
+  resumo: string;
+  evidencias: Record<string, unknown>;
+  sintetico: true;
+  rotulo: typeof ROTULO_SINTETICO_DEMO;
+  relogio?: UsoRelogioDemo;
+}
+
+export interface EstadoDemoInterativa {
+  namespace: string;
+  seed: string;
+  pedidoId: string;
+  etapaAtual: EtapaDemo | null;
+  concluida: boolean;
+  passos: ResultadoEtapaDemo[];
+  sintetico: true;
+  rotulo: typeof ROTULO_SINTETICO_DEMO;
+}
+
+export interface DemonstracaoInterativa {
+  estado(): EstadoDemoInterativa;
+  proximaAcao(): { etapa: EtapaDemo; titulo: string } | null;
+  executarProxima(): Promise<ResultadoEtapaDemo | null>;
+  encerrar(): Promise<void>;
+  readonly cenario: Cenario;
+  readonly portas: PortasDemonstracao;
+  readonly smtp: ServidorSmtp;
+  readonly email: AdaptadorEmailTeste;
+}
+
+function camposDoItem(item: ItemRevisao): Record<string, unknown> {
+  const campos = item.payload['campos'];
+  return typeof campos === 'object' && campos !== null ? (campos as Record<string, unknown>) : {};
+}
+
+function ehPromessaSemCampos(item: ItemRevisao): boolean {
+  const campos = camposDoItem(item);
+  return Object.values(campos).every((v) => v === undefined || v === null);
+}
+
+export async function criarDemonstracaoInterativa(o: {
+  seed: string;
+  namespace?: string;
+  db?: Db;
+  fatorRelogio?: number;
+  pedidoId?: string;
+}): Promise<DemonstracaoInterativa> {
+  const namespace = o.namespace ?? criarNamespaceDemo(o.seed);
+  const analise = analisarNamespaceDemo(namespace);
+  if (!analise.valido) {
+    throw new RangeError(`namespace demo invalido: ${analise.motivos.join(', ')}`);
+  }
+  const pedidoId = o.pedidoId ?? PEDIDO_DEMO_INTERATIVA;
+  const db = o.db ?? (await createLiteDb());
+  const dbProprio = o.db === undefined;
+  const store = new LedgerStore(db, namespace);
+  await store.init();
+  const canal = new CanalSSE();
+  const cenario = criarCenario('retorno_prometido', {
+    seed: o.seed,
+    namespace,
+    t0Iso: new Date().toISOString(),
+  });
+  const dominio = cenario.transportadora.dominio;
+  const previsao = dominio.fato.previsaoIso;
+  if (!previsao) throw new Error('cenario retorno_prometido sem previsao fisica');
+
+  // Planilha sintetica local. A previsao e a mesma que a transportadora
+  // aprendera depois: a conclusao prova fechamento, nao uma divergencia.
+  const [ano, mes, dia] = previsao.split('-');
+  const csv = `chave_nf,data_prevista,status\n${pedidoId},${dia}/${mes}/${ano},em_transito`;
+  await ingerir(store, canal, 'carteira-demo.csv', Buffer.from(csv, 'utf8'));
+  await store.upsertContato({
+    parte: 'transportadora',
+    nome: 'Ops Transportadora Sintetica',
+    canal: 'email',
+    destino: 'ops@transp-sim.dev',
+    fonte: 'manual',
+  });
+
+  const smtp = await criarServidorSmtp({ porta: 0 });
+  const smtpCfg: SmtpConfig = {
+    host: '127.0.0.1',
+    port: smtp.porta(),
+    from: 'sistema@forseti.local',
+    dominio: 'forseti.local',
+    timeoutMs: 5_000,
+  };
+  const email = criarAdaptadorEmail({ transportadora: cenario.transportadora, remetente: cenario.remetente });
+  const portas = criarPortasDemonstracao({
+    store,
+    canal,
+    smtpCfg,
+    depsResposta: { extrator: extratorDeterministicoDemo },
+  });
+
+  // Documento velho abre somente sem_atualizacao: a previsao ainda esta no
+  // futuro, entao nao nasce entrega_sem_confirmacao nem divergencia.
+  await verificarWorkspace(store, canal, new Date(Date.now() + 3 * HORA_MS), { horasSemAtualizacao: 1 });
+
+  const passos: ResultadoEtapaDemo[] = [];
+  let indice = 0;
+  let cobrancaId: number | null = null;
+  let fechado = false;
+
+  const estado = (): EstadoDemoInterativa => ({
+    namespace,
+    seed: o.seed,
+    pedidoId,
+    etapaAtual: ORDEM_ETAPAS[indice] ?? null,
+    concluida: indice >= ORDEM_ETAPAS.length,
+    passos: [...passos],
+    sintetico: true,
+    rotulo: ROTULO_SINTETICO_DEMO,
+  });
+
+  const registrar = (r: ResultadoEtapaDemo): ResultadoEtapaDemo => {
+    passos.push(r);
+    indice += 1;
+    return r;
+  };
+
+  const executar: Record<EtapaDemo, () => Promise<ResultadoEtapaDemo>> = {
+    async cobranca() {
+      const envio = await portas.cobranca.enviar(pedidoId);
+      cobrancaId = envio.cobrancaId;
+      const envelope = smtp.recebidas.at(-1);
+      const ok = envio.ok && envelope !== undefined;
+      return registrar({
+        etapa: 'cobranca',
+        ok,
+        resumo: ok
+          ? 'Cobranca enviada ao sink SMTP local da transportadora sintetica.'
+          : `Cobranca nao saiu: ${envio.motivo ?? ' envelope ausente'}`,
+        evidencias: {
+          cobrancaId: envio.cobrancaId,
+          messageId: envio.messageId ?? null,
+          envelopeSmtp: envelope ? { de: envelope.de, para: envelope.para } : null,
+        },
+        sintetico: true,
+        rotulo: ROTULO_SINTETICO_DEMO,
+      });
+    },
+
+    async resposta_insuficiente() {
+      const envelope = smtp.recebidas.at(-1);
+      if (!envelope) throw new Error('sem cobranca capturada no SMTP local');
+      const resp = await email.responderCobranca(envelope);
+      if (!resp) throw new Error('persona retorno_prometido ficou em silencio inesperadamente');
+      const processada = await portas.resposta.processarEml(resp.raw);
+      const pendentes = await portas.revisao.pendentes();
+      const promessa = pendentes.find(ehPromessaSemCampos);
+      const eventos = await portas.projecao.eventos(pedidoId);
+      const classe = eventos.at(-1)?.tipo === 'resposta_cobranca'
+        ? (eventos.at(-1)?.payload as { classe?: unknown }).classe
+        : undefined;
+      const ok = processada.aceita && promessa !== undefined && classe === 'retorno_prometido';
+      return registrar({
+        etapa: 'resposta_insuficiente',
+        ok,
+        resumo: ok
+          ? 'A resposta prometeu retorno, nao trouxe posicao e ficou pendente de revisao.'
+          : 'A resposta insuficiente nao produziu a revisao esperada.',
+        evidencias: {
+          messageId: resp.messageId,
+          revisaoPromessaId: promessa?.id ?? null,
+          classe: classe ?? null,
+          camposDaPromessa: promessa ? Object.keys(camposDoItem(promessa)).filter((k) => camposDoItem(promessa)[k] !== undefined) : null,
+        },
+        sintetico: true,
+        rotulo: ROTULO_SINTETICO_DEMO,
+      });
+    },
+
+    async retorno_prometido() {
+      const avancoMs = 13 * HORA_MS;
+      dominio.avancar(avancoMs);
+      const relogio = usoRelogioDemo(avancoMs, o.fatorRelogio ?? 10_000);
+      const envelope = smtp.recebidas.at(-1);
+      if (!envelope) throw new Error('sem thread de cobranca para o retorno');
+      const resp = await email.responderCobranca(envelope);
+      if (!resp) throw new Error('retorno prometido nao foi composto');
+      const processada = await portas.resposta.processarEml(resp.raw);
+      const previsaoLivro = dominio.conhecimento.previsaoIso;
+      const pendentes = await portas.revisao.pendentes();
+      const declaracao = pendentes.find((item) => camposDoItem(item)['previsaoEntrega'] === previsaoLivro);
+      const ok = processada.aceita && declaracao !== undefined;
+      return registrar({
+        etapa: 'retorno_prometido',
+        ok,
+        resumo: ok
+          ? 'Depois do avanco visivel do relogio, a transportadora retornou com a posicao na mesma thread.'
+          : 'O retorno nao chegou com a previsao do livro de conhecimento.',
+        evidencias: {
+          messageId: resp.messageId,
+          revisaoDeclaracaoId: declaracao?.id ?? null,
+          previsaoDeclarada: previsaoLivro,
+        },
+        sintetico: true,
+        rotulo: ROTULO_SINTETICO_DEMO,
+        relogio,
+      });
+    },
+
+    async revisao() {
+      const pendentesAntes = await portas.revisao.pendentes();
+      const promessa = pendentesAntes.find(ehPromessaSemCampos);
+      const previsaoLivro = dominio.conhecimento.previsaoIso;
+      const declaracao = pendentesAntes.find((item) => camposDoItem(item)['previsaoEntrega'] === previsaoLivro);
+      if (!declaracao) throw new Error('revisao da declaracao de retorno nao encontrada');
+      const descartada = promessa ? await portas.revisao.descartar(promessa.id) : true;
+      const aprovados = await portas.revisao.aprovar(declaracao.id);
+      const eventos = await portas.projecao.eventos(pedidoId);
+      const ok = descartada && aprovados !== null && eventos.some((ev) => ev.tipo === 'status_declarado');
+      return registrar({
+        etapa: 'revisao',
+        ok,
+        resumo: ok
+          ? 'A promessa superada foi descartada e a posicao recebida foi aprovada na revisao.'
+          : 'A revisao nao gravou a declaracao esperada.',
+        evidencias: {
+          revisaoPromessaDescartada: promessa?.id ?? null,
+          revisaoDeclaracaoAprovada: declaracao.id,
+          eventosAprovacao: aprovados?.map((ev) => ev.tipo) ?? [],
+        },
+        sintetico: true,
+        rotulo: ROTULO_SINTETICO_DEMO,
+      });
+    },
+
+    async conclusao() {
+      if (cobrancaId === null) throw new Error('cobranca da demo nao identificada');
+      const cobranca = await portas.cobranca.cobrancaPorId(cobrancaId);
+      const casos = await portas.projecao.casos(pedidoId);
+      const pendentes = await portas.revisao.pendentes();
+      const eventos = await portas.projecao.eventos(pedidoId);
+      const fechamentos = eventos.filter((ev) => ev.tipo === 'caso_resolvido');
+      const ok =
+        cobranca?.status === 'respondida' &&
+        casos.length > 0 &&
+        casos.every((caso) => caso.status === 'resolvido') &&
+        pendentes.length === 0;
+      return registrar({
+        etapa: 'conclusao',
+        ok,
+        resumo: ok
+          ? 'Cobranca respondida, revisao zerada e caso de atualizacao concluido pelo motor.'
+          : 'A conclusao ficou incompleta; veja cobranca, casos e revisao nas evidencias.',
+        evidencias: {
+          cobrancaStatus: cobranca?.status ?? null,
+          casos: casos.map((caso) => ({ id: caso.id, motivo: caso.pendencia?.motivo ?? caso.origem, status: caso.status })),
+          revisoesPendentes: pendentes.map((item) => item.id),
+          fechamentos: fechamentos.map((ev) => ev.payload),
+        },
+        sintetico: true,
+        rotulo: ROTULO_SINTETICO_DEMO,
+      });
+    },
+  };
+
+  return {
+    cenario,
+    portas,
+    smtp,
+    email,
+    estado,
+    proximaAcao() {
+      const etapa = ORDEM_ETAPAS[indice];
+      return etapa ? { etapa, titulo: TITULOS[etapa] } : null;
+    },
+    async executarProxima() {
+      const etapa = ORDEM_ETAPAS[indice];
+      if (!etapa) return null;
+      return executar[etapa]();
+    },
+    async encerrar() {
+      if (fechado) return;
+      fechado = true;
+      await smtp.encerrar();
+      if (dbProprio) await db.close();
+    },
+  };
+}

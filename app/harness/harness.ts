@@ -10,8 +10,13 @@
 //   IMAP_HOST=localhost IMAP_PORT=<imap> IMAP_USER=caixa IMAP_PASS=caixa
 //   NODE_EXTRA_CA_CERTS=<cert.pem gerado>
 
+import { writeFileSync } from 'node:fs';
+
 import { criarAdaptadorEmail } from './adaptadores.js';
 import { criarCenario, NOMES_CENARIOS } from './cenarios.js';
+import { criarDemonstracaoInterativa } from './demo-interativa.js';
+import { analisarNamespaceDemo, criarNamespaceDemo } from './namespace-demo.js';
+import { criarClientePrimeiroUso, executarPrimeiroUsoReal, iniciarAppPrimeiroUso } from './primeiro-uso.js';
 import { iniciarRelatorio } from './relatorio.js';
 import { criarServidorImap, type ServidorImap } from './servidor-imap.js';
 import { criarServidorSmtp, type EnvelopeSmtp } from './servidor-smtp.js';
@@ -28,13 +33,15 @@ interface OpcoesCli {
   upload: string | null; // URL /api/ingest para entrega alternativa
   workspace: string | null; // cookie foundry_ws do upload
   relatorio: string | null; // caminho .jsonl de saida
+  demoInterativa: boolean;
+  primeiroUso: boolean;
 }
 
 function args(argv: string[]): OpcoesCli {
   const o: OpcoesCli = {
     cenario: 'retorno_prometido',
     seed: `demo-${Date.now().toString(36)}`,
-    namespace: `ws-${Date.now().toString(36)}`,
+    namespace: '',
     smtpPorta: 2525,
     imapPorta: 10993,
     semImap: false,
@@ -42,6 +49,8 @@ function args(argv: string[]): OpcoesCli {
     upload: null,
     workspace: null,
     relatorio: null,
+    demoInterativa: false,
+    primeiroUso: false,
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
@@ -56,6 +65,8 @@ function args(argv: string[]): OpcoesCli {
     else if (a === '--upload') o.upload = proximo()!;
     else if (a === '--workspace') o.workspace = proximo()!;
     else if (a === '--relatorio') o.relatorio = proximo()!;
+    else if (a === '--demo-interativa') o.demoInterativa = true;
+    else if (a === '--primeiro-uso') o.primeiroUso = true;
     else if (a === '--cenarios' || a === '--roteiros') {
       console.log(NOMES_CENARIOS.join('\n'));
       process.exit(0);
@@ -64,7 +75,8 @@ function args(argv: string[]): OpcoesCli {
         `uso: tsx harness/harness.ts [--cenario ${NOMES_CENARIOS.join('|')}] ` +
           '[--seed S] [--namespace N] [--smtp-porta 2525] [--imap-porta 10993] ' +
           '[--sem-imap] [--atraso-ms N] [--relatorio saida.jsonl] ' +
-          '[--upload http://localhost:3000/api/ingest --workspace <uuid>]',
+          '[--upload http://localhost:3000/api/ingest --workspace <uuid>] ' +
+          '[--demo-interativa] [--primeiro-uso]',
       );
       process.exit(0);
     } else {
@@ -76,9 +88,105 @@ function args(argv: string[]): OpcoesCli {
 
 const esperar = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
+function namespaceDaExecucao(o: OpcoesCli): string {
+  // Se ninguem passou --namespace, a convencao 0020 vale para todas as
+  // execucoes sinteticas. Quem passa namespace precisa respeitar o mesmo
+  // formato, porque a convencao e a fronteira que os filtros reconhecem.
+  const namespace = o.namespace || criarNamespaceDemo(o.seed);
+  const analise = analisarNamespaceDemo(namespace);
+  if (!analise.valido) {
+    throw new RangeError(`namespace demo invalido: ${analise.motivos.join(', ')}`);
+  }
+  return namespace;
+}
+
+function exportarJsonl(caminho: string, linhas: readonly Record<string, unknown>[]): void {
+  writeFileSync(caminho, `${linhas.map((linha) => JSON.stringify(linha)).join('\n')}\n`, 'utf8');
+}
+
+async function executarDemoInterativaCli(o: OpcoesCli): Promise<void> {
+  const namespace = namespaceDaExecucao(o);
+  const demo = await criarDemonstracaoInterativa({ seed: o.seed, namespace });
+  try {
+    for (;;) {
+      const acao = demo.proximaAcao();
+      if (!acao) break;
+      console.log(`demo-interativa: proxima acao [${acao.etapa}] ${acao.titulo}`);
+      const r = await demo.executarProxima();
+      if (!r) break;
+      console.log(`PROVA ${JSON.stringify(r)}`);
+      if (r.relogio) console.log(`demo-interativa: ${r.relogio.rotulo} (fator ${r.relogio.fator}x)`);
+      if (!r.ok) process.exitCode = 1;
+    }
+    const final = demo.estado();
+    console.log(`PROVA_FINAL ${JSON.stringify(final)}`);
+    if (o.relatorio) {
+      const geradoEm = new Date().toISOString();
+      exportarJsonl(o.relatorio, [
+        {
+          tipo: 'demo_interativa_resumo',
+          geradoEm,
+          seed: o.seed,
+          namespace,
+          sintetico: true,
+          concluida: final.concluida,
+          passos: final.passos.length,
+        },
+        ...final.passos.map((passo) => ({
+          tipo: 'demo_interativa_passo',
+          geradoEm,
+          seed: o.seed,
+          namespace,
+          passo,
+        })),
+      ]);
+      console.log(`demo-interativa: relatorio em ${o.relatorio}`);
+    }
+  } finally {
+    await demo.encerrar();
+  }
+}
+
+async function executarPrimeiroUsoCli(o: OpcoesCli): Promise<void> {
+  const alvo = await iniciarAppPrimeiroUso();
+  try {
+    const resultado = await executarPrimeiroUsoReal(criarClientePrimeiroUso(alvo.baseUrl));
+    console.log(`PROVA_PRIMEIRO_USO ${JSON.stringify(resultado)}`);
+    if (o.relatorio) {
+      exportarJsonl(o.relatorio, [
+        {
+          tipo: 'primeiro_uso_real_local',
+          geradoEm: new Date().toISOString(),
+          seed: o.seed,
+          sintetico: true,
+          resultado,
+        },
+      ]);
+      console.log(`primeiro-uso: relatorio em ${o.relatorio}`);
+    }
+  } finally {
+    await alvo.encerrar();
+  }
+}
+
 async function main(): Promise<void> {
   const o = args(process.argv.slice(2));
-  const cenario = criarCenario(o.cenario, { seed: o.seed, namespace: o.namespace });
+  if (o.upload) {
+    throw new Error(
+      '--upload esta bloqueado na demo 0020: o servidor atual so aceita workspace UUID operacional. ' +
+        'Use --demo-interativa ou --primeiro-uso ate existir namespace demo server-side.',
+    );
+  }
+  if (o.primeiroUso) {
+    await executarPrimeiroUsoCli(o);
+    return;
+  }
+  if (o.demoInterativa) {
+    await executarDemoInterativaCli(o);
+    return;
+  }
+  const namespace = namespaceDaExecucao(o);
+  const cenario = criarCenario(o.cenario, { seed: o.seed, namespace });
   const dominio = cenario.transportadora.dominio;
   const adaptador = criarAdaptadorEmail({
     transportadora: cenario.transportadora,
@@ -90,26 +198,14 @@ async function main(): Promise<void> {
         runId: dominio.ids.proximo('run'),
         cenario: o.cenario,
         seed: o.seed,
-        namespace: o.namespace,
+        namespace,
         esperado: cenario.esperado.verificacoes.map((v, i) => ({ nome: `v${i + 1}`, esperado: v.esperado })),
       })
     : null;
 
-  // Entrega alternativa pela borda HTTP real (POST /api/ingest): cobre o
-  // workspace da sessao que envia — precisa do cookie foundry_ws.
-  const entregarUpload = async (raw: Buffer): Promise<void> => {
-    if (!o.upload) return;
-    const res = await fetch(o.upload, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        ...(o.workspace ? { cookie: `foundry_ws=${o.workspace}` } : {}),
-      },
-      body: JSON.stringify({ nome: 'resposta.eml', conteudoBase64: raw.toString('base64') }),
-    });
-    log(`upload .eml -> ${res.status}`);
-  };
-
+  // A entrega por POST /api/ingest fica bloqueada no arranque ate o servidor
+  // aceitar namespace demo server-side; sem isso ela misturaria sintetico e
+  // operacao num workspace UUID comum.
   let imap: ServidorImap | null = null;
   let certInfo = '';
   if (!o.semImap) {
@@ -134,7 +230,8 @@ async function main(): Promise<void> {
       const dep = imap.depositar(resp.raw);
       log(`resposta depositada na caixa (uid ${dep.uid}, ${resp.messageId})`);
     }
-    await entregarUpload(resp.raw);
+    // Resposta fica no sink IMAP local. Upload para app externo foi bloqueado
+    // no arranque por seguranca de isolamento.
   };
 
   const smtp = await criarServidorSmtp({ porta: o.smtpPorta, aoReceber, log });
@@ -147,7 +244,7 @@ async function main(): Promise<void> {
     console.log(`  IMAP_HOST=localhost IMAP_PORT=${imap.porta()} IMAP_USER=caixa IMAP_PASS=caixa IMAP_POLL_MS=2000`);
     console.log(`  NODE_EXTRA_CA_CERTS=${certInfo}`);
   }
-  if (o.upload) console.log(`  entrega tambem por upload: ${o.upload}${o.workspace ? ` (workspace ${o.workspace})` : ''}`);
+  if (o.upload) console.log('  upload externo bloqueado: namespace demo server-side ainda nao existe');
   console.log('');
 
   const encerrar = (): void => {
