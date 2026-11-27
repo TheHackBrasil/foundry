@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { projetarCasos } from '../shared/casos.js';
-import { estadoCasoDoStore } from './portas-operador.js';
+import { consumirRetornosVencidosDoStore, estadoCasoDoStore } from './portas-operador.js';
 import { createLiteDb } from './db.js';
 import { LedgerStore } from './store.js';
 
@@ -175,6 +175,27 @@ describe('spec 0019: compromisso no estado do caso', () => {
     ).toBe('vencido');
     // e na seguinte a mesma promessa nao escala de novo
     expect((await estadoCasoDoStore(store, store.workspace, CHAVE, casoId)).compromisso).toBe('nenhuma');
+  });
+
+  it('consumo dedicado mira os ids vistos e nao toca sinal do operador', async () => {
+    const { store, casoId } = await comCaso();
+    const vencido1 = await store.criarCompromisso({ pedidoId: CHAVE, casoId, canal: 'email', venceEm: HA_1H() });
+    // Segunda promessa de outro caso, tambem vencida: fora dos ids da
+    // decisao, nao pode ser queimada pelo passo cirurgico.
+    const vencido2 = await store.criarCompromisso({ pedidoId: CHAVE, casoId: `${CHAVE}:999`, canal: 'email', venceEm: HA_1H() });
+    await store.registrarSinalOperador(CHAVE, 991, 'ligacao_transportadora', null);
+
+    const est = await estadoCasoDoStore(store, store.workspace, CHAVE, casoId);
+    expect(est.compromissosVencidosIds).toEqual([vencido1.id]);
+    // A leitura normal consumiu o sinal, como sempre; registra outro para
+    // provar que o consumo cirurgico nao finge ler declaracao nenhuma.
+    await store.registrarSinalOperador(CHAVE, 992, 'ligacao_transportadora', null);
+    await consumirRetornosVencidosDoStore(store, store.workspace, CHAVE, casoId, est.compromissosVencidosIds ?? []);
+
+    const abertos = await store.compromissosAbertosDoPedido(CHAVE);
+    expect(abertos.some((c) => c.id === vencido1.id)).toBe(false);
+    expect(abertos.some((c) => c.id === vencido2.id)).toBe(true);
+    expect((await store.sinaisOperadorPendentes(CHAVE)).map((s) => s.revisaoId)).toEqual([992]);
   });
 
   it('documento depois da promessa cumpre o compromisso', async () => {

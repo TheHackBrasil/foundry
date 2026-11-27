@@ -86,6 +86,9 @@ export interface EstadoCasoFluxo {
   // decidir subir por ele.
   compromisso?: EstadoCompromisso;
   compromissoRestanteMs?: number;
+  // Ids dos vencidos vistos pela leitura que decidiu: o consumo posterior
+  // mira exatamente eles, sem queimar sinal nem promessa que venceu depois.
+  compromissosVencidosIds?: number[];
   // Fim do contato do degrau (na ligacao, fim da chamada). null: ainda nao
   // terminou. Ausente: vale o instante do aceite.
   fimContatoMs?: number | null;
@@ -137,6 +140,10 @@ export interface PortasFluxo {
     opcoes?: { consumirRetornoVencido?: boolean },
   ): Promise<EstadoCasoFluxo>;
   // Plano projetado do ledger (relido a cada vez que o fluxo acorda).
+  // Consumo cirurgico dos vencimentos que fundamentaram a decisao de subir
+  // (spec 0019, RF5). Separado de estadoCaso: reler o estado inteiro aqui
+  // marcava sinais de declaracao como lidos sem usa-los.
+  consumirRetornosVencidos(workspace: string, pedidoId: string, casoId: string, ids: readonly number[]): Promise<void>;
   planoContato(workspace: string, pedidoId: string, planoId: string): Promise<PlanoContatoProjetado | null>;
   // Roteiro preenchido e outras evidencias: fora do ledger (RF25).
   guardarEvidencia(workspace: string, hash: string, tipo: string, conteudo: Buffer): Promise<void>;
@@ -617,7 +624,13 @@ export function registrarFluxoCaso(portas: PortasFluxo): FluxoCaso {
           // nao perde o aviso (RF5).
           if (passo.motivo === 'retorno_vencido') {
             await DBOS.runStep(
-              () => portas.estadoCaso(entrada.workspace, entrada.pedidoId, entrada.casoId, { consumirRetornoVencido: true }),
+              () =>
+                portas.consumirRetornosVencidos(
+                  entrada.workspace,
+                  entrada.pedidoId,
+                  entrada.casoId,
+                  estado.compromissosVencidosIds ?? [],
+                ),
               { name: 'consumirRetornoVencido' },
             );
           }

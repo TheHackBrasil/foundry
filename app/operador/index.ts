@@ -286,6 +286,10 @@ export function portasPadrao(config: ConfigOperador, db: Db, ledger: PortasFluxo
         compromisso: 'nenhuma',
       };
     },
+    async consumirRetornosVencidos() {
+      // A porta padrao nao enxerga a tabela compromissos; como ela tambem
+      // devolve sempre 'nenhuma' em estadoCaso, nunca ha vencido para consumir.
+    },
     async planoContato(workspace, pedidoId, planoId) {
       const eventos = await new LedgerStore(db, workspace).eventosDoPedido(pedidoId);
       return projetarPlanosContato(eventos).find((p) => p.planoId === planoId) ?? null;
