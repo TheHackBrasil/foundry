@@ -414,6 +414,17 @@
         "app/web/",
         "specs/0019-costuras-operacao/brief-web.md"
       ]
+    },
+    "costuras-fix": {
+      "brief": "specs/0019-costuras-operacao/spec.md",
+      "paths": [
+        "app/shared/",
+        "app/server/",
+        "app/operador/",
+        "app/harness/",
+        "app/web/src/operacao/",
+        "speckit/frentes.json"
+      ]
     }
   }
 }
