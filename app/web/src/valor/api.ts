@@ -129,6 +129,18 @@ export const associarCargaViagem = (
 ): Promise<{ ok: true }> =>
   post(`/api/viagens/${encodeURIComponent(viagemId)}/cargas`, input);
 
+export interface ResultadoSolicitacaoViagem {
+  ok: true;
+  viagemId: string;
+  totalCargas: number;
+  criadas: number;
+  reutilizadas: number;
+  cobrancas: Array<{ pedidoId: string; cobrancaId: number; status: string; criada: boolean; destinatario: string | null }>;
+}
+
+export const solicitarPosicaoViagem = (viagemId: string): Promise<ResultadoSolicitacaoViagem> =>
+  post(`/api/viagens/${encodeURIComponent(viagemId)}/solicitar-posicao`);
+
 export const obterMetricasOperacionais = (input: { horas?: number; incluirDemonstracao?: boolean } = {}): Promise<ResultadoMetricasOperacionais> => {
   const params = new URLSearchParams();
   if (input.horas) params.set('horas', String(input.horas));

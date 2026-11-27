@@ -13,6 +13,7 @@ import { projetarCasos } from '../shared/casos.js';
 import { projetar } from '../shared/projection.js';
 import { PARTES, type CanalContato, type Caso, type Evento, type Parte } from '../shared/model.js';
 import { ErroRequisicao } from './protecao.js';
+import { criarCobrancaParaPendencia } from './cobranca.js';
 import type { LedgerStore } from './store.js';
 import type { ValorStore } from './valor-store.js';
 
@@ -323,7 +324,7 @@ export function registrarRotasValor(app: FastifyInstance, ctx: Ctx): void {
       criadoPor,
       expiraEm: isoOpcional(req.body?.expiraEm, 'expiraEm'),
     });
-    return { id: out.id, token: out.token, escopo: 'dossie_leitura', url: `/api/dossie-compartilhado/${out.token}` };
+    return { id: out.id, token: out.token, escopo: 'dossie_leitura', url: `#/dossie-compartilhado/${out.token}` };
   });
 
   const dossieCompartilhado = async (token: string) => {
@@ -412,6 +413,42 @@ export function registrarRotasValor(app: FastifyInstance, ctx: Ctx): void {
     if (!ok) throw new ErroRequisicao(404, 'viagem não encontrada');
     await ctx.store.paraWorkspace(req.workspace).append(pedidoId, 'carga_associada', { viagemId: req.params.id, ...(valorString(req.body?.chaveNfe) ? { chaveNfe: valorString(req.body?.chaveNfe) } : {}) });
     return { ok: true };
+  });
+
+  app.post<{ Params: { id: string } }>('/api/viagens/:id/solicitar-posicao', { config: ctx.limiteEscrita }, async (req) => {
+    exigirNaoSeed(ctx, req.workspace, 'solicitar posição da viagem');
+    const valor = ctx.valorStore.paraWorkspace(req.workspace);
+    if (!(await valor.viagem(req.params.id))) throw new ErroRequisicao(404, 'viagem não encontrada');
+    const cargas = (await valor.viagens()).find((v) => v.id === req.params.id)?.cargas ?? [];
+    if (cargas.length === 0) throw new ErroRequisicao(400, 'viagem sem cargas associadas');
+    const ledger = ctx.store.paraWorkspace(req.workspace);
+    const cobrancas = [];
+    for (const carga of cargas) {
+      const r = await criarCobrancaParaPendencia(ledger, carga.pedidoId, 72);
+      if (r.criada) {
+        await ledger.append(carga.pedidoId, 'posicao_viagem_solicitada', {
+          viagemId: req.params.id,
+          cobrancaId: r.cobranca.id,
+          agrupada: true,
+          totalCargas: cargas.length,
+        });
+      }
+      cobrancas.push({
+        pedidoId: carga.pedidoId,
+        cobrancaId: r.cobranca.id,
+        status: r.cobranca.status,
+        criada: r.criada,
+        destinatario: r.cobranca.destinatario ?? null,
+      });
+    }
+    return {
+      ok: true,
+      viagemId: req.params.id,
+      totalCargas: cargas.length,
+      criadas: cobrancas.filter((c) => c.criada).length,
+      reutilizadas: cobrancas.filter((c) => !c.criada).length,
+      cobrancas,
+    };
   });
 
   app.get<{ Querystring: { horas?: string; workspace?: string; incluirDemonstracao?: string } }>('/api/metricas-operacionais', async (req) => {

@@ -78,7 +78,8 @@ export type TipoEvento =
   | 'comprovante_vinculado'
   | 'transportadora_vinculada'
   | 'viagem_criada'
-  | 'carga_associada';
+  | 'carga_associada'
+  | 'posicao_viagem_solicitada';
 
 // Tipos que representam um documento recebido (o resto e evento derivado):
 // usados para contar documentos por workspace e para ler o fold da projecao.

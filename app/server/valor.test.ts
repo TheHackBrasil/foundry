@@ -15,6 +15,7 @@ import type { LedgerStore } from './store.js';
 const WS = '00000000-0000-4000-8000-00000000dd01';
 const OUTRO = '00000000-0000-4000-8000-00000000dd02';
 const PEDIDO = '35260123456789000123550010000000011000000099';
+const PEDIDO2 = '35260123456789000123550010000000011000000098';
 const HASH = 'a'.repeat(64);
 
 async function base() {
@@ -115,7 +116,9 @@ describe('api de decisoes, dossie, transportadoras e fila', () => {
     });
     const share = await app.inject({ method: 'POST', url: `/api/casos/${encodeURIComponent(casoId)}/compartilhamentos`, payload: { criadoPor: 'Ana' } });
     expect(share.statusCode).toBe(200);
-    const { token } = share.json() as { token: string };
+    const compartilhamento = share.json() as { token: string; url: string };
+    expect(compartilhamento.url).toMatch(/^#\/dossie-compartilhado\//);
+    const { token } = compartilhamento;
     const pub = await app.inject({ method: 'GET', url: `/api/dossie-compartilhado/${token}` });
     expect(pub.statusCode).toBe(200);
     const corpo = pub.json() as { escopo: string; dossie: { trilha: Array<{ tipo: string; payloadOmitido?: boolean }> } };
@@ -149,6 +152,40 @@ describe('api de decisoes, dossie, transportadoras e fila', () => {
     expect(ts.find((t) => t.id === idb)!.contatos[0]!.destino).toBe('b@transp.dev');
     const storeOutro = store.paraWorkspace(OUTRO);
     expect(await storeOutro.pedidoExiste(PEDIDO)).toBe(false);
+  });
+
+  it('solicita posição agrupada por viagem sem duplicar cobrança nem misturar cargas', async () => {
+    await store.append(PEDIDO2, 'nfe', { fonte: 'nfe', campos: { status: 'emitida' }, dados: {} });
+    const transp = await app.inject({ method: 'POST', url: '/api/transportadoras', payload: { nome: 'Transp Viagem' } });
+    const transportadoraId = (transp.json() as { transportadora: { id: string } }).transportadora.id;
+    await app.inject({ method: 'POST', url: `/api/transportadoras/${transportadoraId}/contatos`, payload: { nome: 'Ops', canal: 'email', destino: 'ops@transp.dev' } });
+    for (const pedidoId of [PEDIDO, PEDIDO2]) {
+      await store.append(pedidoId, 'transportadora_vinculada', { transportadoraId, cnpj: null, motivo: 'teste', chaveCte: null });
+    }
+    const viagemResp = await app.inject({ method: 'POST', url: '/api/viagens', payload: { transportadoraId, codigo: 'VJ-T1', tipo: 'viagem' } });
+    expect(viagemResp.statusCode).toBe(200);
+    const viagemId = (viagemResp.json() as { viagem: { id: string } }).viagem.id;
+    for (const pedidoId of [PEDIDO, PEDIDO2]) {
+      const assoc = await app.inject({ method: 'POST', url: `/api/viagens/${viagemId}/cargas`, payload: { pedidoId } });
+      expect(assoc.statusCode).toBe(200);
+    }
+    const primeira = await app.inject({ method: 'POST', url: `/api/viagens/${viagemId}/solicitar-posicao` });
+    expect(primeira.statusCode).toBe(200);
+    const corpo = primeira.json() as { totalCargas: number; criadas: number; reutilizadas: number; cobrancas: Array<{ pedidoId: string; cobrancaId: number; destinatario: string | null }> };
+    expect(corpo.totalCargas).toBe(2);
+    expect(corpo.criadas).toBe(2);
+    expect(new Set(corpo.cobrancas.map((c) => c.pedidoId))).toEqual(new Set([PEDIDO, PEDIDO2]));
+    expect(new Set(corpo.cobrancas.map((c) => c.cobrancaId)).size).toBe(2);
+    expect(corpo.cobrancas.every((c) => c.destinatario === 'ops@transp.dev')).toBe(true);
+    const repetida = await app.inject({ method: 'POST', url: `/api/viagens/${viagemId}/solicitar-posicao` });
+    const rep = repetida.json() as { criadas: number; reutilizadas: number; cobrancas: Array<{ cobrancaId: number }> };
+    expect(rep.criadas).toBe(0);
+    expect(rep.reutilizadas).toBe(2);
+    expect(rep.cobrancas.map((c) => c.cobrancaId)).toEqual(corpo.cobrancas.map((c) => c.cobrancaId));
+    const ev1 = await store.eventosDoPedido(PEDIDO);
+    const ev2 = await store.eventosDoPedido(PEDIDO2);
+    expect(ev1.filter((e) => e.tipo === 'posicao_viagem_solicitada')).toHaveLength(1);
+    expect(ev2.filter((e) => e.tipo === 'posicao_viagem_solicitada')).toHaveLength(1);
   });
 
   it('fila expõe motivo, CTA e aviso de configuração consolidado', async () => {

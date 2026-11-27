@@ -17,6 +17,7 @@ import {
   criarViagem,
   listarTransportadoras,
   listarViagens,
+  solicitarPosicaoViagem,
   type TransportadoraComContatos,
   type ViagemComCargas,
 } from '../valor/api.ts';
@@ -213,6 +214,12 @@ export function PaginaParceiros({
             {vs.map((v) => (
               <li key={v.id} className="parceiros-card">
                 <div className="parceiros-card-topo"><strong>{v.codigo}</strong><span className="pilula-sutil">{v.tipo}</span><span className="meta">{nomeTransportadora.get(v.transportadoraId) ?? 'transportadora não encontrada'}</span></div>
+                {v.cargas.length > 0 && (
+                  <div className="parceiros-acao-viagem">
+                    <button type="button" className="botao-sutil" onClick={() => void executar(() => solicitarPosicaoViagem(v.id), 'Solicitação de posição preparada para as cargas da viagem. O envio continua dependendo do canal e da aprovação operacional.')}>Solicitar posição desta viagem</button>
+                    <p className="meta">Cria uma cobrança individual por carga, sem misturar destinatários nem aplicar uma resposta a todas as notas.</p>
+                  </div>
+                )}
                 {v.cargas.length === 0 ? <p className="meta">Nenhuma carga associada.</p> : (
                   <ul className="meta">
                     {v.cargas.map((c) => {
