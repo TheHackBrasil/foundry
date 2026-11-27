@@ -471,6 +471,22 @@
         "app/.env.example",
         "specs/0020-valor-operacional/brief-costura.md"
       ]
+    },
+    "valor-viagem": {
+      "brief": "specs/0020-valor-operacional/brief-viagem.md",
+      "paths": [
+        "app/server/valor-store.ts",
+        "app/server/cobranca.ts",
+        "app/server/pipeline.ts",
+        "app/server/rotas-valor.ts",
+        "app/server/cobranca.test.ts",
+        "app/server/valor.test.ts",
+        "app/server/viagem.test.ts",
+        "app/shared/transportadoras.ts",
+        "app/shared/metricas-operacionais.ts",
+        "app/shared/model.ts",
+        "specs/0020-valor-operacional/brief-viagem.md"
+      ]
     }
   }
 }
