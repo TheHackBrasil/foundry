@@ -386,6 +386,34 @@
         "app/harness/",
         "specs/0018-harness-operador/brief-harness-transp.md"
       ]
+    },
+    "costuras-dominio": {
+      "brief": "specs/0019-costuras-operacao/brief-dominio.md",
+      "paths": [
+        "app/shared/",
+        "app/server/",
+        "app/operador/",
+        "app/package.json",
+        "app/package-lock.json",
+        "app/tsconfig.json",
+        "app/vitest.config.ts",
+        "app/.env.example",
+        "specs/0019-costuras-operacao/brief-dominio.md"
+      ]
+    },
+    "costuras-harness": {
+      "brief": "specs/0019-costuras-operacao/brief-harness.md",
+      "paths": [
+        "app/harness/",
+        "specs/0019-costuras-operacao/brief-harness.md"
+      ]
+    },
+    "costuras-web": {
+      "brief": "specs/0019-costuras-operacao/brief-web.md",
+      "paths": [
+        "app/web/",
+        "specs/0019-costuras-operacao/brief-web.md"
+      ]
     }
   }
 }
