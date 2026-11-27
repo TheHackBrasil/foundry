@@ -909,3 +909,113 @@
   flex: 0 0 7rem;
   font-variant-numeric: tabular-nums;
 }
+
+/* --- superfície ativa por rota no mobile (spec 0020, RF3) ---
+   Deep link de caso abre o detalhe como tela principal; a fila cede.
+   Rota nua de casos mostra a fila. Desktop mantém as duas colunas. */
+.op-voltar-fila {
+  display: none;
+}
+
+@media (max-width: 860px) {
+  .op-grade[data-tem-caso] > .op-col:first-child {
+    display: none;
+  }
+
+  .op-grade:not([data-tem-caso]) > .op-detalhe {
+    display: none;
+  }
+
+  .op-voltar-fila {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    margin-block-end: 0.25rem;
+  }
+}
+
+.op-detalhe-cab {
+  display: grid;
+  gap: 0.25rem;
+  align-content: start;
+}
+
+.op-detalhe-cab .op-col-t:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* links do caso lado a lado quando há espaço */
+.op-caso-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+/* métricas gerenciais recolhíveis: fora da hierarquia principal (RF8) */
+.op-metricas-recolhivel {
+  margin-block-end: 0.5rem;
+}
+
+.op-metricas-recolhivel > summary,
+.op-custo-recolhivel > summary {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  padding: 0.5rem 0.75rem;
+  cursor: pointer;
+  font-weight: 650;
+  font-size: 0.9rem;
+  list-style: none;
+  border-radius: var(--r-lg);
+}
+
+.op-metricas-recolhivel > summary::-webkit-details-marker,
+.op-custo-recolhivel > summary::-webkit-details-marker {
+  display: none;
+}
+
+.op-metricas-recolhivel > summary::before,
+.op-custo-recolhivel > summary::before {
+  content: '';
+  inline-size: 0.45em;
+  block-size: 0.45em;
+  border-inline-end: 2px solid currentColor;
+  border-block-end: 2px solid currentColor;
+  transform: rotate(-45deg);
+  align-self: center;
+  transition: transform 0.15s ease;
+}
+
+.op-metricas-recolhivel[open] > summary::before,
+.op-custo-recolhivel[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+.op-metricas-recolhivel > summary:focus-visible,
+.op-custo-recolhivel > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.op-metricas-recolhivel .op-metricas {
+  padding: 0.5rem 0.75rem 0.75rem;
+}
+
+/* custo simulado em superfície secundária rotulada (RF11 do brief) */
+.op-custo-recolhivel {
+  margin-block-start: 0.5rem;
+}
+
+.op-custo-recolhivel .op-custo {
+  padding-inline-start: 0.75rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .op-metricas-recolhivel > summary::before,
+  .op-custo-recolhivel > summary::before {
+    transition: none;
+  }
+}
