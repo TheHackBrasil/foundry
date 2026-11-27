@@ -43,6 +43,7 @@ describe('demonstracao interativa valor operacional', () => {
         expect.objectContaining({ motivo: 'sem_atualizacao', status: 'resolvido' }),
       ]);
 
+      expect(demo.namespaceEstado().consumo).toMatchObject({ passos: 5, documentos: 1 });
       expect(demo.email.respostas.length).toBe(2);
       expect(demo.email.respostas.every((m) => m.raw.toString('utf8').includes('X-Forseti-Simulacao: harness'))).toBe(true);
     } finally {

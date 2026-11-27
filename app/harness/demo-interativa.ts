@@ -17,8 +17,10 @@ import { extratorDeterministicoDemo } from './extrator-demo.js';
 import { HORA_MS } from './dominio.js';
 import {
   analisarNamespaceDemo,
+  criarControladorNamespacesDemo,
   criarNamespaceDemo,
   ROTULO_SINTETICO_DEMO,
+  type EstadoNamespaceDemo,
 } from './namespace-demo.js';
 import { criarPortasDemonstracao, type PortasDemonstracao } from './portas-demo.js';
 import { usoRelogioDemo, type UsoRelogioDemo } from './relogio-demo.js';
@@ -79,6 +81,7 @@ export interface DemonstracaoInterativa {
   readonly portas: PortasDemonstracao;
   readonly smtp: ServidorSmtp;
   readonly email: AdaptadorEmailTeste;
+  namespaceEstado(): EstadoNamespaceDemo;
 }
 
 function camposDoItem(item: ItemRevisao): Record<string, unknown> {
@@ -99,6 +102,8 @@ export async function criarDemonstracaoInterativa(o: {
   pedidoId?: string;
 }): Promise<DemonstracaoInterativa> {
   const namespace = o.namespace ?? criarNamespaceDemo(o.seed);
+  const controleNamespace = criarControladorNamespacesDemo();
+  controleNamespace.adotar(namespace);
   const analise = analisarNamespaceDemo(namespace);
   if (!analise.valido) {
     throw new RangeError(`namespace demo invalido: ${analise.motivos.join(', ')}`);
@@ -123,6 +128,7 @@ export async function criarDemonstracaoInterativa(o: {
   const [ano, mes, dia] = previsao.split('-');
   const csv = `chave_nf,data_prevista,status\n${pedidoId},${dia}/${mes}/${ano},em_transito`;
   await ingerir(store, canal, 'carteira-demo.csv', Buffer.from(csv, 'utf8'));
+  controleNamespace.consumir(namespace, 'documentos');
   await store.upsertContato({
     parte: 'transportadora',
     nome: 'Ops Transportadora Sintetica',
@@ -149,7 +155,8 @@ export async function criarDemonstracaoInterativa(o: {
 
   // Documento velho abre somente sem_atualizacao: a previsao ainda esta no
   // futuro, entao nao nasce entrega_sem_confirmacao nem divergencia.
-  await verificarWorkspace(store, canal, new Date(Date.now() + 3 * HORA_MS), { horasSemAtualizacao: 1 });
+  const pendenciasAbertas = await verificarWorkspace(store, canal, new Date(Date.now() + 3 * HORA_MS), { horasSemAtualizacao: 1 });
+  if (pendenciasAbertas > 0) controleNamespace.consumir(namespace, 'eventos', pendenciasAbertas);
 
   const passos: ResultadoEtapaDemo[] = [];
   let indice = 0;
@@ -168,6 +175,7 @@ export async function criarDemonstracaoInterativa(o: {
   });
 
   const registrar = (r: ResultadoEtapaDemo): ResultadoEtapaDemo => {
+    controleNamespace.consumir(namespace, 'passos');
     passos.push(r);
     indice += 1;
     return r;
@@ -317,6 +325,11 @@ export async function criarDemonstracaoInterativa(o: {
     smtp,
     email,
     estado,
+    namespaceEstado() {
+      const estadoNs = controleNamespace.estado(namespace);
+      if (!estadoNs) throw new Error('estado de namespace demo ausente');
+      return estadoNs;
+    },
     proximaAcao() {
       const etapa = ORDEM_ETAPAS[indice];
       return etapa ? { etapa, titulo: TITULOS[etapa] } : null;

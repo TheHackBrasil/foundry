@@ -136,6 +136,7 @@ export interface EstadoNamespaceDemo {
 
 export interface ControladorNamespacesDemo {
   criar(seed: string): EstadoNamespaceDemo;
+  adotar(namespace: string): EstadoNamespaceDemo;
   resetar(namespace: string): EstadoNamespaceDemo;
   consumir(namespace: string, recurso: keyof QuotaNamespaceDemo, quantidade?: number): EstadoNamespaceDemo;
   estado(namespace: string): EstadoNamespaceDemo | null;
@@ -170,10 +171,18 @@ export function criarControladorNamespacesDemo(
     if (!estado) throw new RangeError(`namespace demo desconhecido: ${namespace}`);
     return estado;
   };
+  const adotar = (namespace: string): EstadoNamespaceDemo => {
+    const analise = analisarNamespaceDemo(namespace);
+    if (!analise.valido || analise.geracao === null) {
+      throw new RangeError(`namespace demo invalido: ${analise.motivos.join(', ')}`);
+    }
+    return registrar(namespace, analise.geracao);
+  };
   return {
     criar(seed: string) {
-      return registrar(criarNamespaceDemo(seed), 1);
+      return adotar(criarNamespaceDemo(seed));
     },
+    adotar,
     resetar(namespace: string) {
       const atual = exigir(namespace);
       if (atual.substituidoPor) throw new RangeError('namespace demo ja foi resetado');
