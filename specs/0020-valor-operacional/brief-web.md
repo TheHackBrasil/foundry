@@ -49,15 +49,15 @@ Concluir com evidência `arquivo:linha`, testes e exit codes reais, capturas/flu
 
 ## Decisões da frente
 
-- D-web-1 (2026-02): rota canônica da página de casos é `#/casos`; `#/operacao` segue como alias de leitura para não quebrar link compartilhado (spec 0019). Links gerados pela UI saem sempre no canônico.
-- D-web-2 (2026-02): a fila de trabalho da entrada é composta client-side sobre os GETs existentes (casos, cobranças, compromissos, revisão, planos), sem endpoint novo. Campo ausente é desconhecido e declarado como tal no motivo de prioridade; nada de urgência inventada.
-- D-web-3 (2026-02): clique em caso empilha no histórico e setas do teclado substituem. No mobile, Voltar do navegador e o botão Voltar à fila restauram a superfície anterior sem truque de estado.
-- D-web-4 (2026-02): métricas gerenciais e a simulação de custo viram `<details>` recolhíveis nativos (tecláveis e anunciados por padrão), fora da hierarquia principal. Nada foi removido, só demovido.
-- D-web-5 (2026-02): itens 8, 9 e 10 do brief (dossiê, fluxos completos de Parceiros, demo isolada e resultados auditáveis) dependem de contratos de domínio que ainda não existem em `brief-integracao.md`. Ficam para a onda 2 e estão registrados no relatório, sem simulação.
+- D-web-1 (2026-11-27): rota canônica da página de casos é `#/casos`; `#/operacao` segue como alias de leitura para não quebrar link compartilhado (spec 0019). Links gerados pela UI saem sempre no canônico.
+- D-web-2 (2026-11-27): a fila de trabalho da entrada é composta client-side sobre os GETs existentes (casos, cobranças, compromissos, revisão, planos), sem endpoint novo. Campo ausente é desconhecido e declarado como tal no motivo de prioridade; nada de urgência inventada.
+- D-web-3 (2026-11-27): clique em caso empilha no histórico e setas do teclado substituem. No mobile, Voltar do navegador e o botão Voltar à fila restauram a superfície anterior sem truque de estado.
+- D-web-4 (2026-11-27): métricas gerenciais e a simulação de custo viram `<details>` recolhíveis nativos (tecláveis e anunciados por padrão), fora da hierarquia principal. Nada foi removido, só demovido.
+- D-web-5 (2026-11-27): itens 8, 9 e 10 do brief (dossiê, fluxos completos de Parceiros, demo isolada e resultados auditáveis) dependem de contratos de domínio que ainda não existem em `brief-integracao.md`. Ficam para a onda 2 e estão registrados no relatório, sem simulação.
 
 ## Relatório da frente
 
-Data: 2026-02-19. Branch `wt/valor-web`, base `a48fb3a` + spec `f0c43fb`. Modelo: herdado da sessão (SWE-2.1 Max indicado no brief; subagente não confirma modelo pela API).
+Data: 2026-11-27. Branch `wt/valor-web`, base `a48fb3a` + spec `f0c43fb`. Modelo: herdado da sessão (SWE-2.1 Max indicado no brief; subagente não confirma modelo pela API).
 
 ### Skills carregadas
 
@@ -137,3 +137,113 @@ Não executada: esta frente rodou em subagente sem sessão de browser interativa
 - `65e8fc9` caso: ordem de leitura, métricas recolhíveis, custo demovido, mobile por rota
 - `8427829` copy sem seed/ledger/torre na superfície do usuário
 
+
+## Relatório da onda 2
+
+Data: 2026-11-27T19:40:52-03:00. Branch `wt/valor-web`. Base da onda: `6658be1`. Modelo: herdado da sessão conforme orientação em `/tmp/foundry-devin-valor-direcao.md`; perfil customizado com override antigo não foi usado.
+
+### Decisões da onda 2
+
+- D-web-6 (2026-11-27): a entrada prefere `GET /api/fila-operacional` sempre que a resposta chega. A composição client-side da onda 1 ficou como recorte local de segurança, rotulada na tela como possivelmente divergente da prioridade oficial quando o endpoint falha.
+- D-web-7 (2026-11-27): ciência, declaração e comprovação nunca são apresentadas como sinônimos. Ciência é um evento de leitura; entrega declarada sem evidência continua com comprovante pendente; conclusão de ação de comprovante exige hash SHA-256.
+- D-web-8 (2026-11-27): o dossiê usa a verificação de cadeia calculada pelo servidor. A UI explica que integridade comprova não alteração da trilha, não veracidade da declaração. Não foi implementada rehash independente no navegador porque o verificador compartilhado depende de `node:crypto` e payloads compartilháveis podem ser omitidos por redação.
+- D-web-9 (2026-11-27): drill-down de métricas converte o alias histórico `#/operacao?pedido=...&caso=...` para `#/casos/caso/<id>` ou `#/pedido/<id>`, sem quebrar a API já costurada.
+- D-web-10 (2026-11-27): a demonstração interativa foi implementada contra o contrato paralelo informado na direção, sem depender da presença das rotas neste worktree. Qualquer indisponibilidade aparece como erro da demonstração, nunca como operação real.
+- D-web-11 (2026-11-27): os endpoints de parceiros disponíveis nesta base permitem criar e editar transportadora, criar contato, criar viagem e associar carga. Edição ou remoção de contato, remoção de transportadora ou viagem e escrita de compromisso não foram simuladas porque não existem no contrato inspecionado.
+
+### Entregas e evidências
+
+1. Fila server-side com estados robustos
+   - Cliente do contrato em `app/web/src/valor/api.ts:45` (`GET /api/fila-operacional`).
+   - Adaptação sem recalcular prioridade em `app/web/src/valor/fila.ts:84`; motivo, fatores, CTA, prazo, responsável e fontes incompletas vêm do servidor.
+   - Seleção server-first e fallback explicitamente identificado em `app/web/src/components/EntradaInsights.tsx:650-659`.
+   - Estados de carregamento, erro parcial e vazio em `app/web/src/components/EntradaInsights.tsx:185-248`; avisos consolidados de configuração usam `avisosConfiguracao` do servidor.
+   - Testes: `app/web/src/valor/fila.test.ts:1`.
+
+2. Decisões, ações, ciência, conclusão e comprovante
+   - Formulário e listas em `app/web/src/components/DecisoesCaso.tsx:128`; ações em `app/web/src/components/DecisoesCaso.tsx:44`.
+   - Tipos, motivo, autor, setor, prazo, campo confirmado e evidências seguem `TIPOS_DECISAO` e `NovaDecisaoInput` de `app/shared/decisao.ts`.
+   - Ciência não conclui; conclusão de ação derivada de `solicitacao_comprovante` exige hash válido. Comprovante do caso só é enviado com `valido: true` implícito e hash SHA-256.
+   - Superfície ligada ao detalhe do caso em `app/web/src/operacao/PaginaOperacao.tsx:864-873`; casos de exemplo continuam somente leitura e explicam o 403 esperado.
+
+3. Dossiê legível, trilha, integridade, impressão e compartilhamento
+   - Componente em `app/web/src/components/DossieCaso.tsx:31`; narrativa, entrega, trilha e compartilhamento somente leitura.
+   - Estados separados de entrega declarada, ciência e comprovada no bloco `EstadoEntregaBloco`; pendência de comprovante aparece como alerta.
+   - Ação "Verificar integridade" em `app/web/src/components/DossieCaso.tsx:107`, com explicação de limite probatório.
+   - Compartilhamento explícito e somente leitura em `app/web/src/components/DossieCaso.tsx:157`; a copy informa que o link não autoriza escrita nem acesso operacional.
+   - CSS de impressão em `app/web/src/operacao/operacao.css:1109`; ações de tela são removidas da impressão.
+
+4. Parceiros, transportadoras, viagens, cargas e compromissos
+   - Página reescrita em `app/web/src/components/PaginaParceiros.tsx:90`.
+   - Cadastro e edição de transportadora, contatos por transportadora, cadastro de viagem ou romaneio, associação de carga por pedido e listagem de compromissos reais.
+   - `App.tsx:499` passa a carga real de pedidos para escolha de carga.
+   - Limitação honesta: remoção, edição de contato e escrita de compromisso não existem nos endpoints inspecionados; não foram fingidas. `chaveNfe` da carga também não ganhou campo visual nesta rodada.
+
+5. Resultados auditáveis
+   - Superfície em `app/web/src/components/ResultadosAuditaveis.tsx:9`.
+   - Cada cartão mostra valor, unidade, janela, denominador, definição, avisos, origens separadas (`real`, `exemplo público`, `demonstração sintética`) e composição com drill-down.
+   - Normalização de rotas em `app/web/src/valor/metricas.ts:7`; limite visual declarado em `app/web/src/valor/metricas.ts:24` sem esconder a quantidade restante.
+   - Custo permanece fora de impacto real pela explicação do próprio contrato.
+   - Testes: `app/web/src/valor/metricas.test.ts:1`.
+
+6. Demonstração interativa
+   - UI em `app/web/src/components/DemoInterativa.tsx:16`; entrada clara na Visão geral em `app/web/src/components/EntradaInsights.tsx:730`.
+   - Contrato consumido: `POST /api/demo/sessoes`, `POST /api/demo/cenarios`, `GET /api/demo/cenario`, `POST /api/demo/cenario/avancar` e `POST /api/demo/reset`, com 404 do cenário tratado como ausência de cenário.
+   - Namespace, quota, rótulo sintético, passos, próxima ação e relógio simulado aparecem sem contato pessoal e sem mistura com operação real.
+   - Leitura defensiva em `app/web/src/valor/demo.ts:1`; testes em `app/web/src/valor/demo.test.ts:1`.
+
+7. Primeiro uso real
+   - Checklist curto em `app/web/src/components/PrimeiroUso.tsx:8` e composição pura em `app/web/src/valor/primeiroUso.ts:12`.
+   - Cobre enviar documento real, conferir pedido, cadastrar transportadora e contato, revisar declarações e abrir a primeira exceção. Não é wizard e demonstração não conta como real.
+   - Entrada em `app/web/src/components/EntradaInsights.tsx:729`; testes em `app/web/src/valor/primeiroUso.test.ts:1`.
+
+8. Datas corrigidas
+   - As decisões D-web-1 a D-web-5 e a data do relatório da onda 1 foram corrigidas de fevereiro para 2026-11-27, alinhadas ao relógio real da sessão.
+
+9. Acessibilidade e responsivo
+   - Formulários usam labels visíveis, botões nativos, `role="alert"` para erro e `role="status"` para retorno. Details e summary continuam nativos.
+   - Layout responsivo novo em `app/web/src/insights.css:637`; controles de ação quebram linha no mobile.
+   - Nenhuma informação depende só de cor: estados aparecem em texto. Impressão do dossiê remove controles interativos.
+
+### Contratos consumidos
+
+- `GET /api/fila-operacional`
+- `GET|POST /api/casos/:id/decisoes`
+- `POST /api/acoes/:id/ciencia`
+- `POST /api/acoes/:id/concluir`
+- `POST /api/casos/:id/comprovante`
+- `GET /api/casos/:id/dossie`
+- `POST /api/casos/:id/compartilhamentos`
+- `GET /api/pedidos/:id/dados-operacionais`
+- `GET|POST|PATCH /api/transportadoras` e `POST /api/transportadoras/:id/contatos`
+- `GET|POST /api/viagens` e `POST /api/viagens/:id/cargas`
+- `GET /api/metricas-operacionais`
+- Endpoints paralelos da demo listados na entrega 6
+
+### Gates executados nesta onda
+
+- `cd app/web && npm run typecheck`: exit 0.
+- `cd app/web && npm test -- --run`: exit 0, 336 testes em 21 arquivos.
+- `cd app/web && npm run build`: exit 0. O Vite emite aviso de chunk acima de 500 kB, sem falha.
+- `node scripts/repo-guard.mjs`: exit 0, 11 checks verdes.
+- `node scripts/prose-evals.mjs`: exit 0, 0 dura e 11 leves preexistentes.
+
+### Verificação em browser
+
+Não executada. Este subagente não recebeu sessão de browser interativa e a API da demonstração está sendo costurada em worktree paralelo. A limitação é explícita: nenhum fluxo de clique foi apresentado como validado. A cobertura objetiva ficou em typecheck, build e testes de composição, rotas e renderização estática.
+
+### Limitações restantes
+
+- A demo pode falhar neste worktree até a frente `wt/valor-costura` publicar as rotas; a UI mostra erro isolado e não confunde com operação real.
+- CRUD de parceiros é limitado pelos endpoints existentes; remoções, edição de contato, escrita de compromisso e campo visual de `chaveNfe` ficam pendentes de contrato ou próxima rodada.
+- A verificação de integridade do dossiê usa a verificação server-side exposta no contrato; não há prova criptográfica independente no navegador.
+- A composição visual de métricas mostra até 8 eventos por métrica e declara o restante; a API continua sendo a fonte completa.
+- A quota da demo depende do shape final de `consumo` no estado; sem esse campo a UI mostra apenas o limite, sem inventar consumo.
+
+### Commits da onda 2
+
+- `c2c2a0c` decisões e dossiê do caso costurados ao servidor.
+- `18f79f6` transportadoras, viagens e cargas na página Parceiros.
+- `32938af` entrada ligada à fila do servidor, demo, primeiro uso e resultados auditáveis.
+- `17e0908` correção para não inventar consumo de quota na demonstração.
+- Relatório e correção de datas registrados em commit documental posterior.

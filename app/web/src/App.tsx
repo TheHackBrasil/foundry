@@ -496,7 +496,7 @@ export function App() {
               ) : pagina === 'pedidos' ? (
                 <PaginaPedidos pedidos={torre.pedidos} />
               ) : pagina === 'parceiros' ? (
-                <PaginaParceiros contatos={torre.contatos} aoAbrirAgenda={() => abrirAgenda()} />
+                <PaginaParceiros contatos={torre.contatos} pedidos={torre.pedidos} aoAbrirAgenda={() => abrirAgenda()} />
               ) : torre.rota === 'ia' ? (
                 <PaginaAssistenteIA
                   pedidos={listaPedidos}
