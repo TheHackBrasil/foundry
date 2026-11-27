@@ -75,7 +75,7 @@ function args(argv: string[]): OpcoesCli {
         `uso: tsx harness/harness.ts [--cenario ${NOMES_CENARIOS.join('|')}] ` +
           '[--seed S] [--namespace N] [--smtp-porta 2525] [--imap-porta 10993] ' +
           '[--sem-imap] [--atraso-ms N] [--relatorio saida.jsonl] ' +
-          '[--upload http://localhost:3000/api/ingest --workspace <uuid>] ' +
+          '[--upload http://localhost:3000/api/ingest --workspace <uuid> # bloqueado na demo 0020] ' +
           '[--demo-interativa] [--primeiro-uso]',
       );
       process.exit(0);
@@ -244,7 +244,6 @@ async function main(): Promise<void> {
     console.log(`  IMAP_HOST=localhost IMAP_PORT=${imap.porta()} IMAP_USER=caixa IMAP_PASS=caixa IMAP_POLL_MS=2000`);
     console.log(`  NODE_EXTRA_CA_CERTS=${certInfo}`);
   }
-  if (o.upload) console.log('  upload externo bloqueado: namespace demo server-side ainda nao existe');
   console.log('');
 
   const encerrar = (): void => {
@@ -271,5 +270,10 @@ async function main(): Promise<void> {
 // Executa so como processo principal (testes importam as pecas, nao o main).
 const principal = process.argv[1]?.endsWith('harness.ts') || process.argv[1]?.endsWith('harness.js');
 if (principal) {
-  await main();
+  try {
+    await main();
+  } catch (e) {
+    console.error(`harness: erro: ${(e as Error).message}`);
+    process.exit(1);
+  }
 }
