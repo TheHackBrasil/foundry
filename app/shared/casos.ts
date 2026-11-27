@@ -45,6 +45,7 @@ function abrirCaso(ev: Evento): Caso {
         : undefined,
     abertoEm: ev.ts,
     ciclos: 0,
+    recorrencias: 0,
   };
 }
 
@@ -79,6 +80,19 @@ export function projetarCasos(eventos: Evento[]): Caso[] {
         caso.resolvidoEm = undefined;
         caso.resolucao = undefined;
         delete caso.resolvidoPor;
+        break;
+      case 'caso_recorrencia':
+        // Spec 0019, RF12: a mesma excecao canonica voltou. Sobre caso
+        // ativo so agrega; sobre caso resolvido reabre o principal (mais um
+        // ciclo), a resolucao anterior fica no historico do ledger.
+        caso.recorrencias = (caso.recorrencias ?? 0) + 1;
+        if (caso.status === 'resolvido') {
+          caso.status = 'aberto';
+          caso.resolvidoEm = undefined;
+          caso.resolucao = undefined;
+          delete caso.resolvidoPor;
+          caso.ciclos += 1;
+        }
         break;
       case 'caso_resposta_parceiro':
         caso.ultimaRespostaParceiro = {

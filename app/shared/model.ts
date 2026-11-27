@@ -236,6 +236,9 @@ export interface Caso {
   // deterministica; ausente quando quem fechou foi o analista ou o parceiro.
   resolvidoPor?: 'motor';
   ciclos: number; // reaberturas
+  // Spec 0019, RF12: vezes que a mesma excecao canonica voltou neste caso
+  // (eventos caso_recorrencia), sem abrir caso novo.
+  recorrencias?: number;
   ultimaRespostaParceiro?: { acao: 'confirmar' | 'contestar'; texto?: string; em: string };
   workspaceId?: string; // preenchido pela rota, nao vem do payload
 }
