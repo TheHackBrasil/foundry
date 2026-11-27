@@ -269,6 +269,8 @@ interface PayloadOperador {
   custoBrl?: unknown;
   hashAudio?: unknown;
   hashTranscricao?: unknown;
+  emlHash?: unknown;
+  classe?: unknown;
 }
 
 const texto = (v: unknown): string | undefined => (typeof v === 'string' && v.length > 0 && v.length <= 200 ? v : undefined);
@@ -478,6 +480,7 @@ export interface ItemLinhaTempo {
   resultado?: string;
   custoEstimadoBrl?: number; // do plano: estimativa (A7)
   custoBrl?: number; // do fornecedor, quando ele informa
+  classe?: string; // resposta_cobranca: a leitura da mensagem que chegou
   hashes?: string[]; // evidencias por hash: audio, transcricao, roteiro, .eml
   fonte?: FonteDocumento;
   campos?: CamposObservados;
@@ -501,6 +504,13 @@ const CATEGORIA_OPERADOR: Partial<Record<Evento['tipo'], CategoriaLinhaTempo>> =
   contato_expirado: 'aprovacao',
   cobranca_enviada: 'tentativa',
   cobranca_expirada: 'tentativa',
+  cobranca_respondida: 'tentativa',
+  cobranca_cancelada: 'tentativa',
+  // resposta_cobranca e a contraparte falando: recebimento cru (RF2), antes
+  // de qualquer leitura — mesma categoria do status_declarado que ela pode
+  // virar.
+  resposta_cobranca: 'declaracao',
+  retorno_vencido: 'operador',
   contato_iniciado: 'tentativa',
   contato_aceito: 'tentativa',
   contato_incerto: 'tentativa',
@@ -591,7 +601,7 @@ export function linhaDoTempoCaso(eventos: readonly Evento[], casoId: string): It
           (idExterno !== undefined && idsExternos.has(idExterno)) ||
           (planoId === undefined && chave === undefined && idExterno === undefined && assumido === casoId);
     if (!ligado) continue;
-    const hs = hashesDe(p.hashAudio, p.hashTranscricao, p.hashRoteiro);
+    const hs = hashesDe(p.hashAudio, p.hashTranscricao, p.hashRoteiro, p.emlHash);
     out.push({
       ...base,
       categoria,
@@ -603,6 +613,7 @@ export function linhaDoTempoCaso(eventos: readonly Evento[], casoId: string): It
       ...(texto(p.fornecedor) ? { fornecedor: texto(p.fornecedor)! } : {}),
       ...(codigo(p.motivo) ? { motivo: codigo(p.motivo)! } : {}),
       ...(codigo(p.resultado) ? { resultado: codigo(p.resultado)! } : {}),
+      ...(codigo(p.classe) ? { classe: codigo(p.classe)! } : {}),
       ...(numero(p.custoEstimadoBrl) !== undefined ? { custoEstimadoBrl: numero(p.custoEstimadoBrl)! } : {}),
       ...(numero(p.custoBrl) !== undefined ? { custoBrl: numero(p.custoBrl)! } : {}),
       ...(hs ? { hashes: hs } : {}),
