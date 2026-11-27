@@ -6,8 +6,10 @@
 // gravado antes do envio; envio e expiracao viram eventos no ledger.
 
 import { CANAIS_CONTATO, type Cobranca, type Evento } from '../shared/model.js';
+import { ehWorkspaceDemonstracao } from '../shared/namespaces.js';
 import { smtpConfigDoEnv, criarRemetente, type Remetente, type SmtpConfig } from './smtp.js';
 import type { EscopoCobranca, LedgerStore } from './store.js';
+import { ValorStore } from './valor-store.js';
 
 export interface ConfigCobranca {
   intervaloHoras: number; // COBRANCA_INTERVALO_HORAS: minimo entre envios do mesmo pedido
@@ -34,13 +36,22 @@ export async function criarCobrancaParaPendencia(
   expiraHoras: number,
   casoId: string | null = null,
 ): Promise<{ cobranca: Cobranca; criada: boolean }> {
-  const email = await store.contatoDaParte('transportadora', 'email');
+  // Transportadora vinculada pelo CT-e tem agenda propria; o contato dela
+  // prevalece sobre a agenda legada de uma unica transportadora por parte.
+  let destinoTransportadora: string | null = null;
+  const vinculo = (await store.eventosDoPedido(pedidoId)).reverse().find((e) => e.tipo === 'transportadora_vinculada');
+  const transportadoraId = (vinculo?.payload as { transportadoraId?: unknown } | undefined)?.transportadoraId;
+  if (typeof transportadoraId === 'string') {
+    const contatos = await new ValorStore(store.banco, store.workspace).contatosTransportadora(transportadoraId);
+    destinoTransportadora = contatos.find((c) => c.canal === 'email' && !c.naoContatarIa)?.destino ?? null;
+  }
+  const email = destinoTransportadora ? null : await store.contatoDaParte('transportadora', 'email');
   // Sem e-mail, o contato de outro canal so explica o motivo.
   const contato = email ?? (await store.contatoDaParte('transportadora', CANAIS_CONTATO));
   const r = await store.criarCobrancaPendente(
     pedidoId,
     contato?.id ?? null,
-    email?.destino ?? null,
+    destinoTransportadora ?? email?.destino ?? null,
     new Date(Date.now() + expiraHoras * 3_600_000),
     casoId,
   );
@@ -126,6 +137,9 @@ export async function enviarCobranca(
   remetente?: Remetente | null,
   smtp?: SmtpConfig | null,
 ): Promise<ResultadoEnvio> {
+  if (ehWorkspaceDemonstracao(store.workspace)) {
+    return { ok: false, status: cobranca.status, motivo: 'namespace de demonstracao nao permite efeito externo real' };
+  }
   const cfg = smtp === undefined ? smtpConfigDoEnv() : smtp;
   const enviar = remetente === undefined ? (cfg ? criarRemetente(cfg) : null) : remetente;
   if (!enviar || !cfg) {

@@ -47,6 +47,8 @@ import { extrairEml, type EmlLido } from './ingest/eml.js';
 import { verificarDkim, type ResolverDns } from './ingest/dkim.js';
 import { chatJson } from './llm.js';
 import { nomeAnexoSeguro } from './ingest/imap.js';
+import { decidirIdentidadeTransportadora } from '../shared/transportadoras.js';
+import { ValorStore } from './valor-store.js';
 
 // Resultado interno do pipeline (eventos gravados, nao o numero). O contrato
 // publico ResultadoIngest, com eventos contados, fica em shared/model.ts.
@@ -108,6 +110,50 @@ function referenciasDoDoc(doc: DocData): string[] {
     refs.add(`nfid:${emit.cnpj}:${d['serie']}:${d['numero']}`);
   }
   return [...refs];
+}
+
+// CT-e identifica transportadora pelo emitente do proprio CT-e, nunca pelo
+// emitente da NF-e. CNPJ valido e candidato forte; ausente, invalido ou
+// ambiguo vai para revisao sem bloquear o documento fiscal.
+async function registrarTransportadoraDoCte(store: LedgerStore, doc: DocData): Promise<Evento[]> {
+  if (doc.docTipo !== 'cte') return [];
+  const bruto = doc.dados['transportadora'] as { cnpj?: unknown; nome?: unknown } | undefined;
+  const valor = new ValorStore(store.banco, store.workspace);
+  const existentes = await valor.transportadorasPorCnpj(bruto?.cnpj);
+  const decisao = decidirIdentidadeTransportadora({ cnpj: bruto?.cnpj, existentesPorCnpj: existentes });
+  if (decisao.destino === 'revisao') {
+    await store.enfileirarRevisao(doc.fonte, `transportadora_${decisao.motivo}`, {
+      pedidoId: doc.pedidoId,
+      docTipo: doc.docTipo,
+      fonte: doc.fonte,
+      transportadora: { cnpj: typeof bruto?.cnpj === 'string' ? bruto.cnpj : null, nome: typeof bruto?.nome === 'string' ? bruto.nome : null },
+    });
+    return [];
+  }
+  let transportadoraId: string;
+  if (decisao.destino === 'criar_pendente') {
+    try {
+      transportadoraId = (
+        await valor.criarTransportadora({
+          nome: typeof bruto?.nome === 'string' && bruto.nome.trim() ? bruto.nome.trim() : 'Transportadora sem nome no CT-e',
+          cnpj: typeof bruto?.cnpj === 'string' ? bruto.cnpj : null,
+        })
+      ).id;
+    } catch {
+      const deNovo = await valor.transportadorasPorCnpj(bruto?.cnpj);
+      if (deNovo.length !== 1) throw new Error('falha ao criar transportadora do CT-e');
+      transportadoraId = deNovo[0]!.id;
+    }
+  } else {
+    transportadoraId = decisao.transportadoraId;
+  }
+  const ev = await store.append(doc.pedidoId, 'transportadora_vinculada', {
+    transportadoraId,
+    cnpj: typeof bruto?.cnpj === 'string' ? bruto.cnpj.replace(/\D/g, '') : null,
+    motivo: decisao.motivo,
+    chaveCte: typeof doc.dados['chaveCte'] === 'string' ? doc.dados['chaveCte'] : null,
+  });
+  return [ev];
 }
 
 // Doc + divergencias + tarefas dentro da tx do chamador, que trava o pedido
@@ -233,6 +279,7 @@ async function processarDoc(
   });
   if (eventos.length > 0) {
     await store.vincularDocumento(doc.pedidoId, doc.docTipo, referencias);
+    eventos.push(...(await registrarTransportadoraDoCte(store, doc)));
   }
 
   for (const ev of eventos) canal.evento(ev, store.workspace);
@@ -343,14 +390,18 @@ async function cobrancaDaResposta(
   store: LedgerStore,
   lido: EmlLido,
   global: boolean,
-): Promise<{ alvo: LedgerStore; cobranca: Cobranca | null; pedidoId: string } | null> {
+): Promise<{ alvo: LedgerStore; cobranca: Cobranca | null; pedidoId: string } | { ambiguo: true } | null> {
   const cab = lido.cabecalho;
+  const achadas = new Map<string, Cobranca>();
   for (const ref of [cab.inReplyTo, ...cab.references].filter((s): s is string => !!s)) {
     const cobranca = await cobrancaDaReferencia(store, ref, global ? 'todos' : 'workspace');
-    if (cobranca) {
-      const alvo = cobranca.workspaceId === store.workspace ? store : store.paraWorkspace(cobranca.workspaceId);
-      return { alvo, cobranca, pedidoId: cobranca.pedidoId };
-    }
+    if (cobranca) achadas.set(`${cobranca.workspaceId}:${cobranca.id}`, cobranca);
+  }
+  if (achadas.size > 1) return { ambiguo: true };
+  const cobrancaRef = [...achadas.values()][0];
+  if (cobrancaRef) {
+    const alvo = cobrancaRef.workspaceId === store.workspace ? store : store.paraWorkspace(cobrancaRef.workspaceId);
+    return { alvo, cobranca: cobrancaRef, pedidoId: cobrancaRef.pedidoId };
   }
   if (global) return null;
   const chave = RE_CHAVE_44.exec(`${cab.assunto ?? ''}\n${lido.corpo}`)?.[0];
@@ -372,6 +423,14 @@ export async function processarRespostaEml(
   const cab = lido.cabecalho;
   const achada = await cobrancaDaResposta(storeEntrada, lido, deps.global === true);
   if (!achada) return false;
+  if ('ambiguo' in achada) {
+    await storeEntrada.enfileirarRevisao('imap', 'referencia_ambigua', {
+      docTipo: 'status_declarado',
+      fonte: 'email_transportadora',
+      referencias: [...cab.references, ...(cab.inReplyTo ? [cab.inReplyTo] : [])].map((r) => createHash('sha256').update(r).digest('hex').slice(0, 24)),
+    });
+    return true;
+  }
   // Daqui em diante tudo grava no workspace dono da cobranca.
   const { alvo: store, cobranca, pedidoId } = achada;
 

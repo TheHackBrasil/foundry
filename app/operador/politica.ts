@@ -5,6 +5,7 @@
 // efeito; o adaptador do canal repete a checagem de destino (RF8).
 
 import type { CanalContato, Contato } from '../shared/model.js';
+import { ehWorkspaceDemonstracao } from '../shared/namespaces.js';
 
 // Fuso da janela e do dia dos contadores (RF9). O Brasil nao tem horario de
 // verao desde 2019, entao Sao Paulo fica em UTC-3 o ano todo.
@@ -62,7 +63,7 @@ export interface JanelaPolitica {
 export const TODOS_WORKSPACES = '*';
 
 export function workspaceNaLista(lista: readonly string[], workspace: string): boolean {
-  if (!workspace.trim()) return false;
+  if (!workspace.trim() || ehWorkspaceDemonstracao(workspace)) return false;
   return lista.includes(TODOS_WORKSPACES) || lista.includes(workspace);
 }
 

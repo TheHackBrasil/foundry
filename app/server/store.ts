@@ -8,6 +8,7 @@ import type { CanalContato, Cobranca, Compromisso, Contato, Evento, ItemRevisao,
 import type { EstadoKillSwitch } from '../operador/politica.js';
 import { CONTATOS_SEED } from './contatos.js';
 import type { Db } from './db.js';
+import { DDL_VALOR } from './valor-store.js';
 
 // Contato da agenda com id e dono, como contatoDaParte devolve.
 export type ContatoDaAgenda = Contato & { id: number; workspaceId: string; naoContatarIa: boolean };
@@ -312,6 +313,12 @@ export class LedgerStore {
     private seedWorkspace = 'seed',
   ) {}
 
+  // Acesso estreito para modulos do proprio servidor que persistem fora do
+  // ledger, mantendo o mesmo pool/transacao compartilhada.
+  get banco(): Db {
+    return this.db;
+  }
+
   paraWorkspace(ws: string): LedgerStore {
     return new LedgerStore(this.db, ws, this.seedWorkspace);
   }
@@ -333,6 +340,7 @@ export class LedgerStore {
 
   async init(): Promise<void> {
     await this.db.exec(DDL);
+    await this.db.exec(DDL_VALOR);
     // Os 4 contatos ficticios da seed entram uma vez por banco; a seed e
     // escrita so por init/seed.ts, nunca pela API.
     for (const c of CONTATOS_SEED) {

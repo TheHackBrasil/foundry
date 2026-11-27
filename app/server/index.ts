@@ -34,6 +34,7 @@ import { projetar } from '../shared/projection.js';
 import { metricasDosCasos, projetarCasos, tokenDoCaso } from '../shared/casos.js';
 import { projetarExcecoes } from '../shared/excecoes.js';
 import { estimarCusto } from '../shared/custo.js';
+import { ehWorkspaceDemonstracao } from '../shared/namespaces.js';
 import { montarComprovante } from '../shared/comprovante.js';
 import type { Caso } from '../shared/model.js';
 import { executarAgente } from './agente/motor.js';
@@ -73,6 +74,8 @@ import {
 import { lerRoteiroGuardado } from '../operador/roteiro.js';
 import { registrarRotaWebhook } from '../operador/webhooks.js';
 import { registrarRotasOperador } from './rotas-operador.js';
+import { registrarRotasValor } from './rotas-valor.js';
+import { ValorStore } from './valor-store.js';
 import { ehProcessoPrincipal } from './processo.js';
 import { ErroRequisicao, GuardaEspaco, JanelaFixa, mensagens } from './protecao.js';
 import { carregarSeed } from './seed.js';
@@ -278,6 +281,8 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
   const db = dbInjetado ?? (await createDb());
   const store = new LedgerStore(db, seedWs, seedWs);
   await store.init();
+  const valorStore = new ValorStore(db, seedWs);
+  await valorStore.init();
   // Backoffice (/#/admin): numeros liberados e aprovacao sem senha, no banco
   // e por cima do env. Le uma vez no boot; muda pela rota de admin.
   const opEnv = configOperadorDoEnv();
@@ -931,6 +936,7 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
     aprovacaoAberta: () => backoffice.aprovacaoAberta(),
   });
   registrarRotasBackoffice(app, { store, config: backoffice, senha: cfg.operadorAprovadorToken, limiteEscrita });
+  registrarRotasValor(app, { store, valorStore, seedWs, limiteEscrita });
 
   // Fila de revisao (RF7/T035): docs sem pedido ou extracao incerta. A sessao
   // le a propria fila e a da seed, mas so decide os proprios itens.
@@ -1151,8 +1157,12 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
     const id = Number(req.params.id);
     const cobranca = (await sessao.listarCobrancas()).find((c) => c.id === id);
     if (!cobranca) return reply.code(404).send({ erro: 'cobrança não encontrada' });
-    // Cobranca de pedido seed: visitante le, nao envia (P-010).
+    // Cobranca de pedido seed: visitante le, nao envia (P-010). Namespace
+    // de demonstracao nunca produz efeito real, mesmo habilitado por curinga.
     exigirGravavel(cobranca.workspaceId, 'enviar cobrança de exemplo');
+    if (ehWorkspaceDemonstracao(cobranca.workspaceId)) {
+      return reply.code(403).send({ erro: 'namespace de demonstração não permite efeito externo real' });
+    }
     if (cobranca.status === 'respondida') {
       return reply.code(409).send({ erro: 'cobrança já respondida' });
     }
