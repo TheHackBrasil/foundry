@@ -185,3 +185,122 @@
     transform: scaleX(1);
   }
 }
+
+/* -----------------------------------------------------------------------
+   Mesa de trabalho (spec 0019, RF15): entrada permanente na rota #/ sem
+   pedido — decisões, acompanhamentos e mudanças das últimas 24 horas,
+   sempre com deep link. A apresentação continua por ação explícita.
+   ---------------------------------------------------------------------- */
+
+.mesa {
+  display: grid;
+  gap: 1.25rem;
+  padding-block: 2vh 1rem;
+}
+
+.mesa-cab {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+}
+
+.mesa-cab-texto {
+  display: grid;
+  gap: 0.25rem;
+  max-width: 40rem;
+}
+
+.mesa-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.mesa-grade {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+  align-items: start;
+}
+
+.mesa-sec {
+  display: grid;
+  gap: 0.5rem;
+  align-content: start;
+  background: var(--surface);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-slab);
+  padding: 0.875rem 1rem;
+}
+
+.mesa-sec-t {
+  font: 700 var(--fs-card-t)/1.25 var(--font-title);
+  letter-spacing: -0.01em;
+}
+
+.mesa-itens {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.375rem;
+}
+
+.mesa-item {
+  display: grid;
+  gap: 0.1875rem;
+  padding: 0.5rem 0.625rem;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+  color: var(--text);
+  text-decoration: none;
+  transition: background-color var(--dur-micro) ease;
+}
+
+.mesa-item:hover { background: var(--tint-soft); }
+
+.mesa-item:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+.mesa-item-topo {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.mesa-item-titulo {
+  font-weight: 600;
+  font-size: var(--fs-ui);
+  line-height: 1.35;
+}
+
+.mesa-aviso {
+  font-size: var(--fs-meta);
+  color: var(--warn);
+  margin: 0;
+}
+
+.mesa-carga {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.mesa-pedidos {
+  display: grid;
+  gap: 0.5rem;
+  align-content: start;
+  background: var(--surface);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-slab);
+  padding: 0.875rem 1rem;
+}
+
+@media (max-width: 960px) {
+  .mesa-grade { grid-template-columns: 1fr; }
+}
