@@ -245,3 +245,5 @@ Não executada. Este subagente não recebeu sessão de browser interativa e a AP
 - `c2c2a0c` decisões e dossiê do caso costurados ao servidor.
 - `18f79f6` transportadoras, viagens e cargas na página Parceiros.
 - `32938af` entrada ligada à fila do servidor, demo, primeiro uso e resultados auditáveis.
+- `17e0908` correção para não inventar consumo de quota na demonstração.
+- Relatório e correção de datas registrados em commit documental posterior.
