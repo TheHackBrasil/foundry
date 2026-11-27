@@ -26,3 +26,84 @@ describe('lerDeclarada', () => {
     expect(lerDeclarada({ docTipo: 'status_declarado' })).toEqual({ campos: [], observacao: null, local: null, alertaInstrucao: false });
   });
 });
+
+// --- Revisão contextual (spec 0019, RF16): partição por caso, consequência
+// real da decisão, comparação com o pedido e rótulos dos motivos novos. ---
+
+import {
+  consequenciaRevisao,
+  linhasContraAtual,
+  particionarRevisao,
+  rotuloMotivo,
+} from './DrawerRevisao.tsx';
+import type { ItemRevisao } from '../../../shared/model.ts';
+
+const item = (id: number, pedidoId?: string, docTipo = 'status_declarado'): ItemRevisao => ({
+  id,
+  origem: 'operador',
+  motivo: 'canal_sem_assinatura',
+  payload: { docTipo, ...(pedidoId ? { pedidoId } : {}) },
+  status: 'pendente',
+  ts: '2026-11-26T10:00:00Z',
+});
+
+describe('particionarRevisao', () => {
+  it('separa declarações do pedido em contexto do resto da fila', () => {
+    const { doCaso, outros } = particionarRevisao(
+      [item(1, 'P1'), item(2, 'P2'), item(3, 'P1'), item(4)],
+      'P1',
+    );
+    expect(doCaso.map((i) => i.id)).toEqual([1, 3]);
+    expect(outros.map((i) => i.id)).toEqual([2, 4]);
+  });
+  it('sem contexto tudo cai no resto', () => {
+    const { doCaso, outros } = particionarRevisao([item(1, 'P1')], undefined);
+    expect(doCaso).toEqual([]);
+    expect(outros).toHaveLength(1);
+  });
+});
+
+describe('consequenciaRevisao', () => {
+  it('declaração grava no pedido e avisa o operador', () => {
+    const c = consequenciaRevisao(item(1, 'P1'));
+    expect(c.aprovar).toContain('operador');
+    expect(c.descartar).toContain('fila');
+  });
+  it('proposta de mapeamento salva template do remetente', () => {
+    const c = consequenciaRevisao({
+      ...item(2),
+      proposta: { mapeamento: { col: 'pedidoId' }, confianca: 0.9, motivo: 'x' },
+    });
+    expect(c.aprovar).toContain('template');
+  });
+  it('documento genérico grava no ledger', () => {
+    const c = consequenciaRevisao(item(3, 'P1', 'nfe'));
+    expect(c.aprovar).toContain('ledger');
+  });
+});
+
+describe('linhasContraAtual', () => {
+  it('cruza declarado com o que está no pedido agora', () => {
+    const linhas = linhasContraAtual(
+      [['previsaoEntrega', '2027-01-25']],
+      { previsaoEntrega: '2027-01-22', volumes: 12 },
+    );
+    expect(linhas).toHaveLength(1);
+    expect(linhas[0]!.declarado).toContain('25');
+    expect(linhas[0]!.agora).toContain('22');
+  });
+  it('sem leitura do pedido a coluna atual vira traço', () => {
+    const linhas = linhasContraAtual([['previsaoEntrega', '2027-01-25']], null);
+    expect(linhas[0]!.agora).toBe('—');
+  });
+});
+
+describe('rotuloMotivo', () => {
+  it('motivos do operador e do e-mail assinado ganham rótulo próprio', () => {
+    expect(rotuloMotivo('canal_sem_assinatura')).toBe('Resposta em canal sem assinatura verificada');
+    expect(rotuloMotivo('dkim_nao_verificado')).toBe('E-mail sem assinatura verificada');
+    expect(rotuloMotivo('extracao_indisponivel')).toBe('Extração da declaração indisponível');
+    expect(rotuloMotivo('resposta_baixa_confianca')).toBe('Resposta lida com confiança baixa');
+    expect(rotuloMotivo('desconhecido_qualquer')).toBe('desconhecido qualquer');
+  });
+});
