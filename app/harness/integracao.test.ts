@@ -333,7 +333,7 @@ describe('integracao: pendencia -> cobranca -> SMTP -> persona -> revisao -> fec
     }
   });
 
-  it('entrega_sem_comprovante: entrega declarada fecha os dois casos, sem prova', async () => {
+  it('entrega_sem_comprovante: caracteriza comportamento legado que fecha sem prova fisica', async () => {
     const b = await baseComPendencia('entrega_sem_comprovante', 'int-ent');
     const deps: DepsResposta = { extrator, resolverDkim };
     try {
@@ -350,6 +350,8 @@ describe('integracao: pendencia -> cobranca -> SMTP -> persona -> revisao -> fec
       expect(pendencias.every((c) => c.status === 'resolvido')).toBe(true);
       expect(eventos.filter((e) => e.tipo === 'caso_resolvido')).toHaveLength(2);
       // e o dominio continua sem comprovante: a entrega declarada nao virou prova.
+      // Lacuna registrada para valor-dominio: o aceite 0020 exige que essa
+      // pendencia fisica permaneca aberta; este teste so caracteriza o legado.
       expect(b.cenario.transportadora.dominio.fato.comprovanteEmitido).toBe(false);
     } finally {
       await b.smtp.encerrar();
