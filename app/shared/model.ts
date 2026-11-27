@@ -236,6 +236,10 @@ export interface Caso {
   // deterministica; ausente quando quem fechou foi o analista ou o parceiro.
   resolvidoPor?: 'motor';
   ciclos: number; // reaberturas
+  // Inicio do ciclo corrente: ts da abertura ou da ultima reabertura que
+  // contou ciclo (caso_reaberto, caso_recorrencia sobre resolvido). E o
+  // marco que separa "a cobranca do episodio anterior" da do ciclo novo.
+  cicloInicioEm?: string;
   // Spec 0019, RF12: vezes que a mesma excecao canonica voltou neste caso
   // (eventos caso_recorrencia), sem abrir caso novo.
   recorrencias?: number;

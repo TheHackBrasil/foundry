@@ -15,6 +15,7 @@
 //   e fica fora do ledger.
 
 import type { Cobranca, Evento } from '../../shared/model.js';
+import { projetarCasos } from '../../shared/casos.js';
 import { criarCobrancaParaPendencia, enviarCobranca } from '../../server/cobranca.js';
 import type { Remetente, SmtpConfig } from '../../server/smtp.js';
 import type { LedgerStore } from '../../server/store.js';
@@ -48,7 +49,12 @@ export function criarCanalEmail(opcoes: OpcoesCanalEmail): AdaptadorCanal {
       if (contato.fonte !== 'manual') return { status: 'recusado', motivo: 'contato_nao_manual' };
       if (contato.naoContatarIa) return { status: 'recusado', motivo: 'contato_nao_contatar_ia' };
 
-      let cobranca = await s.cobrancaPorCasoId(pedido.pedidoId, pedido.casoId);
+      // Ciclo corrente do caso (spec 0019, RF12): a cobranca do episodio
+      // anterior e terminal e nao vale como envio do ciclo novo — sem o
+      // corte, uma 'cancelada' seria reenviada e uma 'enviada'/'expirada'
+      // fingiria aceite sem sair e-mail nenhum.
+      const caso = projetarCasos(await s.eventosDoPedido(pedido.pedidoId)).find((c) => c.id === pedido.casoId);
+      let cobranca = await s.cobrancaPorCasoId(pedido.pedidoId, pedido.casoId, caso?.cicloInicioEm ?? caso?.abertoEm);
       if (cobranca && JA_SAIU.has(cobranca.status)) return { status: 'aceito', idExterno: idExterno(cobranca) };
       if (cobranca?.status === 'erro_envio') return { status: 'recusado', motivo: 'erro_envio' };
       if (!cobranca) {

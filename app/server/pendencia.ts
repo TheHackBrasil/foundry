@@ -99,10 +99,12 @@ export function detectarPendencias(
 }
 
 // Spec 0017, RF13: a cobranca so nasce com caso de pendencia aberto (status
-// diferente de 'resolvido' na projecao) e uma vez por caso, ligada a ele
-// pelo caso_id (T705). Caso que ja teve a sua (respondida, expirada,
-// erro_envio ou ainda aberta) nao ganha outra; caso novo ganha a primeira.
-// Pedido entregue ou cancelado nao pede status.
+// diferente de 'resolvido' na projecao) e uma vez por caso e por ciclo,
+// ligada a ele pelo caso_id (T705). Caso que ja teve a sua no ciclo
+// corrente (respondida, expirada, erro_envio ou ainda aberta) nao ganha
+// outra; reaberto pela recorrencia, a cobranca do episodio anterior nao
+// cobre o ciclo novo (spec 0019, RF12). Pedido entregue ou cancelado nao
+// pede status.
 export async function casoSemCobranca(
   store: LedgerStore,
   pedidoId: string,
@@ -111,7 +113,7 @@ export async function casoSemCobranca(
   if (pedidoEncerrado(eventos)) return null;
   const abertos = projetarCasos(eventos).filter((c) => c.origem === 'pendencia' && c.status !== 'resolvido');
   for (const caso of abertos) {
-    if (!(await store.cobrancaDoCaso(pedidoId, caso.id, caso.abertoEm))) return caso;
+    if (!(await store.cobrancaDoCaso(pedidoId, caso.id, caso.cicloInicioEm ?? caso.abertoEm))) return caso;
   }
   return null;
 }

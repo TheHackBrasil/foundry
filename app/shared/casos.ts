@@ -46,6 +46,7 @@ function abrirCaso(ev: Evento): Caso {
         : undefined,
     abertoEm: ev.ts,
     ciclos: 0,
+    cicloInicioEm: ev.ts,
     recorrencias: 0,
   };
 }
@@ -78,6 +79,7 @@ export function projetarCasos(eventos: Evento[]): Caso[] {
       case 'caso_reaberto':
         caso.status = 'atribuido';
         caso.ciclos += 1;
+        caso.cicloInicioEm = ev.ts;
         caso.resolvidoEm = undefined;
         caso.resolucao = undefined;
         delete caso.resolvidoPor;
@@ -93,6 +95,7 @@ export function projetarCasos(eventos: Evento[]): Caso[] {
           caso.resolucao = undefined;
           delete caso.resolvidoPor;
           caso.ciclos += 1;
+          caso.cicloInicioEm = ev.ts;
         }
         break;
       case 'caso_resposta_parceiro':

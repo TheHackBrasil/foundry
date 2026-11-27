@@ -649,16 +649,17 @@ export class LedgerStore {
     return this.criarCobrancaPendente(pedidoId, contatoId, destinatario, expiraEm, casoId);
   }
 
-  // Spec 0017, RF13: o caso ja teve a sua cobranca, em qualquer status. O
-  // vinculo e o caso_id (T705). Cobranca anterior a coluna (caso_id nulo)
-  // segue a regra antiga por tempo: nascida na abertura do caso ou depois.
-  // Sem esse recuo, cada caso aberto de uma base antiga ganharia uma
-  // cobranca nova no primeiro tick depois do deploy.
-  async cobrancaDoCaso(pedidoId: string, casoId: string, abertoEm: string): Promise<boolean> {
+  // Spec 0017, RF13: o caso ja teve a sua cobranca, em qualquer status,
+  // dentro do ciclo corrente. O terceiro argumento e o inicio do ciclo
+  // (caso.cicloInicioEm): cobranca anterior a reabertura e do episodio que
+  // fechou — ciclo novo merece cobranca propria (spec 0019, RF12). Caso sem
+  // cicloInicioEm passa a abertura. Cobranca anterior a coluna (caso_id
+  // nulo) conta pelo mesmo marco, como antes.
+  async cobrancaDoCaso(pedidoId: string, casoId: string, cicloInicioEm: string): Promise<boolean> {
     const rows = await this.db.query(
       `SELECT 1 AS n FROM cobrancas WHERE workspace_id = $1 AND pedido_id = $2
-       AND (caso_id = $3 OR (caso_id IS NULL AND criada_em >= $4)) LIMIT 1`,
-      [this.workspace, pedidoId, casoId, abertoEm],
+       AND (caso_id = $3 OR caso_id IS NULL) AND criada_em >= $4 LIMIT 1`,
+      [this.workspace, pedidoId, casoId, cicloInicioEm],
     );
     return rows.length > 0;
   }
@@ -1060,11 +1061,15 @@ export class LedgerStore {
     return r ? { tipo: r.tipo, conteudo: Buffer.from(r.conteudo) } : null;
   }
 
-  // Cobranca mais recente ligada ao caso pelo caso_id (T705), em qualquer status.
-  async cobrancaPorCasoId(pedidoId: string, casoId: string): Promise<Cobranca | null> {
+  // Cobranca mais recente ligada ao caso pelo caso_id (T705), em qualquer
+  // status. `desdeEm` limita ao ciclo corrente do caso: sem ele, a cobranca
+  // terminal do episodio anterior seria devolvida como se fosse a do caso
+  // reaberto (spec 0019, RF12).
+  async cobrancaPorCasoId(pedidoId: string, casoId: string, desdeEm?: string): Promise<Cobranca | null> {
     const rows = await this.db.query<Record<string, unknown>>(
-      `SELECT * FROM cobrancas WHERE workspace_id = $1 AND pedido_id = $2 AND caso_id = $3 ORDER BY id DESC LIMIT 1`,
-      [this.workspace, pedidoId, casoId],
+      `SELECT * FROM cobrancas WHERE workspace_id = $1 AND pedido_id = $2 AND caso_id = $3
+       AND ($4::timestamptz IS NULL OR criada_em >= $4) ORDER BY id DESC LIMIT 1`,
+      [this.workspace, pedidoId, casoId, desdeEm ?? null],
     );
     return rows[0] ? this.cobrancaRow(rows[0]) : null;
   }
