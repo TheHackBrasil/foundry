@@ -182,3 +182,178 @@ describe('proximoPassoCaso', () => {
     expect(proximoPassoCaso(resposta, ctx).acao).toBe('resolver');
   });
 });
+
+// --- Deep links e consolidação por exceção (spec 0019) ---
+
+import {
+  ehRotaRevisao,
+  itemIdRotaRevisao,
+  lerRotaOperacao,
+  linhaExcecao,
+  linkCaso,
+  linkCasoAlvo,
+  linkRevisao,
+  prazoDoCaso,
+  resumoExcecao,
+  rotaRevisao,
+  rotaSairRevisao,
+} from './dominio.ts';
+
+describe('lerRotaOperacao', () => {
+  it('lê fila, caso e subalvos com id decodificado', () => {
+    expect(lerRotaOperacao('#/operacao')).toEqual({ casoId: null, alvo: null, alvoId: null });
+    expect(lerRotaOperacao('#/operacao/caso/P1%3A3')).toEqual({ casoId: 'P1:3', alvo: null, alvoId: null });
+    expect(lerRotaOperacao('#/operacao/caso/P1%3A3/revisao')).toEqual({ casoId: 'P1:3', alvo: 'revisao', alvoId: null });
+    expect(lerRotaOperacao('#/operacao/caso/P1%3A3/revisao/7')).toEqual({ casoId: 'P1:3', alvo: 'revisao', alvoId: '7' });
+    expect(lerRotaOperacao('#/operacao/caso/P1%3A3/plano/pl-9')).toEqual({ casoId: 'P1:3', alvo: 'plano', alvoId: 'pl-9' });
+  });
+  it('ignora rotas de fora da operação', () => {
+    expect(lerRotaOperacao('#/')).toBeNull();
+    expect(lerRotaOperacao('#/pedido/P1')).toBeNull();
+    expect(lerRotaOperacao('#/revisao')).toBeNull();
+  });
+  it('subalvo desconhecido cai como caso sem alvo', () => {
+    expect(lerRotaOperacao('#/operacao/caso/P1/coisa')).toEqual({ casoId: 'P1', alvo: null, alvoId: null });
+  });
+});
+
+describe('links de caso e revisão', () => {
+  it('linkCaso codifica o id e linkCasoAlvo pendura o subalvo', () => {
+    expect(linkCaso('P1:3')).toBe('#/operacao/caso/P1%3A3');
+    expect(linkCasoAlvo('P1:3', 'revisao')).toBe('#/operacao/caso/P1%3A3/revisao');
+    expect(linkCasoAlvo('P1:3', 'plano', 'pl-9')).toBe('#/operacao/caso/P1%3A3/plano/pl-9');
+    expect(linkRevisao()).toBe('#/revisao');
+    expect(linkRevisao(12)).toBe('#/revisao/12');
+  });
+  it('rotaRevisao pendura no caso, usa rota solta na operação e não navega fora dela', () => {
+    expect(rotaRevisao('#/operacao/caso/P1%3A3')).toBe('#/operacao/caso/P1%3A3/revisao');
+    expect(rotaRevisao('#/operacao/caso/P1%3A3', 7)).toBe('#/operacao/caso/P1%3A3/revisao/7');
+    expect(rotaRevisao('#/operacao')).toBe('#/revisao');
+    expect(rotaRevisao('#/operacao', 12)).toBe('#/revisao/12');
+    expect(rotaRevisao('#/pedido/P1')).toBe('#/pedido/P1');
+    expect(rotaRevisao('#/revisao')).toBe('#/revisao');
+  });
+  it('rotaSairRevisao volta para o caso ou para a entrada', () => {
+    expect(rotaSairRevisao('#/operacao/caso/P1%3A3/revisao')).toBe('#/operacao/caso/P1%3A3');
+    expect(rotaSairRevisao('#/revisao')).toBe('#/');
+    expect(rotaSairRevisao('#/revisao/4')).toBe('#/');
+  });
+  it('ehRotaRevisao e itemIdRotaRevisao leem o que a rota pede', () => {
+    expect(ehRotaRevisao('#/revisao')).toBe(true);
+    expect(ehRotaRevisao('#/revisao/4')).toBe(true);
+    expect(ehRotaRevisao('#/operacao/caso/P1%3A3/revisao')).toBe(true);
+    expect(ehRotaRevisao('#/operacao/caso/P1%3A3/plano')).toBe(false);
+    expect(ehRotaRevisao('#/pedido/P1')).toBe(false);
+    expect(itemIdRotaRevisao('#/revisao/4')).toBe(4);
+    expect(itemIdRotaRevisao('#/revisao')).toBeNull();
+    expect(itemIdRotaRevisao('#/revisao/abc')).toBeNull();
+  });
+});
+
+describe('linhaExcecao e resumoExcecao', () => {
+  const comExcecao = (principalId: string, ocorrencias: number, recorrencias: number): CasoLista => ({
+    ...caso('P1:3', 'aberto', '2026-01-01T00:00:00Z'),
+    excecao: { principalId, ocorrencias, recorrencias, exigeAcao: true },
+  });
+
+  it('ocorrência mostra que pertence à mesma exceção', () => {
+    expect(linhaExcecao(comExcecao('P1:1', 3, 2))).toBe('ocorrência da mesma exceção');
+  });
+  it('principal conta as vezes que a exceção apareceu', () => {
+    expect(linhaExcecao(comExcecao('P1:3', 3, 2))).toBe('esta exceção já apareceu 3 vezes');
+    // recorrencia dentro do proprio caso tambem conta (reabertura)
+    expect(linhaExcecao(comExcecao('P1:3', 1, 2))).toBe('esta exceção já apareceu 3 vezes');
+  });
+  it('caso sem grupo ou sem repetição não ganha linha', () => {
+    expect(linhaExcecao(caso('x', 'aberto', '2026-01-01T00:00:00Z'))).toBeNull();
+    expect(linhaExcecao(comExcecao('P1:3', 1, 0))).toBeNull();
+  });
+  it('resumo expõe contagens e o caso principal', () => {
+    expect(resumoExcecao(comExcecao('P1:1', 3, 2))).toEqual({
+      vezes: 3,
+      ocorrencias: 3,
+      ehPrincipal: false,
+      principalId: 'P1:1',
+    });
+    expect(resumoExcecao(caso('x', 'aberto', '2026-01-01T00:00:00Z'))).toBeNull();
+  });
+});
+
+describe('prazoDoCaso', () => {
+  const cob = (status: string, expiraEm: string, casoId?: string): CobrancaLista => ({
+    id: 1,
+    pedidoId: 'P1',
+    workspaceId: 's-demo',
+    status: status as CobrancaLista['status'],
+    canal: 'email',
+    contatoId: null,
+    criadaEm: '2026-01-01T00:00:00Z',
+    expiraEm,
+    ...(casoId ? { casoId } : {}),
+  });
+  const planoProposto = (prazo?: string) => ({
+    planoId: 'pl-1',
+    casoId: 'P1:1',
+    pedidoId: 'P1',
+    canal: 'whatsapp',
+    versao: 1,
+    estado: 'proposto',
+    atualizadoEm: '2026-01-01T00:00:00Z',
+    ...(prazo ? { prazo } : {}),
+  }) as never;
+
+  it('cobrança enviada do caso vira prazo de resposta', () => {
+    const p = prazoDoCaso({ id: 'P1:1', pedidoId: 'P1' }, [cob('enviada', '2026-01-10T00:00:00Z', 'P1:1')], []);
+    expect(p).toEqual({ rotulo: 'Resposta da cobrança até', em: '2026-01-10T00:00:00Z' });
+  });
+  it('plano proposto com prazo e o mais próximo vence', () => {
+    const p = prazoDoCaso(
+      { id: 'P1:1', pedidoId: 'P1' },
+      [cob('enviada', '2026-01-10T00:00:00Z', 'P1:1')],
+      [planoProposto('2026-01-05T00:00:00Z')],
+    );
+    expect(p).toEqual({ rotulo: 'Decisão do plano até', em: '2026-01-05T00:00:00Z' });
+  });
+  it('cobrança de outro caso e estados terminais não viram prazo', () => {
+    expect(
+      prazoDoCaso({ id: 'P1:1', pedidoId: 'P1' }, [
+        cob('enviada', '2026-01-10T00:00:00Z', 'P1:9'),
+        cob('pendente', '2026-01-08T00:00:00Z'),
+        cob('expirada', '2026-01-08T00:00:00Z'),
+      ], []),
+    ).toBeNull();
+    expect(prazoDoCaso({ id: 'P1:1', pedidoId: 'P1' }, [], [planoProposto(undefined)])).toBeNull();
+  });
+});
+
+describe('cartoesMetricas com exceções', () => {
+  const base = {
+    totalPedidos: 10,
+    pedidosComExcecao: 4,
+    taxaExcecao: 0.4,
+    casosAbertos: 5,
+    casosResolvidos: 2,
+    casosContestados: 1,
+    tempoMedioAteDonoMs: null,
+    tempoMedioAteResolverMs: null,
+  };
+  it('rótulos separam exceções de ocorrências quando a API consolida', () => {
+    const cards = cartoesMetricas({ ...base, excecoesTotal: 7, excecoesAbertas: 3 });
+    expect(cards.map((c) => c.rotulo)).toEqual([
+      'Taxa de exceção',
+      'Exceções abertas',
+      'Ocorrências abertas',
+      'Contestados',
+      'Resolvidos',
+      'Tempo até dono',
+      'Tempo até resolver',
+    ]);
+    expect(cards[1]!.valor).toBe('3');
+    expect(cards[2]!.valor).toBe('5');
+  });
+  it('sem o campo consolidado mantém o rótulo antigo', () => {
+    const cards = cartoesMetricas(base);
+    expect(cards.map((c) => c.rotulo)).toContain('Casos abertos');
+    expect(cards.map((c) => c.rotulo)).not.toContain('Exceções abertas');
+  });
+});
