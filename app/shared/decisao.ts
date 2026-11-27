@@ -106,3 +106,83 @@ export function validarCampoOperacional(v: unknown): CampoOperacional {
 export function conclusaoExigeEvidencia(tipo: TipoDecisaoOperacional): boolean {
   return tipo === 'solicitacao_comprovante';
 }
+
+// ---------------------------------------------------------------------------
+// Valores dos campos operacionais (spec 0020, RF6): cada campo tem formato
+// proprio e o servidor normaliza/valida — texto arbitrario ou JSON digitado
+// pela pessoa nunca e exigido nem aceito no lugar do controle correto.
+
+export interface JanelaOperacional {
+  inicio: string | null;
+  fim: string | null;
+}
+
+export interface ToleranciaOperacional {
+  minutos: number;
+}
+
+export const UNIDADES_TOLERANCIA = ['minutos', 'horas', 'dias'] as const;
+export type UnidadeTolerancia = (typeof UNIDADES_TOLERANCIA)[number];
+
+const MINUTOS_POR_UNIDADE: Record<UnidadeTolerancia, number> = { minutos: 1, horas: 60, dias: 24 * 60 };
+// Teto de 90 dias: tolerancia maior e erro de digitacao, nao regra real.
+const TOLERANCIA_MAX_MINUTOS = 90 * 24 * 60;
+
+function isoOuNulo(v: unknown, campo: string): string | null {
+  if (v === null || v === undefined || v === '') return null;
+  if (typeof v !== 'string' || !Number.isFinite(Date.parse(v))) throw new Error(`${campo} precisa ser data/hora valida`);
+  return new Date(v).toISOString();
+}
+
+function normalizarJanela(v: unknown): JanelaOperacional {
+  if (v === null || typeof v !== 'object' || Array.isArray(v)) {
+    throw new Error('janela de recebimento precisa ser um período com início e fim');
+  }
+  const o = v as Record<string, unknown>;
+  const inicio = isoOuNulo(o['inicio'], 'início da janela');
+  const fim = isoOuNulo(o['fim'], 'fim da janela');
+  if (inicio === null && fim === null) throw new Error('informe ao menos o início ou o fim da janela');
+  if (inicio !== null && fim !== null && Date.parse(inicio) >= Date.parse(fim)) {
+    throw new Error('o início da janela precisa ser anterior ao fim');
+  }
+  return { inicio, fim };
+}
+
+function normalizarTolerancia(v: unknown): ToleranciaOperacional {
+  let minutos: number | null = null;
+  if (v !== null && typeof v === 'object' && !Array.isArray(v)) {
+    const o = v as Record<string, unknown>;
+    if (typeof o['minutos'] === 'number' && Number.isFinite(o['minutos'])) {
+      minutos = o['minutos'];
+    } else if (typeof o['quantidade'] === 'number' && Number.isFinite(o['quantidade'])) {
+      const unidade = typeof o['unidade'] === 'string' && (UNIDADES_TOLERANCIA as readonly string[]).includes(o['unidade'])
+        ? (o['unidade'] as UnidadeTolerancia)
+        : null;
+      if (!unidade) throw new Error('unidade da tolerância precisa ser minutos, horas ou dias');
+      minutos = o['quantidade'] * MINUTOS_POR_UNIDADE[unidade];
+    }
+  }
+  if (minutos === null || !Number.isFinite(minutos) || minutos <= 0 || minutos > TOLERANCIA_MAX_MINUTOS) {
+    throw new Error('tolerância precisa ter quantidade positiva e unidade clara (até 90 dias)');
+  }
+  return { minutos: Math.round(minutos) };
+}
+
+// Normaliza o valor confirmado conforme o campo. Devolve o valor canonico
+// que o store persiste e a fila consome; lanca Error com mensagem clara
+// quando o formato nao serve — quem chama converte em 400/422.
+export function normalizarValorCampoOperacional(campo: CampoOperacional, valor: unknown): unknown {
+  switch (campo) {
+    case 'janelaRecebimento':
+      return normalizarJanela(valor);
+    case 'prazoResposta': {
+      const iso = isoOuNulo(valor, 'prazo de resposta');
+      if (iso === null) throw new Error('prazo de resposta precisa ser data/hora valida');
+      return iso;
+    }
+    case 'tolerancia':
+      return normalizarTolerancia(valor);
+    case 'responsavel':
+      return textoObrigatorio(valor, 'responsável', 160);
+  }
+}

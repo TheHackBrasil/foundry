@@ -3,10 +3,11 @@
 
 import type { FastifyInstance } from 'fastify';
 import { calcularMetricasOperacionais, type EventoComWorkspace } from '../shared/metricas-operacionais.js';
-import { montarDossie } from '../shared/dossie.js';
+import { montarDossie, problemaDoCaso } from '../shared/dossie.js';
 import { estadoEntrega } from '../shared/entrega.js';
 import { consolidarAvisosConfiguracao, montarFilaOperacional, type EntradaPrioridade } from '../shared/prioridade.js';
-import { CAMPOS_OPERACIONAIS, TIPOS_DECISAO, isoOpcional, textoObrigatorio, validarCampoOperacional, validarTipoDecisao, type NovaDecisaoInput } from '../shared/decisao.js';
+import { CAMPOS_OPERACIONAIS, TIPOS_DECISAO, conclusaoExigeEvidencia, isoOpcional, normalizarValorCampoOperacional, textoObrigatorio, validarCampoOperacional, validarTipoDecisao, type NovaDecisaoInput } from '../shared/decisao.js';
+import { documentosProbatorios, mensagemErroEvidencia, resolverEvidencia } from '../shared/evidencia.js';
 import { cnpjValido, normalizarCnpj } from '../shared/transportadoras.js';
 import { ehWorkspaceDemonstracao } from '../shared/namespaces.js';
 import { projetarCasos } from '../shared/casos.js';
@@ -14,6 +15,7 @@ import { projetar } from '../shared/projection.js';
 import { PARTES, type CanalContato, type Caso, type Evento, type Parte } from '../shared/model.js';
 import { ErroRequisicao } from './protecao.js';
 import { criarCobrancaParaPendencia } from './cobranca.js';
+import { fecharPeloMotor } from './pipeline.js';
 import type { LedgerStore } from './store.js';
 import type { ValorStore } from './valor-store.js';
 
@@ -76,11 +78,6 @@ function janelaDoDado(v: unknown): EntradaPrioridade['janelaOperacional'] {
   return null;
 }
 
-function problemaDoCaso(caso: Caso): string {
-  if (caso.origem === 'divergencia') return `Divergência em ${caso.divergencia?.campo ?? 'campo desconhecido'}`;
-  return `Pendência: ${caso.pendencia?.motivo ?? 'motivo desconhecido'}`;
-}
-
 function ctaDoCaso(caso: Caso, entrega: ReturnType<typeof estadoEntrega>, decisaoPendente: boolean): string {
   if (decisaoPendente) return 'decidir_caso';
   if (caso.pendencia?.motivo === 'entrega_sem_confirmacao' && entrega.comprovantePendente) return 'vincular_comprovante';
@@ -108,7 +105,10 @@ function validarNovaDecisao(body: Record<string, unknown> | undefined): NovaDeci
   };
   if (tipo === 'confirmacao_campo') {
     input.campoConfirmado = validarCampoOperacional(body?.['campoConfirmado']);
-    input.valorConfirmado = body?.['valorConfirmado'] ?? null;
+    // Cada campo operacional tem formato proprio: o servidor normaliza e
+    // recusa texto arbitrario no lugar do controle correto (ex.: a janela
+    // e um periodo com inicio/fim, nunca uma frase solta).
+    input.valorConfirmado = normalizarValorCampoOperacional(input.campoConfirmado, body?.['valorConfirmado']);
   }
   if (Array.isArray(body?.['acoes'])) {
     input.acoes = (body!['acoes'] as Array<Record<string, unknown>>).slice(0, 8).map((a) => ({
@@ -195,18 +195,36 @@ export function registrarRotasValor(app: FastifyInstance, ctx: Ctx): void {
     const ws = await sessao.wsDoPedido(req.params.id);
     if (!ws) throw new ErroRequisicao(404, 'pedido não encontrado');
     exigirNaoSeed(ctx, ws, 'editar dado operacional');
-    const campo = validarCampoOperacional((req.params as { campo?: unknown }).campo);
+    let campo: ReturnType<typeof validarCampoOperacional>;
+    let valor: unknown;
+    try {
+      campo = validarCampoOperacional((req.params as { campo?: unknown }).campo);
+      valor = normalizarValorCampoOperacional(campo, req.body?.valor);
+    } catch (e) {
+      throw new ErroRequisicao(400, e instanceof Error ? e.message : 'dado operacional inválido');
+    }
     const fonte = typeof req.body?.fonte === 'string' && ['documento', 'regra_configurada', 'confirmacao_humana', 'desconhecida'].includes(req.body.fonte)
       ? (req.body.fonte as 'documento' | 'regra_configurada' | 'confirmacao_humana' | 'desconhecida')
       : 'regra_configurada';
     const dado = await ctx.valorStore.paraWorkspace(ws).definirDadoOperacional(req.params.id, {
       campo,
-      valor: req.body?.valor ?? null,
+      valor,
       fonte,
       autor: valorString(req.body?.autor),
       confirmadoEm: fonte === 'confirmacao_humana' ? new Date().toISOString() : null,
     });
     return { dado };
+  });
+
+  // Documentos probatorios do pedido: a superficie de selecao da UI — nome,
+  // tipo, fonte e data, nunca o hash como primeira leitura. O hash viaja
+  // porque e a referencia tecnica que o servidor resolve no vinculo.
+  app.get<{ Params: { id: string } }>('/api/pedidos/:id/documentos', async (req) => {
+    const sessao = ctx.store.paraWorkspace(req.workspace);
+    const ws = await sessao.wsDoPedido(req.params.id);
+    if (!ws) throw new ErroRequisicao(404, 'pedido não encontrado');
+    const eventos = await ctx.store.paraWorkspace(ws).eventosDoPedido(req.params.id);
+    return { documentos: documentosProbatorios(eventos) };
   });
 
   app.get<{ Params: { id: string } }>('/api/casos/:id/decisoes', async (req) => {
@@ -225,6 +243,12 @@ export function registrarRotasValor(app: FastifyInstance, ctx: Ctx): void {
       input = validarNovaDecisao(req.body);
     } catch (e) {
       return erro400(e);
+    }
+    // Evidencias citadas na decisao precisam existir como documento deste
+    // pedido: hash arbitrario ou documento de outro pedido/workspace falha.
+    for (const hash of input.evidencias ?? []) {
+      const r = resolverEvidencia(alvo.eventos, hash, false);
+      if (!r.ok) throw new ErroRequisicao(422, mensagemErroEvidencia(r.erro));
     }
     const valor = ctx.valorStore.paraWorkspace(alvo.workspaceId);
     const criado = await valor.criarDecisao(alvo.caso.pedidoId, alvo.caso.id, input);
@@ -270,28 +294,37 @@ export function registrarRotasValor(app: FastifyInstance, ctx: Ctx): void {
     exigirNaoSeed(ctx, atual.workspaceId, 'concluir ação de exemplo');
     const autor = exigirTexto(req.body?.autor, 'autor', 160);
     const evidenciaHash = req.body?.evidenciaHash === undefined || req.body.evidenciaHash === null ? null : exigirHash(req.body.evidenciaHash);
+    const ledger = ctx.store.paraWorkspace(atual.workspaceId);
+    const decisao = await valor.decisao(atual.decisaoId);
+    const exigeProvaEntrega = decisao !== null && conclusaoExigeEvidencia(decisao.tipo);
+    // O servidor resolve a evidencia de verdade: precisa existir na cadeia
+    // deste pedido, ser documento recebido e — quando a decisao pede
+    // comprovante de entrega — declarar entrega. Hash arbitrario, evento
+    // interno, documento de outro pedido ou correcao fiscal falham aqui.
+    let documentoProvaEntrega = false;
+    if (evidenciaHash !== null) {
+      const trilha = await ledger.eventosDoPedido(atual.pedidoId);
+      const r = resolverEvidencia(trilha, evidenciaHash, exigeProvaEntrega);
+      if (!r.ok) throw new ErroRequisicao(422, mensagemErroEvidencia(r.erro));
+      documentoProvaEntrega = exigeProvaEntrega;
+    }
     const r = await valor.concluirAcao(req.params.id, autor, evidenciaHash);
     if (!r.acao) throw new ErroRequisicao(r.erro ? 422 : 409, r.erro ?? 'ação não pode ser concluída neste estado');
     const eventos: Array<{ tipo: Evento['tipo']; payload: Record<string, unknown> }> = [
       { tipo: 'acao_concluida', payload: { casoId: atual.casoId, decisaoId: atual.decisaoId, acaoId: atual.id, autor, evidenciaHash } },
     ];
-    if (evidenciaHash) {
+    // So a conclusao de uma solicitacao de comprovante com documento que
+    // prova entrega vira POD: a validacao humana explicita e o proprio ato
+    // de concluir vinculando. Concluir acao generica registra a evidencia na
+    // acao, mas nunca vira comprovante de entrega automaticamente.
+    if (evidenciaHash && documentoProvaEntrega) {
       eventos.push({ tipo: 'comprovante_vinculado', payload: { casoId: atual.casoId, acaoId: atual.id, evidenciaHash, valido: true, autor } });
     }
-    const ledger = ctx.store.paraWorkspace(atual.workspaceId);
     await ledger.appendVarios(atual.pedidoId, eventos);
-    if (evidenciaHash) {
-      const trilha = await ledger.eventosDoPedido(atual.pedidoId);
-      const caso = projetarCasos(trilha).find((c) => c.id === atual.casoId);
-      if (caso?.pendencia?.motivo === 'entrega_sem_confirmacao' && caso.status !== 'resolvido') {
-        await ledger.append(atual.pedidoId, 'caso_resolvido', {
-          casoId: atual.casoId,
-          texto: 'Entrega comprovada por evidência vinculada.',
-          resolvidoPor: autor,
-          evidenciaHash,
-        });
-      }
-    }
+    // O fechamento segue a mesma regra deterministica do pipeline: entrega
+    // declarada + comprovante valido. Ciencia nunca conclui e evidencia sem
+    // adequacao probatoria nao fecha pendencia fisica.
+    await fecharPeloMotor(ledger, atual.pedidoId);
     return { acao: r.acao };
   });
 
@@ -302,7 +335,15 @@ export function registrarRotasValor(app: FastifyInstance, ctx: Ctx): void {
     const autor = exigirTexto(req.body?.autor, 'autor', 160);
     const evidenciaHash = exigirHash(req.body?.evidenciaHash);
     if (req.body?.valido !== true) throw new ErroRequisicao(422, 'somente comprovante validado por humano pode ser vinculado');
+    // Comprovante de entrega exige documento recebido deste pedido que
+    // declare a entrega: nem hash arbitrario, nem evento interno, nem
+    // correcao fiscal, nem a propria declaracao de status servem.
+    const resolucao = resolverEvidencia(alvo.eventos, evidenciaHash, true);
+    if (!resolucao.ok) throw new ErroRequisicao(422, mensagemErroEvidencia(resolucao.erro));
     await alvo.ledger.append(alvo.caso.pedidoId, 'comprovante_vinculado', { casoId: alvo.caso.id, evidenciaHash, valido: true, autor });
+    // Validado por humano e vinculado, o fechamento e a mesma regra
+    // deterministica do pipeline (entrega declarada + comprovante valido).
+    await fecharPeloMotor(alvo.ledger, alvo.caso.pedidoId);
     return { ok: true, entrega: estadoEntrega(await alvo.ledger.eventosDoPedido(alvo.caso.pedidoId), alvo.caso.id) };
   });
 

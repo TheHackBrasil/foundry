@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { DossieCaso } from '../../../shared/dossie.ts';
 import { ErroApi } from '../api.ts';
-import { formatarMomentoCompleto } from '../format.ts';
+import { DossieLegivel } from './DossieLegivel.tsx';
 
 const mensagemDe = (e: unknown): string => (e instanceof Error ? e.message : 'Erro inesperado.');
 
@@ -18,10 +18,6 @@ async function carregarDossie(token: string): Promise<DossieCaso> {
   }
   const corpo = (await r.json()) as { dossie: DossieCaso };
   return corpo.dossie;
-}
-
-function hashCurto(hash: string): string {
-  return /^[0-9a-f]{64}$/.test(hash) ? `${hash.slice(0, 12)}…${hash.slice(-8)}` : hash;
 }
 
 export function PaginaDossieCompartilhado({ token }: { token: string }) {
@@ -50,14 +46,6 @@ export function PaginaDossieCompartilhado({ token }: { token: string }) {
     };
   }, [token]);
 
-  const entregaLinha = (rotulo: string, ativo: boolean, em: string | null, nota: string) => (
-    <li data-ativo={ativo ? 'true' : 'false'}>
-      <strong>{rotulo}</strong>
-      <span>{ativo ? (em ? formatarMomentoCompleto(em) : 'registrado') : 'não registrado'}</span>
-      <small>{nota}</small>
-    </li>
-  );
-
   return (
     <article className="op-dossie dossie-publico" aria-labelledby="dossie-publico-t">
       <header className="dossie-publico-cab">
@@ -82,56 +70,7 @@ export function PaginaDossieCompartilhado({ token }: { token: string }) {
             </dl>
           </section>
 
-          <div className="dossie-entrega" aria-label="Estado probatório da entrega">
-            <h2>Declarada, ciência e comprovada são fatos distintos</h2>
-            <ul>
-              {entregaLinha('Entrega declarada', dossie.entrega.declarada, dossie.entrega.declaradaEm, 'Declaração de status não é prova documental.')}
-              {entregaLinha('Ciência registrada', dossie.entrega.ciencia, dossie.entrega.cienciaEm, 'Ciência nunca conclui a entrega.')}
-              {entregaLinha('Entrega comprovada', dossie.entrega.comprovada, dossie.entrega.comprovadaEm, 'Só um comprovante válido comprova.')}
-            </ul>
-            {dossie.entrega.comprovantePendente && <p className="dossie-alerta" role="status">Entrega declarada com comprovante pendente.</p>}
-          </div>
-
-          <section aria-label="Narrativa do caso">
-            <h2>Narrativa</h2>
-            {dossie.narrativa.length === 0 ? <p className="meta">Ainda não há eventos suficientes para narrar.</p> : (
-              <ol className="dossie-narrativa">
-                {dossie.narrativa.map((linha) => <li key={linha}>{linha}</li>)}
-              </ol>
-            )}
-          </section>
-
-          <section aria-label="Decisões e ações">
-            <h2>Decisões e ações</h2>
-            {dossie.decisoes.length === 0 && dossie.acoes.length === 0 ? <p className="meta">Nenhuma decisão operacional registrada neste caso.</p> : (
-              <ol className="dossie-narrativa">
-                {dossie.decisoes.map((d) => <li key={d.id}><strong>{d.autor}</strong> registrou {d.tipo.replaceAll('_', ' ')}: {d.motivo}</li>)}
-                {dossie.acoes.map((a) => <li key={a.id}>Ação para {a.setor}: {a.motivo}. Estado: {a.estado}.</li>)}
-              </ol>
-            )}
-          </section>
-
-          <section aria-label="Integridade da trilha" className={dossie.integridade.cadeia.valida ? 'dossie-integridade ok' : 'dossie-integridade falha'}>
-            <h2>Verificar integridade</h2>
-            <p><strong>{dossie.integridade.cadeia.valida ? 'Cadeia íntegra.' : 'Cadeia adulterada ou incompleta.'}</strong> {dossie.integridade.cadeia.total} eventos verificados elo a elo.</p>
-            <p className="meta">{dossie.integridade.explicacao}</p>
-          </section>
-
-          <section aria-label="Trilha de eventos">
-            <h2>Trilha append-only</h2>
-            <ol className="dossie-trilha">
-              {dossie.trilha.map((ev) => (
-                <li key={`${ev.seq}-${ev.hash}`}>
-                  <div className="dossie-ev-topo">
-                    <span>#{ev.seq} {ev.resumo}</span>
-                    <time dateTime={ev.ts}>{formatarMomentoCompleto(ev.ts)}</time>
-                  </div>
-                  <div className="meta">hash <code>{hashCurto(ev.hash)}</code> · anterior <code>{hashCurto(ev.prevHash)}</code></div>
-                  {ev.payloadOmitido && <p className="meta">Payload omitido por conter dado sensível ou inadequado para compartilhamento.</p>}
-                </li>
-              ))}
-            </ol>
-          </section>
+          <DossieLegivel dossie={dossie} nivelTitulo="h2" />
         </div>
       )}
     </article>

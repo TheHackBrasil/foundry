@@ -83,37 +83,153 @@ describe('api de decisoes, dossie, transportadoras e fila', () => {
 
   it('registra decisao com autoria, acao, ciencia e conclusao probatoria', async () => {
     const casoId = `${PEDIDO}:2`;
+    // A evidencia precisa existir de verdade: um PDF de canhoto que declara
+    // a entrega entra na cadeia do proprio pedido antes da decisao.
+    const canhoto = await store.append(PEDIDO, 'pdf', { fonte: 'pdf', campos: { status: 'entregue' }, dados: {} });
     const dec = await app.inject({ method: 'POST', url: `/api/casos/${encodeURIComponent(casoId)}/decisoes`, payload: {
       tipo: 'solicitacao_comprovante', motivo: 'entrega declarada sem POD', autor: 'Ana', setor: 'transportadora',
-      prazo: '2026-01-21T12:00:00Z', evidencias: [HASH], acoes: [{ setor: 'transportadora' }],
+      prazo: '2026-01-21T12:00:00Z', evidencias: [canhoto.hash], acoes: [{ setor: 'transportadora' }],
     }});
     expect(dec.statusCode).toBe(200);
-    const corpo = dec.json() as { decisao: { id: string; autor: string }; acoes: Array<{ id: string }> };
+    const corpo = dec.json() as { decisao: { id: string; autor: string }; acoes: Array<{ id: string; estado: string }> };
     expect(corpo.decisao.autor).toBe('Ana');
     const acaoId = corpo.acoes[0]!.id;
     const semProva = await app.inject({ method: 'POST', url: `/api/acoes/${acaoId}/concluir`, payload: { autor: 'Ana' } });
     expect(semProva.statusCode).toBe(422);
     const ciencia = await app.inject({ method: 'POST', url: `/api/acoes/${acaoId}/ciencia`, payload: { autor: 'Ana' } });
     expect(ciencia.statusCode).toBe(200);
+    // Ciencia nunca conclui: a acao segue sem conclusao e a entrega sem prova.
+    const acaoCiente = (ciencia.json() as { acao: { estado: string } }).acao;
+    expect(acaoCiente.estado).toBe('ciente');
     let casos = projetarCasos(await store.eventosDoPedido(PEDIDO));
     expect(casos.find((c) => c.id === casoId)!.status).not.toBe('resolvido');
-    const fim = await app.inject({ method: 'POST', url: `/api/acoes/${acaoId}/concluir`, payload: { autor: 'Ana', evidenciaHash: HASH } });
+    const fim = await app.inject({ method: 'POST', url: `/api/acoes/${acaoId}/concluir`, payload: { autor: 'Ana', evidenciaHash: canhoto.hash } });
     expect(fim.statusCode).toBe(200);
     const eventos = await store.eventosDoPedido(PEDIDO);
     expect(eventos.some((e) => e.tipo === 'comprovante_vinculado')).toBe(true);
+    // A entrega estava declarada (o proprio canhoto declara) e o comprovante
+    // valido foi vinculado: a regra deterministica fecha o caso.
+    casos = projetarCasos(eventos);
+    expect(casos.find((c) => c.id === casoId)!.status).toBe('resolvido');
+    expect(eventos.some((e) => e.tipo === 'caso_resolvido' && (e.payload as { resolvidoPor?: unknown }).resolvidoPor === 'motor')).toBe(true);
+  });
+
+  it('recusa hash arbitrario, documento de outro pedido, evento interno e tipo inadequado', async () => {
+    const db = await createLiteDb();
+    const r = await buildServer(db, { workspacePadrao: WS });
+    const s = r.store.paraWorkspace(WS);
+    await s.append(PEDIDO, 'nfe', { fonte: 'nfe', campos: { status: 'emitida' }, dados: {} });
+    await s.append(PEDIDO, 'pendencia_aberta', { motivo: 'entrega_sem_confirmacao', detalhe: 'x' });
+    const casoId = `${PEDIDO}:2`;
+    const dec = await r.app.inject({ method: 'POST', url: `/api/casos/${encodeURIComponent(casoId)}/decisoes`, payload: {
+      tipo: 'solicitacao_comprovante', motivo: 'm', autor: 'Ana', setor: 'transportadora', acoes: [{ setor: 'transportadora' }],
+    }});
+    const acaoId = (dec.json() as { acoes: Array<{ id: string }> }).acoes[0]!.id;
+    const concluir = (evidenciaHash: unknown) =>
+      r.app.inject({ method: 'POST', url: `/api/acoes/${acaoId}/concluir`, payload: { autor: 'Ana', evidenciaHash } });
+
+    // Hash bem formado mas inexistente na cadeia do pedido.
+    expect((await concluir(HASH)).statusCode).toBe(422);
+    // Documento de outro pedido do mesmo workspace.
+    const outroDoc = await s.append(PEDIDO2, 'pdf', { fonte: 'pdf', campos: { status: 'entregue' }, dados: {} });
+    expect((await concluir(outroDoc.hash)).statusCode).toBe(422);
+    // Evento interno (a propria pendencia) nao e documento recebido.
+    const eventos = await s.eventosDoPedido(PEDIDO);
+    const pendencia = eventos.find((e) => e.tipo === 'pendencia_aberta')!;
+    expect((await concluir(pendencia.hash)).statusCode).toBe(422);
+    // Documento fiscal que nao declara entrega (NF-e) e inadequado como POD.
+    const nfe = eventos.find((e) => e.tipo === 'nfe')!;
+    const nfeResp = await concluir(nfe.hash);
+    expect(nfeResp.statusCode).toBe(422);
+    expect(JSON.stringify(nfeResp.json())).toContain('inadequado');
+    // A mesma regra vale para o vinculo direto de comprovante.
+    const vinculoNfe = await r.app.inject({ method: 'POST', url: `/api/casos/${encodeURIComponent(casoId)}/comprovante`, payload: { autor: 'Ana', evidenciaHash: nfe.hash, valido: true } });
+    expect(vinculoNfe.statusCode).toBe(422);
+    const vinculoArbitrario = await r.app.inject({ method: 'POST', url: `/api/casos/${encodeURIComponent(casoId)}/comprovante`, payload: { autor: 'Ana', evidenciaHash: HASH, valido: true } });
+    expect(vinculoArbitrario.statusCode).toBe(422);
+    // Nada disso marcou a acao como concluida nem criou comprovante.
+    expect((await s.eventosDoPedido(PEDIDO)).some((e) => e.tipo === 'comprovante_vinculado')).toBe(false);
+    expect(projetarCasos(await s.eventosDoPedido(PEDIDO)).find((c) => c.id === casoId)!.status).not.toBe('resolvido');
+    await r.app.close();
+  });
+
+  it('concluir acao generica com evidencia nunca vira POD automaticamente', async () => {
+    const db = await createLiteDb();
+    const r = await buildServer(db, { workspacePadrao: WS });
+    const s = r.store.paraWorkspace(WS);
+    await s.append(PEDIDO, 'nfe', { fonte: 'nfe', campos: { status: 'emitida' }, dados: {} });
+    await s.append(PEDIDO, 'pendencia_aberta', { motivo: 'entrega_sem_confirmacao', detalhe: 'x' });
+    const canhoto = await s.append(PEDIDO, 'pdf', { fonte: 'pdf', campos: { status: 'entregue' }, dados: {} });
+    const casoId = `${PEDIDO}:2`;
+    // Decisao generica (confirmacao de campo): a evidencia e citacao, nao POD.
+    const dec = await r.app.inject({ method: 'POST', url: `/api/casos/${encodeURIComponent(casoId)}/decisoes`, payload: {
+      tipo: 'confirmacao_campo', motivo: 'janela confirmada pelo CD', autor: 'Ana', setor: 'cd',
+      campoConfirmado: 'janelaRecebimento',
+      valorConfirmado: { inicio: '2026-01-20T08:00:00Z', fim: '2026-01-20T18:00:00Z' },
+      acoes: [{ setor: 'cd' }],
+    }});
+    expect(dec.statusCode).toBe(200);
+    const acaoId = (dec.json() as { acoes: Array<{ id: string }> }).acoes[0]!.id;
+    // Mesmo com documento que prova entrega, acao generica nao vira comprovante.
+    const fim = await r.app.inject({ method: 'POST', url: `/api/acoes/${acaoId}/concluir`, payload: { autor: 'Ana', evidenciaHash: canhoto.hash } });
+    expect(fim.statusCode).toBe(200);
+    const eventos = await s.eventosDoPedido(PEDIDO);
+    expect(eventos.some((e) => e.tipo === 'acao_concluida' && (e.payload as { evidenciaHash?: unknown }).evidenciaHash === canhoto.hash)).toBe(true);
+    expect(eventos.some((e) => e.tipo === 'comprovante_vinculado')).toBe(false);
+    expect(projetarCasos(eventos).find((c) => c.id === casoId)!.status).not.toBe('resolvido');
+    await r.app.close();
+  });
+
+  it('recusa evidencia inexistente citada na decisao', async () => {
+    const casoId = `${PEDIDO}:2`;
+    const r = await app.inject({ method: 'POST', url: `/api/casos/${encodeURIComponent(casoId)}/decisoes`, payload: {
+      tipo: 'solicitacao_comprovante', motivo: 'm', autor: 'Ana', setor: 'transportadora', evidencias: [HASH],
+    }});
+    expect(r.statusCode).toBe(422);
+  });
+
+  it('lista documentos probatorios com tipo, fonte e data para selecao sem hash', async () => {
+    const r = await app.inject({ method: 'GET', url: `/api/pedidos/${encodeURIComponent(PEDIDO)}/documentos` });
+    expect(r.statusCode).toBe(200);
+    const corpo = r.json() as { documentos: Array<{ hash: string; tipo: string; fonte: string | null; ts: string; serveComprovanteEntrega: boolean }> };
+    expect(corpo.documentos.length).toBeGreaterThan(0);
+    for (const doc of corpo.documentos) {
+      expect(doc.hash).toMatch(/^[0-9a-f]{64}$/);
+      expect(doc.ts).toBeTruthy();
+    }
+    // Eventos internos (pendencia, decisao, ciencia) nao aparecem como documento.
+    expect(corpo.documentos.every((d) => ['nfe', 'cte', 'cce', 'cancelamento', 'planilha', 'pdf', 'status_declarado'].includes(d.tipo))).toBe(true);
+    const canhoto = corpo.documentos.find((d) => d.tipo === 'pdf');
+    expect(canhoto?.serveComprovanteEntrega).toBe(true);
+    expect(corpo.documentos.find((d) => d.tipo === 'nfe')?.serveComprovanteEntrega).toBe(false);
   });
 
   it('compartilha dossie somente leitura, filtra segredo e contato e nao atravessa workspace', async () => {
     const casoId = `${PEDIDO}:2`;
+    // Sentinelas em todos os lugares auditados: payload de documento,
+    // detalhe da pendencia, texto do parceiro, resolucao, motivo/autor de
+    // decisao e de acao. Nada disso pode atravessar a fronteira publica.
+    const EMAIL = 'ops-sigilo@transp.dev';
+    const FONE = '+55 11 91234-5678';
+    const SEGREDO = 'segredo-interno-001';
+    const TRANSCRICAO = 'transcricao sigilosa da ligacao';
     await store.append(PEDIDO, 'status_declarado', {
       fonte: 'email_transportadora',
       campos: { status: 'em_transito' },
       dados: {
-        remetente: 'ops-sigilo@transp.dev',
-        telefone: '+55 11 91234-5678',
-        segredo_msgid: 'segredo-interno-001',
+        remetente: EMAIL,
+        telefone: FONE,
+        segredo_msgid: SEGREDO,
+        transcricao: TRANSCRICAO,
       },
     });
+    await store.append(PEDIDO, 'caso_resposta_parceiro', { casoId, acao: 'contestar', texto: `fale comigo em ${EMAIL} ou ${FONE}` });
+    await store.append(PEDIDO, 'caso_reaberto', { casoId });
+    const decContato = await app.inject({ method: 'POST', url: `/api/casos/${encodeURIComponent(casoId)}/decisoes`, payload: {
+      tipo: 'encaminhamento_responsavel', motivo: `cobrar retorno em ${EMAIL} ou ${FONE}`, autor: `Ana ${FONE}`, setor: 'transportadora',
+      acoes: [{ setor: 'transportadora', motivo: `ligar para ${FONE} ou escrever para ${EMAIL}` }],
+    }});
+    expect(decContato.statusCode).toBe(200);
     const share = await app.inject({ method: 'POST', url: `/api/casos/${encodeURIComponent(casoId)}/compartilhamentos`, payload: { criadoPor: 'Ana' } });
     expect(share.statusCode).toBe(200);
     const compartilhamento = share.json() as { token: string; url: string };
@@ -121,14 +237,33 @@ describe('api de decisoes, dossie, transportadoras e fila', () => {
     const { token } = compartilhamento;
     const pub = await app.inject({ method: 'GET', url: `/api/dossie-compartilhado/${token}` });
     expect(pub.statusCode).toBe(200);
-    const corpo = pub.json() as { escopo: string; dossie: { trilha: Array<{ tipo: string; payloadOmitido?: boolean }> } };
+    const corpo = pub.json() as {
+      escopo: string;
+      dossie: {
+        trilha: Array<{ tipo: string; payloadOmitido?: boolean }>;
+        decisoes: Array<{ motivo: string; autor: string }>;
+        acoes: Array<{ motivo: string }>;
+        pendencias: string[];
+        problema: string;
+        documentos: unknown[];
+      };
+    };
     const texto = JSON.stringify(corpo);
     expect(texto).not.toContain('tok-secreto');
-    expect(texto).not.toContain('segredo-interno-001');
-    expect(texto).not.toContain('ops-sigilo@transp.dev');
+    expect(texto).not.toContain(SEGREDO);
+    expect(texto).not.toContain(TRANSCRICAO);
+    expect(texto).not.toContain(EMAIL);
     expect(texto).not.toContain('91234-5678');
+    expect(texto).not.toContain(token);
+    // Os campos redigidos sobrevivem com marcador, sem o contato original.
+    expect(corpo.dossie.decisoes.some((d) => d.motivo.includes('[e-mail redigido]') || d.motivo.includes('[telefone redigido]'))).toBe(true);
+    expect(corpo.dossie.acoes.some((a) => a.motivo.includes('[telefone redigido]'))).toBe(true);
     expect(corpo.dossie.trilha.find((e) => e.tipo === 'pendencia_aberta')?.payloadOmitido).toBe(true);
     expect(corpo.dossie.trilha.find((e) => e.tipo === 'status_declarado')?.payloadOmitido).toBe(true);
+    // Estrutura legivel presente no objeto compartilhado.
+    expect(corpo.dossie.problema).toContain('entrega');
+    expect(Array.isArray(corpo.dossie.documentos)).toBe(true);
+    expect(Array.isArray(corpo.dossie.pendencias)).toBe(true);
     expect(corpo.escopo).toBe('dossie_leitura');
     const escrita = await app.inject({ method: 'POST', url: `/api/dossie-compartilhado/${token}`, payload: { acao: 'contestar' } });
     expect(escrita.statusCode).toBe(403);
@@ -201,6 +336,61 @@ describe('api de decisoes, dossie, transportadoras e fila', () => {
     expect(corpo.itens[0]!.cta).toBeTruthy();
     expect(corpo.avisosConfiguracao).toEqual(expect.arrayContaining([expect.objectContaining({ codigo: 'smtp_ausente', ocorrencias: 1 })]));
     expect(corpo.avisosConfiguracao[0]!.destinoCorrecao).toContain('SMTP_HOST');
+  });
+
+  it('janela operacional confirmada persiste normalizada e move a fila; texto arbitrario e recusado', async () => {
+    const db = await createLiteDb();
+    const r = await buildServer(db, { workspacePadrao: WS });
+    const s = r.store.paraWorkspace(WS);
+    await s.append(PEDIDO, 'nfe', { fonte: 'nfe', campos: { status: 'emitida' }, dados: { destinatario: { nome: 'CD cliente' } } });
+    await s.append(PEDIDO, 'pendencia_aberta', { motivo: 'entrega_sem_confirmacao', detalhe: 'x' });
+    const casoId = `${PEDIDO}:2`;
+    // Texto arbitrario no lugar da janela nao passa nem pela decisao nem pelo PUT.
+    const textoLivre = await r.app.inject({ method: 'POST', url: `/api/casos/${encodeURIComponent(casoId)}/decisoes`, payload: {
+      tipo: 'confirmacao_campo', motivo: 'm', autor: 'Ana', setor: 'cd',
+      campoConfirmado: 'janelaRecebimento', valorConfirmado: 'de manha ate o almoco',
+    }});
+    expect(textoLivre.statusCode).toBe(400);
+    const putTexto = await r.app.inject({ method: 'PUT', url: `/api/pedidos/${encodeURIComponent(PEDIDO)}/dados-operacionais/janelaRecebimento`, payload: { valor: 'qualquer texto' } });
+    expect(putTexto.statusCode).toBe(400);
+    // Janela com fim vencido confirmada por decisao humana, com inicio/fim estruturados.
+    const fimVencido = new Date(Date.now() - 3600_000).toISOString();
+    const inicio = new Date(Date.now() - 5 * 3600_000).toISOString();
+    const dec = await r.app.inject({ method: 'POST', url: `/api/casos/${encodeURIComponent(casoId)}/decisoes`, payload: {
+      tipo: 'confirmacao_campo', motivo: 'janela confirmada com o CD', autor: 'Ana', setor: 'cd',
+      campoConfirmado: 'janelaRecebimento', valorConfirmado: { inicio, fim: fimVencido },
+    }});
+    expect(dec.statusCode).toBe(200);
+    // Persistencia: relendo os dados operacionais, o valor normalizado esta la.
+    const dados = await r.app.inject({ method: 'GET', url: `/api/pedidos/${encodeURIComponent(PEDIDO)}/dados-operacionais` });
+    const lista = (dados.json() as { dados: Array<{ campo: string; valor: unknown; fonte: string }> }).dados;
+    const janela = lista.find((d) => d.campo === 'janelaRecebimento');
+    expect(janela).toBeDefined();
+    expect(janela!.fonte).toBe('confirmacao_humana');
+    expect(janela!.valor).toEqual({ inicio: new Date(inicio).toISOString(), fim: fimVencido });
+    // A fila le a janela e explica a urgencia: vencida entra no motivo.
+    const fila = await r.app.inject({ method: 'GET', url: '/api/fila-operacional' });
+    const itens = (fila.json() as { itens: Array<{ casoId: string; motivoPrioridade: string[]; prioridade: { janelaEstado: string; pontuacao: number } }> }).itens;
+    const item = itens.find((i) => i.casoId === casoId);
+    expect(item).toBeDefined();
+    expect(item!.prioridade.janelaEstado).toBe('vencida');
+    expect(item!.motivoPrioridade.join(' ')).toContain('janela operacional está vencida');
+    expect(item!.prioridade.pontuacao).toBeGreaterThanOrEqual(40);
+    // Janela invertida (fim antes do inicio) e recusada.
+    const invertida = await r.app.inject({ method: 'PUT', url: `/api/pedidos/${encodeURIComponent(PEDIDO)}/dados-operacionais/janelaRecebimento`, payload: { valor: { inicio: fimVencido, fim: inicio } } });
+    expect(invertida.statusCode).toBe(400);
+    // Tolerancia pede unidade clara e normaliza para minutos.
+    const tolOk = await r.app.inject({ method: 'PUT', url: `/api/pedidos/${encodeURIComponent(PEDIDO)}/dados-operacionais/tolerancia`, payload: { valor: { quantidade: 2, unidade: 'horas' } } });
+    expect(tolOk.statusCode).toBe(200);
+    expect((tolOk.json() as { dado: { valor: unknown } }).dado.valor).toEqual({ minutos: 120 });
+    const tolRuim = await r.app.inject({ method: 'PUT', url: `/api/pedidos/${encodeURIComponent(PEDIDO)}/dados-operacionais/tolerancia`, payload: { valor: '30' } });
+    expect(tolRuim.statusCode).toBe(400);
+    // Prazo de resposta operacional e data/hora, nao frase solta.
+    const prazoOk = await r.app.inject({ method: 'PUT', url: `/api/pedidos/${encodeURIComponent(PEDIDO)}/dados-operacionais/prazoResposta`, payload: { valor: '2026-02-01T12:00:00Z' } });
+    expect(prazoOk.statusCode).toBe(200);
+    const prazoRuim = await r.app.inject({ method: 'PUT', url: `/api/pedidos/${encodeURIComponent(PEDIDO)}/dados-operacionais/prazoResposta`, payload: { valor: 'o quanto antes' } });
+    expect(prazoRuim.statusCode).toBe(400);
+    await r.app.close();
   });
 });
 

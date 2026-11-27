@@ -1,39 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { DossieCaso as DossieCasoTipo } from '../../../shared/dossie.ts';
-import { formatarMomento, formatarMomentoCompleto } from '../format.ts';
 import { criarCompartilhamentoDossie, obterDossieCaso } from '../valor/api.ts';
+import { DossieLegivel } from './DossieLegivel.tsx';
 
 const mensagemDe = (e: unknown): string => (e instanceof Error ? e.message : 'Erro inesperado.');
-const hashValido = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{64}$/.test(v);
-
-function EstadoEntregaBloco({ entrega }: { entrega: DossieCasoTipo['entrega'] }) {
-  const linha = (rotulo: string, ativo: boolean, em: string | null, explicacao: string) => (
-    <li data-ativo={ativo ? 'true' : 'false'}>
-      <strong>{rotulo}</strong>
-      <span>{ativo ? (em ? formatarMomentoCompleto(em) : 'registrado') : 'não registrado'}</span>
-      <small>{explicacao}</small>
-    </li>
-  );
-  return (
-    <div className="dossie-entrega" aria-label="Estado probatório da entrega">
-      <h4>Declarada, ciência e comprovada são fatos distintos</h4>
-      <ul>
-        {linha('Entrega declarada', entrega.declarada, entrega.declaradaEm, 'Declaração de status não é prova documental.')}
-        {linha('Ciência registrada', entrega.ciencia, entrega.cienciaEm, 'Ciência nunca conclui a entrega.')}
-        {linha('Entrega comprovada', entrega.comprovada, entrega.comprovadaEm, 'Só um comprovante válido comprova.')}
-      </ul>
-      {entrega.comprovantePendente && <p className="dossie-alerta" role="status">Entrega declarada com comprovante pendente.</p>}
-      {entrega.evidenciaHash && <p className="meta">Evidência: <code>{entrega.evidenciaHash}</code></p>}
-    </div>
-  );
-}
 
 export function DossieCaso({ casoId, autorInicial, somenteLeitura }: { casoId: string; autorInicial: string; somenteLeitura: boolean }) {
   const [aberto, setAberto] = useState(false);
   const [dossie, setDossie] = useState<DossieCasoTipo | null>(null);
   const [estado, setEstado] = useState<'fechado' | 'carregando' | 'erro' | 'ok'>('fechado');
   const [erro, setErro] = useState<string | null>(null);
-  const [verificando, setVerificando] = useState(false);
   const [autor, setAutor] = useState(autorInicial);
   const [compartilhando, setCompartilhando] = useState(false);
   const [erroCompartilhar, setErroCompartilhar] = useState<string | null>(null);
@@ -91,7 +67,7 @@ export function DossieCaso({ casoId, autorInicial, somenteLeitura }: { casoId: s
       <details open={aberto} onToggle={(e) => setAberto((e.target as HTMLDetailsElement).open)}>
         <summary>
           <span id={`dossie-${casoId}`}>Dossiê legível do caso</span>
-          <span className="meta">narrativa, trilha e compartilhamento somente leitura</span>
+          <span className="meta">problema, decisões, documentos e compartilhamento somente leitura</span>
         </summary>
         {estado === 'carregando' && <p className="meta" role="status"><span className="cmd-spinner" aria-hidden="true" /> Montando o dossiê…</p>}
         {estado === 'erro' && (
@@ -103,55 +79,12 @@ export function DossieCaso({ casoId, autorInicial, somenteLeitura }: { casoId: s
         {estado === 'ok' && dossie && (
           <div className="dossie-corpo">
             <div className="dossie-acoes">
-              <button type="button" className="botao-sutil" onClick={() => setVerificando((v) => !v)}>
-                Verificar integridade
-              </button>
               <button type="button" className="botao-sutil" onClick={() => window.print()}>
                 Imprimir ou salvar em PDF
               </button>
             </div>
 
-            {verificando && (
-              <div className={dossie.integridade.cadeia.valida ? 'dossie-integridade ok' : 'dossie-integridade falha'} role="status">
-                <strong>{dossie.integridade.cadeia.valida ? 'Cadeia íntegra.' : 'Cadeia adulterada ou incompleta.'}</strong>
-                <p>
-                  {dossie.integridade.cadeia.total} eventos verificados elo a elo.
-                  {dossie.integridade.cadeia.indiceFalha !== null && ` Primeira falha no evento ${dossie.integridade.cadeia.indiceFalha + 1}.`}
-                </p>
-                <p className="meta">{dossie.integridade.explicacao}</p>
-              </div>
-            )}
-
-            <EstadoEntregaBloco entrega={dossie.entrega} />
-
-            <section aria-label="Narrativa do caso">
-              <h4>Narrativa</h4>
-              {dossie.narrativa.length === 0 ? <p className="meta">Ainda não há eventos suficientes para narrar.</p> : (
-                <ol className="dossie-narrativa">
-                  {dossie.narrativa.map((n) => <li key={n}>{n}</li>)}
-                </ol>
-              )}
-            </section>
-
-            <section aria-label="Trilha de eventos">
-              <h4>Trilha append-only</h4>
-              <ol className="dossie-trilha">
-                {dossie.trilha.map((ev) => (
-                  <li key={`${ev.seq}-${ev.hash}`}>
-                    <div className="dossie-ev-topo">
-                      <span>#{ev.seq} {ev.resumo}</span>
-                      <time dateTime={ev.ts}>{formatarMomento(ev.ts)}</time>
-                    </div>
-                    <div className="meta">
-                      hash <code>{hashValido(ev.hash) ? `${ev.hash.slice(0, 12)}…${ev.hash.slice(-8)}` : ev.hash}</code>
-                      {' · anterior '}
-                      <code>{hashValido(ev.prevHash) ? `${ev.prevHash.slice(0, 12)}…${ev.prevHash.slice(-8)}` : ev.prevHash}</code>
-                    </div>
-                    {ev.payloadOmitido && <p className="meta">Payload omitido por conter dado sensível ou inadequado para compartilhamento.</p>}
-                  </li>
-                ))}
-              </ol>
-            </section>
+            <DossieLegivel dossie={dossie} nivelTitulo="h4" />
 
             <section className="dossie-compartilhar" aria-label="Compartilhamento somente leitura">
               <h4>Compartilhamento explícito e somente leitura</h4>

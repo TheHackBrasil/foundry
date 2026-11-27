@@ -1105,6 +1105,13 @@
   padding-top: 10px;
 }
 .dossie-link { overflow-wrap: anywhere; }
+.dossie-legivel { display: grid; gap: 16px; }
+.dossie-legivel h2,
+.dossie-legivel h4 { margin-bottom: 4px; }
+.dossie-problema { font-size: 1.02rem; margin: 4px 0; }
+.dossie-pendencias { padding-left: 20px; display: grid; gap: 6px; }
+.dossie-pendencias li::marker { color: var(--warn); }
+.op-somente-leitura { font-style: italic; }
 
 @media print {
   body * { visibility: hidden; }

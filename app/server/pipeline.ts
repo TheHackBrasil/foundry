@@ -214,7 +214,7 @@ async function registrarDoc(tx: LedgerStore, doc: DocData): Promise<Evento[]> {
 // deterministica os casos de pendencia que ele resolveu. Roda na tx do
 // chamador, com o pedido travado; caso ja resolvido nao volta, entao gravar
 // o mesmo documento de novo nao duplica o fechamento.
-async function fecharPeloMotor(tx: LedgerStore, pedidoId: string): Promise<Evento[]> {
+export async function fecharPeloMotor(tx: LedgerStore, pedidoId: string): Promise<Evento[]> {
   const fechamentos = fechamentosDoMotor(await tx.eventosDoPedido(pedidoId));
   if (fechamentos.length === 0) return [];
   return tx.appendVarios(

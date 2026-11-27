@@ -89,6 +89,19 @@ export const criarCompartilhamentoDossie = (
 export const obterDadosOperacionais = (pedidoId: string): Promise<{ dados: DadoOperacional[] }> =>
   pedirJson(`/api/pedidos/${encodeURIComponent(pedidoId)}/dados-operacionais`);
 
+export interface DocumentoProbatorioApi {
+  hash: string;
+  seq: number;
+  tipo: string;
+  fonte: string | null;
+  ts: string;
+  statusDeclarado: string | null;
+  serveComprovanteEntrega: boolean;
+}
+
+export const listarDocumentosPedido = (pedidoId: string): Promise<{ documentos: DocumentoProbatorioApi[] }> =>
+  pedirJson(`/api/pedidos/${encodeURIComponent(pedidoId)}/documentos`);
+
 export interface TransportadoraComContatos extends Transportadora {
   contatos: ContatoTransportadora[];
 }
