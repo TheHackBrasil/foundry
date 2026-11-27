@@ -67,4 +67,12 @@ Pontos de atenção obrigatórios:
 
 ## Decisões da frente
 
-Nenhuma ainda.
+1. Recebimento e satisfação separados (RF2): toda resposta que casa com cobrança aberta grava `resposta_cobranca`; só o destino `satisfacao` fecha a cobrança (`cobranca_respondida` + encerra compromissos). `automatica` registra e encerra o processamento, sem revisão e sem fechar nada (RF3).
+2. Prazo prometido só existe em data inequívoca: `AAAA-MM-DD` (vale o fim do dia UTC) ou data-hora ISO com fuso. Texto vago ou data no passado não viram compromisso nem tocam o prazo original (RF4). Promessa sem prazo fica só no recibo; promessa em canal não autenticado vai a revisão e, aprovada, revalida o prazo na aprovação.
+3. Compromisso consumido pela escada fecha o ciclo (`consumido_em` e `encerrado_em` juntos): a leitura seguinte vê `nenhuma`, a mesma promessa não escala duas vezes e não prende o fluxo em espera de um segundo.
+4. Identidade canônica (RF10): `contradicao:<campo>:<fonteA|fonteB ordenadas>`, `mudanca:<campo>:<fonte>` (vale também quando `fonteA === fonteB` sem `tipo`) e `pendencia:<motivo>`. Escopo do agrupamento: workspaceId quando a rota o conhece, mais pedidoId e identidade.
+5. `caso_recorrencia` agrega no caso principal (ativo mais antigo; sem ativo, o mais recente) e o reabre quando estava resolvido: status `aberto`, mais um ciclo, sem duplicata (RF12). Recorrência não cria tarefa nem token de parceiro novos: o caso principal já carrega o fluxo e a evidência da ocorrência fica no payload do evento.
+6. Pendência só "volta" em episódio novo: `pendenciaRecorrente` exige evento de documento depois da resolução; a mesma parada contínua não reabre e a resolução manual do episódio permanece válida. `inicioDosCasos` trata `caso_recorrencia` sobre caso resolvido como reabertura, então o documento que precedeu a recorrência não fecha o caso de novo pelo motor.
+7. Contagens (RF13): `casos*` continuam contando ocorrências; `excecoesTotal` e `excecoesAbertas` contam identidades canônicas consolidadas na mesma `metricasDosCasos`. `/api/casos` e `/api/casos/:id` expõem `excecao` (identidade, principalId, ocorrencias, recorrencias, exigeAcao) por caso.
+8. `email_transportadora` não entrou em `FONTES_OPERADOR`: na aprovação da revisão ele recebe sinal e aviso tratados à parte. Compromisso aprovado não gera sinal nem documento, e não reinicia prazo de cobrança.
+9. Risco de contrato registrado: respostas insuficientes (evasiva, pergunta) deixam de marcar a cobrança como respondida. O cenário de integração da harness pode depender do comportamento antigo; o caminho `app/harness/` não é desta frente.
