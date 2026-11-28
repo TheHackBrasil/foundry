@@ -47,7 +47,7 @@ Formato: `- [ ] TNNN [P] [USn] descrição: path: verificação`
 - [ ] T052 decidir ativação padrão do contexto com base na evidência: `app/server/agente/`, spec: decisão registrada
 - [ ] T053 revisão independente de corpus/graders, autorização/contexto e UI: diff final: relatório arquivo:linha
 - [ ] T054 README, BACKLOG, spec e decisões atualizados com comandos reais: `app/README.md`, `BACKLOG.md`, spec: guard e prose verdes
-- [ ] T055 cobertura RF -> task -> evidência registrada: spec ou relatório final: todos RF1-RF33 com evidência ou limite explícito
+- [ ] T055 cobertura RF -> task -> evidência registrada: spec ou relatório final: todos RF1-RF18 com evidência ou limite explícito
 
 ## Gates locais
 
