@@ -28,18 +28,22 @@ em execução só via spec (`speckit/specify.md`). Status: `todo` /
 | 64 | UI-07 P2: responsável, prazo, próxima ação e dossiê ficam escondidos no caso | done | resumo operacional com responsável, prazo, ação e acesso ao dossiê |
 | 65 | UI-08 P2: Enter durante debounce da busca pode abrir resultado anterior | done | teste e browser confirmam consulta atual antes do debounce |
 | 66 | UI-09 P2: bundle JS único grande na entrada | done | entrada caiu de 864,35 kB/247,39 gzip para 706,81 kB/202,34 gzip; laboratório e assistente separados |
-| 67 | Cards operacionais: cobrança editável com revisão, confirmação, transporte local, auditoria e correções finais C1-C4 | spec (→ 0023) | fatia autorizada nesta retomada; não inclui migração A2UI |
+| 67 | Cards operacionais e A2UI: cobrança editável, três cards, área progressiva, integração real A2UI, documento e simulação | doing | escopo completo autorizado em 28/11; executar ondas em sequência |
 | 68 | C1: reduced motion da demo ainda anima passos/resultado por ordem de CSS | spec (→ 0023) | corrigir sem declarar passe por teste de drawer |
 | 69 | C2: números dos passos do primeiro uso medem 1,68:1 no tema escuro | spec (→ 0023) | medir contraste final mínimo 4,5:1 |
 | 70 | C3: namespace, ID sintético e quota deslocam a ação da demo | spec (→ 0023) | mover para Detalhes técnicos e revisar rótulos internos |
 | 71 | C4: evidências finais precisam de capturas estáveis com tema/viewport corretos | spec (→ 0023) | recapturar sem transição visual em andamento |
-| 72 | Card de divergência com decisão: comparação, evidência, versão e ação específica | todo | próxima prioridade depois da cobrança editável |
-| 73 | Card de execução e acompanhamento persistente da execução | todo | próxima prioridade; resultado ligado ao caso após refresh |
-| 74 | Emissão progressiva do primeiro card após resultado estruturado, antes do texto final | todo | estudar em motor.ts; não prometer streaming sem implementação |
-| 75 | Experimento separado de integração A2UI: catálogo próprio, adaptador ViewSpecV2, lazy loading e bundle real medido | todo | pesquisa provou importação, não integração; protocolo 1.0 e sem código arbitrário do modelo |
-| 76 | Medição comparativa da interação: tempo até primeiro card, turnos/cliques e fidelidade da edição | todo | comparar fluxo anterior e novo com mesmas tarefas antes de alegar ganho |
-| 77 | Revisão de campos extraídos de documento em card | todo | depois de divergência/decisão e acompanhamento |
-| 78 | Simulação de impacto e comparação de planos em cards | todo | segunda rodada; não abrir frentes simultâneas agora |
+| 72 | Card de divergência com decisão: comparação, evidência, versão e ação específica | spec (→ 0023) | onda 2; próxima prioridade junto da cobrança editável |
+| 73 | Card de execução e acompanhamento persistente da execução | spec (→ 0023) | onda 2; reload, SSE, ordem/repetição e retry seguro |
+| 74 | Emissão progressiva do primeiro card após resultado estruturado, antes do texto final | spec (→ 0023) | onda 3; medir tempo até primeira UI útil |
+| 75 | Integração real A2UI: catálogo próprio, adaptador ViewSpecV2, lazy loading, segurança e bundle real medido | spec (→ 0023) | onda 4; protocolo 1.0, renderer oficial e sem código arbitrário do modelo |
+| 76 | Medição comparativa da interação: tempo até primeiro card, turnos/cliques e fidelidade da edição | spec (→ 0023) | tarefas equivalentes antes/depois; não alegar ganho sem medida |
+| 77 | Revisão de campos extraídos de documento em card | spec (→ 0023) | onda 5; correção explícita com validação e auditoria |
+| 78 | Simulação de impacto e comparação de planos em cards | spec (→ 0023) | onda 5; só capacidades suportadas pelo domínio |
+| 79 | Área persistente do caso com ação antes da explicação e sem duplicar telas concorrentes | spec (→ 0023) | onda 3; preservar foco, seleção e edição local |
+| 80 | Identidade/versionamento de surface e atualização sem pilha de cards repetidos | spec (→ 0023) | onda 3; SSE, cancelamento, erro e reconexão |
+| 81 | Segurança do catálogo A2UI: rejeitar componente, ação, HTML, JS, URL ou ferramenta arbitrária | spec (→ 0023) | onda 4; testes de segurança no servidor/adaptador |
+| 82 | Acabamento visual e microinterações dos cards com reduced motion e identidade Forseti | spec (→ 0023) | uma ação principal por card, sem métricas ou glow decorativo |
 | 12 | Vídeo do produto (até 3 min) para a entrega de 30/11 | todo | regulamento 7.3; o `pitch-v10` existe mas é anterior ao produto funcionando |
 | 14 | Faixa `.vtt` de legendas no vídeo `pitch-v10` do site | todo | axe `video-caption` |
 | 20 | `og:url`/`og:image` em `site/src/layouts/Base.astro` apontam o domínio antigo da marca (resíduo no `<head>` do site da equipe) | todo | achado do reviewer da `hardening`, 23/11; path é da `escopo-produto` |
