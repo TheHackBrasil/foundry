@@ -106,7 +106,12 @@ async function pedirJsonOps<T>(caminho: string, init?: RequestInit): Promise<T> 
       (typeof obj?.['motivo'] === 'string' && obj['motivo'].trim()) ||
       `O servidor respondeu ${resposta.status}.`;
     const codigo = typeof obj?.['codigo'] === 'string' ? (obj['codigo'] as string) : undefined;
-    throw new ErroApi(msg, resposta.status, codigo);
+    const versaoBruta = obj?.['versaoAtual'];
+    const versaoAtual =
+      typeof versaoBruta === 'number' && Number.isInteger(versaoBruta) && versaoBruta >= 0
+        ? versaoBruta
+        : undefined;
+    throw new ErroApi(msg, resposta.status, codigo, versaoAtual);
   }
   return (await resposta.json()) as T;
 }

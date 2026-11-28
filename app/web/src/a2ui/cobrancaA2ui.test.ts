@@ -6,7 +6,15 @@ import {
   mensagensCobrancaOperacional,
   validarMensagensA2uiOperacional,
 } from '../../../shared/a2uiOperacional.ts';
-import { acaoCobrancaPermitida, catalogoCobrancaOperacional, mensagensA2uiParaProcessar, reconciliarRascunhoNaoEditado, tipoFalhaNotificacao } from './CobrancaA2ui.tsx';
+import {
+  acaoCobrancaPermitida,
+  catalogoCobrancaOperacional,
+  mensagensA2uiParaProcessar,
+  operacaoNotificacaoA2ui,
+  reconciliarRascunhoNaoEditado,
+  revisaoVersaoPendente,
+  tipoFalhaNotificacao,
+} from './CobrancaA2ui.tsx';
 import { ErroApi } from '../api.ts';
 import { ErroNotificacaoNaoEntregue } from '../apiOps.ts';
 
@@ -29,6 +37,9 @@ describe('adaptador servidor/shared ViewSpec-cobrança para A2UI', () => {
     expect(fatos.path).toBe('/facts');
     expect(fatos.value['suggestedDraft']).toBe('texto aprovado');
     expect(fatos.value['versaoAtual']).toBe(12);
+    const form = mensagens[2]!['updateDataModel'] as { path: string; value: Record<string, unknown> };
+    expect(form.path).toBe('/form');
+    expect(form.value).toEqual({ editado: 'nao', revisaoObrigatoria: 'nao', versaoConfirmacao: 12 });
     expect((mensagens[3]!['updateDataModel'] as { path: string }).path).toBe('/draft');
     const componentes = (mensagens[6]!['updateComponents'] as { components: Array<Record<string, unknown>> }).components;
     expect(componentes).toHaveLength(1);
@@ -38,7 +49,8 @@ describe('adaptador servidor/shared ViewSpec-cobrança para A2UI', () => {
     const evento = (componentes[0]!['onConfirm'] as { event: { name: string; context: Record<string, unknown> } }).event;
     expect(evento.name).toBe(ACAO_A2UI_CONFIRMAR_COBRANCA);
     expect(evento.context['operacaoId']).toBe('operacao-teste-001');
-    expect(evento.context['versao']).toEqual({ '@path': '/facts/versaoAtual' });
+    expect(evento.context['versao']).toEqual({ '@path': '/form/versaoConfirmacao' });
+    expect(evento.context['versaoDecisao']).toBe(12);
     expect(validarMensagensA2uiOperacional(mensagens)).toEqual({ ok: true });
   });
 
@@ -143,8 +155,23 @@ describe('classificação de falha para nova operação explícita', () => {
     expect(tipoFalhaNotificacao(new ErroApi('revogada', 409, 'aprovacao_revogada'))).toBe('conflito');
     expect(tipoFalhaNotificacao(new ErroNotificacaoNaoEntregue('x', 'sem_contato'))).toBe('sem_efeito');
     expect(tipoFalhaNotificacao(new ErroNotificacaoNaoEntregue('x', 'falha_envio'))).toBe('outra');
-    expect(tipoFalhaNotificacao(new ErroApi('versao', 409, 'versao_obsoleta'))).toBe('outra');
+    expect(tipoFalhaNotificacao(new ErroApi('versao', 409, 'versao_obsoleta', 13))).toBe('conflito');
     expect(tipoFalhaNotificacao(new ErroApi('rede', 0))).toBe('outra');
     expect(tipoFalhaNotificacao(new Error('outro'))).toBe('outra');
+  });
+
+  it('cunha operação nova só na confirmação de decisão revista ou retry recuperável', () => {
+    const base = { versao: 12, versaoDecisao: 12, operacaoId: 'operacao-teste-001' };
+    expect(operacaoNotificacaoA2ui(base, 0)).toBe('operacao-teste-001');
+    expect(operacaoNotificacaoA2ui({ ...base, versao: 13 }, 0)).toBe('operacao-teste-001:r1');
+    expect(operacaoNotificacaoA2ui(base, 1)).toBe('operacao-teste-001:r1');
+    expect(operacaoNotificacaoA2ui({ ...base, versao: 14 }, 2)).toBe('operacao-teste-001:r2');
+  });
+
+  it('revisão obrigatória não se esconde por coincidência numérica da versão', () => {
+    expect(revisaoVersaoPendente('sim', 13, 13)).toBe(true);
+    expect(revisaoVersaoPendente('sim', null, 13)).toBe(true);
+    expect(revisaoVersaoPendente('nao', 13, 13)).toBe(false);
+    expect(revisaoVersaoPendente('nao', 12, 13)).toBe(true);
   });
 });

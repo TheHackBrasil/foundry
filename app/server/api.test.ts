@@ -485,6 +485,63 @@ describe('ledger + api (PGlite)', () => {
     expect((obsoleta.json() as { codigo?: string }).codigo).toBe('versao_obsoleta');
   });
 
+  it('versao_obsoleta não grava intenção; revisão explícita confirma em operação :r1 com texto exato', async () => {
+    const proj = (await app.inject({ method: 'GET', url: `/api/pedidos/${CHAVE}` })).json() as {
+      totalEventos: number;
+    };
+    const mensagem = 'Revisão humana após autofork: conferir coleta às 16h com atenção.\nSegunda linha exata.';
+    const operacaoBase = 'op-teste-autofork-revisao';
+    const operacaoRevisada = `${operacaoBase}:r1`;
+    const obsoleta = await app.inject({
+      method: 'POST',
+      url: '/api/notificar',
+      payload: {
+        pedidoId: CHAVE,
+        parte: 'transportadora',
+        campo: 'previsaoEntrega',
+        mensagem,
+        versao: Math.max(0, proj.totalEventos - 1),
+        operacaoId: operacaoBase,
+      },
+    });
+    expect(obsoleta.statusCode).toBe(409);
+    expect((obsoleta.json() as { codigo?: string; versaoAtual?: number }).codigo).toBe('versao_obsoleta');
+    expect((obsoleta.json() as { versaoAtual?: number }).versaoAtual).toBe(proj.totalEventos);
+    expect(
+      (await store.eventosDoPedido(CHAVE)).filter(
+        (ev) => ev.tipo === 'notificacao_intencao' && ev.payload['operacaoId'] === operacaoBase,
+      ),
+    ).toHaveLength(0);
+
+    const payloadRevisado = {
+      pedidoId: CHAVE,
+      parte: 'transportadora',
+      campo: 'previsaoEntrega',
+      mensagem,
+      versao: proj.totalEventos,
+      operacaoId: operacaoRevisada,
+    };
+    const confirmada = await app.inject({ method: 'POST', url: '/api/notificar', payload: payloadRevisado });
+    expect(confirmada.statusCode).toBe(200);
+    expect((confirmada.json() as { repetida?: boolean; mensagem?: string }).repetida).toBe(false);
+    expect((confirmada.json() as { mensagem?: string }).mensagem).toBe(mensagem);
+
+    const repetida = await app.inject({ method: 'POST', url: '/api/notificar', payload: payloadRevisado });
+    expect(repetida.statusCode).toBe(200);
+    expect((repetida.json() as { repetida?: boolean }).repetida).toBe(true);
+
+    // Carga divergente com o mesmo operacaoId já tem prova A/B no teste de
+    // conflito acima; aqui o foco é a recuperação de versão sem gastar cota
+    // real do rate limit do endpoint.
+    const eventos = await store.eventosDoPedido(CHAVE);
+    const intencoes = eventos.filter((ev) => ev.tipo === 'notificacao_intencao' && ev.payload['operacaoId'] === operacaoRevisada);
+    const recibos = eventos.filter((ev) => ev.tipo === 'notificacao' && ev.payload['operacaoId'] === operacaoRevisada);
+    expect(intencoes).toHaveLength(1);
+    expect(recibos).toHaveLength(1);
+    expect(intencoes[0]!.payload['mensagem']).toBe(mensagem);
+    expect(recibos[0]!.payload['mensagem']).toBe(mensagem);
+  });
+
   it('CT-e sem pedido vai para fila de revisao, nao 500', async () => {
     const cteOrfao = ler('cte-ok.xml').replaceAll(CHAVE, '35260100000000000100550010000099991000099991');
     const res = await app.inject({

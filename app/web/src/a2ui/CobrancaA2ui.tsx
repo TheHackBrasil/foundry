@@ -22,6 +22,8 @@ const CobrancaApi = {
     status: CommonSchemas.DynamicString,
     receipt: CommonSchemas.DynamicString,
     versaoFatos: CommonSchemas.DynamicNumber,
+    versaoConfirmacao: CommonSchemas.DynamicNumber,
+    revisaoObrigatoria: CommonSchemas.DynamicString,
     versaoDecisao: z.number().optional(),
     onConfirm: CommonSchemas.Action,
   }),
@@ -40,6 +42,13 @@ function idHtmlSurface(surfaceKey: unknown, instancia: string): string {
   return `${base}-${instancia.replaceAll(/[^A-Za-z0-9]/g, '')}`;
 }
 
+// O selo obrigatório manda mais que a comparação local: se um 409 chegar sem
+// versaoAtual, o cartão ainda precisa mostrar a revisão em vez de escondê-la
+// por coincidência numérica e travar a confirmação.
+export function revisaoVersaoPendente(revisaoObrigatoria: unknown, versaoRevisada: number | null, versaoFatos: unknown): boolean {
+  return revisaoObrigatoria === 'sim' || versaoRevisada !== versaoFatos;
+}
+
 const CobrancaDocumento = createComponentImplementation(CobrancaApi, ({ props }) => {
   // Estado de revisao explicita: so vive neste componente. Se os fatos
   // andarem de novo, a versao revisada deixa de casar e o conflito volta.
@@ -52,10 +61,15 @@ const CobrancaDocumento = createComponentImplementation(CobrancaApi, ({ props })
   const textareaId = `a2ui-draft-${baseId}`;
   const ajudaId = `a2ui-draft-help-${baseId}`;
   const editadoPeloUsuario = props.dirty === 'sim';
-  const conflitoVersao =
+  const divergenciaVersao =
     typeof props.versaoFatos === 'number' &&
     typeof props.versaoDecisao === 'number' &&
     props.versaoFatos !== props.versaoDecisao;
+  // Autofork pode copiar o pedido com o mesmo totalEventos. O sinal de
+  // revisão obrigatória cobre esse caso; divergência numérica cobre fatos que
+  // andaram depois da emissão.
+  const conflitoVersao = props.revisaoObrigatoria === 'sim' || divergenciaVersao;
+  const revisaoPendente = revisaoVersaoPendente(props.revisaoObrigatoria, versaoRevisada, props.versaoFatos);
   // Aviso de fatos externos: so quando a versao dos fatos diverge da decisao
   // ou o texto sugerido mudou sem que o usuario tenha editado nada. Editar o
   // rascunho, sozinho, nunca acende este aviso.
@@ -96,7 +110,7 @@ const CobrancaDocumento = createComponentImplementation(CobrancaApi, ({ props })
       )}
       {vazio && <p className="erro-campo">Escreva a mensagem antes de avisar.</p>}
       {longo && <p className="erro-campo">Reduza a mensagem para 300 caracteres.</p>}
-      {conflitoVersao && versaoRevisada !== props.versaoFatos && !aprovado && (
+      {conflitoVersao && revisaoPendente && !aprovado && (
         <div className="drawer-field" role="alert">
           <p className="erro-campo">
             Os fatos do pedido mudaram: esta decisão foi tomada na versão {props.versaoDecisao} e os dados atuais
@@ -106,7 +120,17 @@ const CobrancaDocumento = createComponentImplementation(CobrancaApi, ({ props })
           <button
             type="button"
             className="botao"
-            onClick={() => setVersaoRevisada(typeof props.versaoFatos === 'number' ? props.versaoFatos : null)}
+            onClick={() => {
+              if (typeof props.versaoFatos !== 'number') {
+                setVersaoRevisada(null);
+                return;
+              }
+              // Promoção explícita: este clique copia a versão observada para
+              // a versão usada pela confirmação e libera a revisão pendente.
+              props.setVersaoConfirmacao(props.versaoFatos);
+              props.setRevisaoObrigatoria('nao');
+              setVersaoRevisada(props.versaoFatos);
+            }}
           >
             Revisei o texto com os dados atuais
           </button>
@@ -121,7 +145,7 @@ const CobrancaDocumento = createComponentImplementation(CobrancaApi, ({ props })
             props.status === 'enviando' ||
             vazio ||
             longo ||
-            (conflitoVersao && versaoRevisada !== props.versaoFatos)
+            (conflitoVersao && revisaoPendente)
           }
           onClick={() => void props.onConfirm()}
         >
@@ -146,11 +170,15 @@ export function acaoCobrancaPermitida(acao: AcaoCobranca): boolean {
 // Classifica a falha do envio para decidir se a próxima confirmação explícita
 // do operador deve cunhar operação nova (sufixo :rN). 'sem_efeito': o provedor
 // recusou antes de qualquer tentativa e a operação morreu sem efeito possível.
-// 'conflito': o operacaoId já representa outra decisão ou foi revogado —
-// reutilizá-lo é beco sem saída. 'outra': conservador, mesma operação.
+// 'conflito': o operacaoId já representa outra decisão, foi revogado ou a
+// versão da decisão ficou obsoleta — reutilizá-lo é beco sem saída. 'outra':
+// conservador, mesma operação.
 export function tipoFalhaNotificacao(erro: unknown): 'sem_efeito' | 'conflito' | 'outra' {
   if (erro instanceof ErroNotificacaoNaoEntregue && motivoNaoEntregaSemEfeito(erro.motivo)) return 'sem_efeito';
-  if (erro instanceof ErroApi && (erro.codigo === 'operacao_conflitante' || erro.codigo === 'aprovacao_revogada')) {
+  if (
+    erro instanceof ErroApi &&
+    (erro.codigo === 'operacao_conflitante' || erro.codigo === 'aprovacao_revogada' || erro.codigo === 'versao_obsoleta')
+  ) {
     return 'conflito';
   }
   return 'outra';
@@ -169,7 +197,7 @@ export function mensagensA2uiParaProcessar(
   return mensagens.filter((mensagem) => {
     if (mensagem['createSurface']) return false;
     // Componentes carregam a identidade da decisao (versaoDecisao/operacaoId
-    // pinnados na criacao): reemissao externa atualiza so fatos, nunca a
+    // fixados na criacao): reemissao externa atualiza so fatos, nunca a
     // decisao — promover versao exige revisao explicita do usuario.
     if (mensagem['updateComponents']) return false;
     const dados = mensagem['updateDataModel'] as { path?: unknown } | undefined;
@@ -186,15 +214,31 @@ export function reconciliarRascunhoNaoEditado(surface: { dataModel: { get: (path
   }
 }
 
-function contextoValido(ctx: Record<string, unknown>): { parte: Parte; campo?: CampoVigiado; mensagem: string; versao: number; operacaoId: string } | null {
+function contextoValido(ctx: Record<string, unknown>): { parte: Parte; campo?: CampoVigiado; mensagem: string; versao: number; versaoDecisao: number; operacaoId: string } | null {
   const parte = typeof ctx['parte'] === 'string' && (PARTES as readonly string[]).includes(ctx['parte']) ? (ctx['parte'] as Parte) : null;
   const campoBruto = ctx['campo'];
   const campo = typeof campoBruto === 'string' && (CAMPOS_VIGIADOS as readonly string[]).includes(campoBruto) ? (campoBruto as CampoVigiado) : undefined;
   const mensagem = typeof ctx['draft'] === 'string' ? ctx['draft'] : '';
   const versao = typeof ctx['versao'] === 'number' && Number.isInteger(ctx['versao']) && ctx['versao'] >= 0 ? ctx['versao'] : null;
+  const versaoDecisao =
+    typeof ctx['versaoDecisao'] === 'number' && Number.isInteger(ctx['versaoDecisao']) && ctx['versaoDecisao'] >= 0
+      ? ctx['versaoDecisao']
+      : null;
   const operacaoId = typeof ctx['operacaoId'] === 'string' && /^[A-Za-z0-9:_-]{8,80}$/.test(ctx['operacaoId']) ? ctx['operacaoId'] : null;
-  if (!parte || !mensagem.trim() || mensagem.length > 300 || versao === null || !operacaoId) return null;
-  return { parte, ...(campo ? { campo } : {}), mensagem, versao, operacaoId };
+  if (!parte || !mensagem.trim() || mensagem.length > 300 || versao === null || versaoDecisao === null || !operacaoId) return null;
+  return { parte, ...(campo ? { campo } : {}), mensagem, versao, versaoDecisao, operacaoId };
+}
+
+// A operação nova é derivada somente no clique de confirmação: uma decisão
+// promovida depois de revisão vira :r1; falhas de conflito/sem efeito já
+// registradas avançam para :rN. Nada aqui é escrito automaticamente no stream.
+export function operacaoNotificacaoA2ui(
+  valido: { versao: number; versaoDecisao: number; operacaoId: string },
+  tentativa: number,
+): string {
+  const promovida = valido.versao !== valido.versaoDecisao;
+  const numero = tentativa > 0 ? tentativa : promovida ? 1 : 0;
+  return numero > 0 ? `${valido.operacaoId}:r${numero}`.slice(0, 80) : valido.operacaoId;
 }
 
 export interface SuperficieCobrancaA2uiProps {
@@ -242,7 +286,7 @@ export function CobrancaA2ui({ superficie, aoNotificar, draftLocalEditado, aoFal
       ] as never);
       const surfaceAtual = processador.getSurfaces().get(surfaceId);
       const tentativa = typeof surfaceAtual?.dataModel.get('/retry') === 'number' ? (surfaceAtual.dataModel.get('/retry') as number) : 0;
-      const operacaoTentativa = tentativa > 0 ? `${valido.operacaoId}:r${tentativa}`.slice(0, 80) : valido.operacaoId;
+      const operacaoTentativa = operacaoNotificacaoA2ui(valido, tentativa);
       void aoNotificarRef.current(valido.parte, valido.campo, {
         mensagem: valido.mensagem,
         versao: valido.versao,
@@ -262,9 +306,41 @@ export function CobrancaA2ui({ superficie, aoNotificar, draftLocalEditado, aoFal
           // conservadora (falha_envio etc.) mantém a mesma operação.
           const tipoFalha = tipoFalhaNotificacao(erro);
           if (tipoFalha !== 'outra' && erro instanceof Error) {
-            processador.processMessages([
+            const atualizacoes: Array<Record<string, unknown>> = [
               { version: '1.0', updateDataModel: { surfaceId, path: '/retry', value: tentativa + 1 } },
-            ] as never);
+            ];
+            if (erro instanceof ErroApi && erro.codigo === 'versao_obsoleta') {
+              const fatos = surfaceAtual?.dataModel.get('/facts');
+              const form = surfaceAtual?.dataModel.get('/form');
+              if (typeof fatos === 'object' && fatos !== null && !Array.isArray(fatos)) {
+                const versaoObservada = erro.versaoAtual;
+                atualizacoes.push({
+                  version: '1.0',
+                  updateDataModel: {
+                    surfaceId,
+                    path: '/facts',
+                    value: {
+                      ...(fatos as Record<string, unknown>),
+                      ...(typeof versaoObservada === 'number' ? { versaoAtual: versaoObservada } : {}),
+                    },
+                  },
+                });
+              }
+              if (typeof form === 'object' && form !== null && !Array.isArray(form)) {
+                // Mesmo quando o autofork copia o pedido com o mesmo
+                // totalEventos, a decisão mudou de contexto. Este selo impede
+                // confirmar sem revisão humana explícita.
+                atualizacoes.push({
+                  version: '1.0',
+                  updateDataModel: {
+                    surfaceId,
+                    path: '/form',
+                    value: { ...(form as Record<string, unknown>), revisaoObrigatoria: 'sim' },
+                  },
+                });
+              }
+            }
+            processador.processMessages(atualizacoes as never);
             const complemento =
               tipoFalha === 'conflito'
                 ? ' Revise o texto e confirme de novo: esse clique explícito cria uma operação nova.'

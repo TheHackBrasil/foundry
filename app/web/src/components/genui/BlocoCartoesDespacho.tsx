@@ -15,6 +15,7 @@ import type {
   ProjecaoPedido,
 } from '../../../../shared/model.ts';
 import { ErroNotificacaoNaoEntregue, motivoNaoEntregaSemEfeito, type OpcoesNotificarDireto } from '../../apiOps.ts';
+import { ErroApi } from '../../api.ts';
 import { CobrancaA2uiLazy } from '../../a2ui/lazy.ts';
 import {
   rotuloCampo,
@@ -50,6 +51,9 @@ export function BlocoCartoesDespacho({
   const [recibos, setRecibos] = useState<
     Record<string, { tipo: 'ok' | 'erro'; texto: string }>
   >({});
+  const [conflitosVersao, setConflitosVersao] = useState<
+    Record<string, { versaoAtual?: number; tentativas: number; revisado: boolean }>
+  >({});
   const operacoesRef = useRef<Record<string, string>>({});
   // Surfaces que falharam ao subir (payload inválido, catálogo ausente): o pai
   // derruba a surface e passa a renderizar o editor nativo de verdade.
@@ -84,10 +88,17 @@ export function BlocoCartoesDespacho({
       return copia;
     });
     try {
+      const conflito = conflitosVersao[chave];
+      const versaoConfirmacao =
+        conflito?.revisado && typeof conflito.versaoAtual === 'number' ? conflito.versaoAtual : projecao.totalEventos;
+      const operacaoBase = operacaoIdDa(chave);
+      const operacaoConfirmacao = conflito?.revisado
+        ? `${operacaoBase}:r${conflito.tentativas}`.slice(0, 80)
+        : operacaoBase;
       await aoNotificar(parte, campo, {
         mensagem,
-        versao: projecao.totalEventos,
-        operacaoId: operacaoIdDa(chave),
+        versao: versaoConfirmacao,
+        operacaoId: operacaoConfirmacao,
       });
       const msg = `Aviso disparado para ${rotuloParte(parte)} com o texto aprovado.`;
       setRecibos((prev) => ({ ...prev, [parte]: { tipo: 'ok', texto: msg } }));
@@ -95,7 +106,24 @@ export function BlocoCartoesDespacho({
       // O proximo envio intencional e outro ato humano. A repeticao de rede
       // deste ato, antes do recibo, continua usando o id anterior.
       delete operacoesRef.current[chave];
+      setConflitosVersao((prev) => {
+        const copia = { ...prev };
+        delete copia[chave];
+        return copia;
+      });
     } catch (err) {
+      if (err instanceof ErroApi && err.codigo === 'versao_obsoleta') {
+        // Autofork ou fato novo invalida a decisão anterior. O editor nativo
+        // também exige revisão explícita e só deriva :rN no próximo clique.
+        setConflitosVersao((prev) => ({
+          ...prev,
+          [chave]: {
+            ...(err.versaoAtual !== undefined ? { versaoAtual: err.versaoAtual } : {}),
+            tentativas: (prev[chave]?.tentativas ?? 0) + 1,
+            revisado: false,
+          },
+        }));
+      }
       if (err instanceof ErroNotificacaoNaoEntregue && motivoNaoEntregaSemEfeito(err.motivo)) {
         // Falha com recibo de não efeito não prende a próxima decisão humana
         // ao mesmo operacaoId; falha_envio continua conservadora.
@@ -145,6 +173,7 @@ export function BlocoCartoesDespacho({
             const bloqueadoCanal = !contato || canalIncompativel;
             const emEnvio = Boolean(enviando[parte]);
             const recibo = recibos[parte];
+            const conflitoVersao = conflitosVersao[chave];
             const textareaId = `${baseId}-${parte}`;
             const superficie = bloco.a2ui?.superficies.find((sp) => sp.parte === parte);
             // P1 da revisao: quando a surface A2UI existe e o canal permite,
@@ -201,35 +230,55 @@ export function BlocoCartoesDespacho({
                     />
                   </Suspense>
                 ) : (
-                <div className="drawer-field">
-                  <div className="domino-no-topo">
-                    <label htmlFor={textareaId}>Mensagem</label>
-                    {rascunho && (
-                      <span className="pilula-sutil">{rotuloCampo(rascunho.campo)}</span>
-                    )}
+                  <div className="drawer-field">
+                    <div className="domino-no-topo">
+                      <label htmlFor={textareaId}>Mensagem</label>
+                      {rascunho && (
+                        <span className="pilula-sutil">{rotuloCampo(rascunho.campo)}</span>
+                      )}
+                    </div>
+                    <textarea
+                      id={textareaId}
+                      className="despacho-textarea"
+                      value={valorTexto}
+                      maxLength={320}
+                      aria-invalid={textoVazio || textoLongo || undefined}
+                      aria-describedby={`${textareaId}-contagem`}
+                      onChange={(e: ChangeEvent<HTMLTextAreaElement>) =>
+                        setRascunhosEditados((prev) => ({ ...prev, [chave]: e.target.value }))
+                      }
+                    />
+                    <div className="domino-no-topo">
+                      <span id={`${textareaId}-contagem`} className={textoLongo ? 'pilula-erro' : 'meta'}>
+                        {valorTexto.length}/300 caracteres
+                      </span>
+                      {rascunhosEditados[chave] !== undefined && (
+                        <span className="pilula-sutil">texto editado</span>
+                      )}
+                    </div>
+                    {textoVazio && <p className="erro-campo">Escreva a mensagem antes de avisar.</p>}
+                    {textoLongo && <p className="erro-campo">Reduza a mensagem para 300 caracteres.</p>}
                   </div>
-                  <textarea
-                    id={textareaId}
-                    className="despacho-textarea"
-                    value={valorTexto}
-                    maxLength={320}
-                    aria-invalid={textoVazio || textoLongo || undefined}
-                    aria-describedby={`${textareaId}-contagem`}
-                    onChange={(e: ChangeEvent<HTMLTextAreaElement>) =>
-                      setRascunhosEditados((prev) => ({ ...prev, [chave]: e.target.value }))
-                    }
-                  />
-                  <div className="domino-no-topo">
-                    <span id={`${textareaId}-contagem`} className={textoLongo ? 'pilula-erro' : 'meta'}>
-                      {valorTexto.length}/300 caracteres
-                    </span>
-                    {rascunhosEditados[chave] !== undefined && (
-                      <span className="pilula-sutil">texto editado</span>
-                    )}
+                )}
+
+                {!surfacePrincipal && conflitoVersao && !conflitoVersao.revisado && (
+                  <div className="drawer-field" role="alert">
+                    <p className="erro-campo">
+                      O contexto desta decisão mudou. Revise o texto contra a cópia atual do pedido antes de
+                      confirmar; o próximo clique explícito usará a versão observada e criará uma operação nova.
+                    </p>
+                    <button
+                      type="button"
+                      className="botao"
+                      onClick={() =>
+                        setConflitosVersao((prev) =>
+                          prev[chave] ? { ...prev, [chave]: { ...prev[chave]!, revisado: true } } : prev,
+                        )
+                      }
+                    >
+                      Revisei o texto com os dados atuais
+                    </button>
                   </div>
-                  {textoVazio && <p className="erro-campo">Escreva a mensagem antes de avisar.</p>}
-                  {textoLongo && <p className="erro-campo">Reduza a mensagem para 300 caracteres.</p>}
-                </div>
                 )}
 
                 {!surfacePrincipal && recibo && (
@@ -253,21 +302,27 @@ export function BlocoCartoesDespacho({
                   </button>
 
                   {!surfacePrincipal && (
-                  <button
-                    type="button"
-                    className="cmd-btn-enviar"
-                    disabled={bloqueadoCanal || emEnvio || textoVazio || textoLongo}
-                    onClick={() => void dispararAviso(parte, rascunho?.campo, chave, valorTexto)}
-                  >
-                    {emEnvio ? (
-                      <>
-                        <span className="cmd-spinner" aria-hidden="true" />
-                        Avisando…
-                      </>
-                    ) : (
-                      `Avisar ${rotuloParte(parte)}`
-                    )}
-                  </button>
+                    <button
+                      type="button"
+                      className="cmd-btn-enviar"
+                      disabled={
+                        bloqueadoCanal ||
+                        emEnvio ||
+                        textoVazio ||
+                        textoLongo ||
+                        Boolean(conflitoVersao && !conflitoVersao.revisado)
+                      }
+                      onClick={() => void dispararAviso(parte, rascunho?.campo, chave, valorTexto)}
+                    >
+                      {emEnvio ? (
+                        <>
+                          <span className="cmd-spinner" aria-hidden="true" />
+                          Avisando…
+                        </>
+                      ) : (
+                        `Avisar ${rotuloParte(parte)}`
+                      )}
+                    </button>
                   )}
                 </div>
 

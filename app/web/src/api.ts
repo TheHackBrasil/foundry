@@ -68,12 +68,14 @@ export function deduplicarPedidos(
 export class ErroApi extends Error {
   readonly status: number;
   readonly codigo?: string;
+  readonly versaoAtual?: number;
 
-  constructor(mensagem: string, status: number, codigo?: string) {
+  constructor(mensagem: string, status: number, codigo?: string, versaoAtual?: number) {
     super(mensagem);
     this.name = 'ErroApi';
     this.status = status;
     if (codigo !== undefined) this.codigo = codigo;
+    if (versaoAtual !== undefined) this.versaoAtual = versaoAtual;
   }
 }
 

@@ -1,6 +1,6 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react';
 import type { AlvoFocoGenUI, CampoVigiado, Parte } from '../../shared/model.ts';
-import { ErroApi } from './api.ts';
+import { ErroApi, obterPedido } from './api.ts';
 import { ErroNotificacaoNaoEntregue, ancorarPedido, notificarDireto, type OpcoesNotificarDireto } from './apiOps.ts';
 import { Cabecalho } from './components/Cabecalho.tsx';
 import { DrawerAgenda } from './components/DrawerAgenda.tsx';
@@ -304,9 +304,24 @@ export function App() {
     ): Promise<void> => {
       let alvo = pedidoId;
       const resumo = listaPedidos.find((p) => p.pedidoId === pedidoId);
+      const erroRevisaoAutoFork = async (): Promise<ErroApi> => {
+        const copia = await obterPedido(alvo);
+        return new ErroApi(
+          'O pedido foi copiado para a sua sessão. Revise o texto com os dados atuais antes de confirmar.',
+          409,
+          'versao_obsoleta',
+          copia.totalEventos,
+        );
+      };
       if (!resumo?.daSessao) {
         const clonado = await torre.garantirPedidoNaSessao(pedidoId);
-        if (clonado) alvo = clonado;
+        if (clonado) {
+          alvo = clonado;
+          // A confirmação foi tomada sobre a seed readonly. Copiar muda o
+          // contexto da decisão mesmo quando totalEventos coincide; por isso
+          // este primeiro clique vira conflito recuperável, nunca efeito.
+          throw await erroRevisaoAutoFork();
+        }
       }
 
       let res;
@@ -316,10 +331,10 @@ export function App() {
         if (err instanceof ErroApi && err.status === 403) {
           const clonado = await torre.garantirPedidoNaSessao(pedidoId);
           if (!clonado) throw err;
-          res = await notificarDireto(clonado, parte, campo, opcoes);
-        } else {
-          throw err;
+          alvo = clonado;
+          throw await erroRevisaoAutoFork();
         }
+        throw err;
       }
 
       await torre.recarregarPedidoAtual();

@@ -28,7 +28,7 @@ const PARTES_SET = new Set<string>(PARTES);
 const CAMPOS_SET = new Set<string>(CAMPOS_VIGIADOS);
 const ID_SEGURO = /^[A-Za-z0-9][A-Za-z0-9:_-]{2,110}$/;
 const PATHS_PERMITIDOS = new Set(['/facts', '/form', '/draft', '/status', '/receipt']);
-const CHAVES_CONTEXTO = new Set(['draft', 'parte', 'campo', 'versao', 'operacaoId', 'pedidoId']);
+const CHAVES_CONTEXTO = new Set(['draft', 'parte', 'campo', 'versao', 'versaoDecisao', 'operacaoId', 'pedidoId']);
 
 function hashEstavel(texto: string): string {
   // FNV-1a 32 bits: suficiente para formar um id legível e determinístico,
@@ -84,7 +84,14 @@ export function mensagensCobrancaOperacional(input: {
         },
       },
     },
-    { version: '1.0', updateDataModel: { surfaceId, path: '/form', value: { editado: 'nao' } } },
+    {
+      version: '1.0',
+      updateDataModel: {
+        surfaceId,
+        path: '/form',
+        value: { editado: 'nao', revisaoObrigatoria: 'nao', versaoConfirmacao: input.versao },
+      },
+    },
     { version: '1.0', updateDataModel: { surfaceId, path: '/draft', value: textoLimpo(input.mensagem) } },
     { version: '1.0', updateDataModel: { surfaceId, path: '/status', value: 'rascunho' } },
     { version: '1.0', updateDataModel: { surfaceId, path: '/receipt', value: '' } },
@@ -100,13 +107,15 @@ export function mensagensCobrancaOperacional(input: {
             recipient: dinamico('/facts/recipient'),
             suggestedDraft: dinamico('/facts/suggestedDraft'),
             versaoFatos: dinamico('/facts/versaoAtual'),
+            versaoConfirmacao: dinamico('/form/versaoConfirmacao'),
+            revisaoObrigatoria: dinamico('/form/revisaoObrigatoria'),
             dirty: dinamico('/form/editado'),
             surfaceKey: dinamico('/facts/surfaceId'),
             status: dinamico('/status'),
             receipt: dinamico('/receipt'),
-            // A versao da decisao fica pinnada no momento da emissao. Se os
-            // fatos andarem, /facts/versaoAtual diverge e o renderer exige
-            // revisao explicita antes de promover — nunca autopromove.
+            // A versao da decisao fica fixada no momento da emissao. O clique
+            // explicito de revisao copia os fatos para /form/versaoConfirmacao;
+            // nenhuma reemissao externa faz essa promocao automaticamente.
             versaoDecisao: input.versao,
             onConfirm: {
               event: {
@@ -115,7 +124,8 @@ export function mensagensCobrancaOperacional(input: {
                   draft: dinamico('/draft'),
                   parte: input.parte,
                   ...(input.campo ? { campo: input.campo } : {}),
-                  versao: dinamico('/facts/versaoAtual'),
+                  versao: dinamico('/form/versaoConfirmacao'),
+                  versaoDecisao: input.versao,
                   operacaoId: input.operacaoId,
                   pedidoId: input.pedidoId,
                 },
