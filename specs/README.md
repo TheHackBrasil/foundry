@@ -28,9 +28,10 @@ imutável (A9).
 | [0019](0019-costuras-operacao/spec.md) | Costuras operacionais: resposta, exceções, entrada, caso, harness e documentação | aprovada | 2026-11-27 |
 | [0020](0020-valor-operacional/spec.md) | Valor operacional e experiência Forseti: prioridade, decisão, caso, dossiê, parceiros, demo e resultados | entregue | 2026-11-27 |
 | [0021](0021-evals-contexto-laboratorio/spec.md) | Evals operacionais, contexto estruturado, recuperação de falhas e laboratório visual | entregue | 2026-11-28 |
-| [0022](0022-ui-premium/spec.md) | UI premium, correções auditadas e microinterações | em progresso | 2026-11-28 |
+| [0022](0022-ui-premium/spec.md) | UI premium, correções auditadas e microinterações | entregue | 2026-11-28 |
+| [0023](0023-cards-operacionais/spec.md) | Cards operacionais e correções finais de UI | em progresso | 2026-11-28 |
 
-**Próximo número livre:** `0023`
+**Próximo número livre:** `0024`
 
 ## Lacunas conhecidas
 

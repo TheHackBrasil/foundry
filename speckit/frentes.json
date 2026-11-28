@@ -522,6 +522,15 @@
         "app/server/",
         "specs/0022-ui-premium/brief-ui-premium.md"
       ]
+    },
+    "cards-operacionais": {
+      "brief": "specs/0023-cards-operacionais/brief-cards-operacionais.md",
+      "paths": [
+        "app/web/",
+        "app/shared/",
+        "app/server/",
+        "specs/0023-cards-operacionais/brief-cards-operacionais.md"
+      ]
     }
   }
 }
