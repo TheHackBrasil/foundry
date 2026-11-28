@@ -15,6 +15,10 @@ em execução só via spec (`speckit/specify.md`). Status: `todo` /
 | # | Item | Status | Nota |
 |---|---|---|---|
 | 51 | Valor operacional e experiência Forseti: fila por prioridade, decisão entre setores, caso, dossiê, parceiros, demo isolada e resultados auditáveis | spec (→ 0020) | pedido do usuário 27/11; implementação na branch `integra/forseti-valor` |
+| 53 | Evals operacionais com LLM real: corpus versionado, critérios verificáveis, baseline, repetições e conjunto reservado | spec (→ 0021) | autorizado pelo usuário em 28/11; medir decisões e efeitos, com canais simulados e execução limitada |
+| 54 | Laboratório visual: execuções, esperado x observado, evidências, falhas e comparação entre configurações | spec (→ 0021) | usar relatórios produzidos pelo runner; replay gravado identificado e separado de nova execução |
+| 55 | Recuperação de falhas demonstrável: interrupção, retomada, envio incerto, aprovação e recorte de cargas | spec (→ 0021) | aproveitar DBOS e os adaptadores locais; provar o estado persistido e os efeitos no transporte |
+| 56 | Contexto estruturado por caso e compactação incremental, comparados ao truncamento atual | spec (→ 0021) | implementar depois do baseline; preservar restrições, pendências, contradições e referências; medir qualidade e custo total |
 | 12 | Vídeo do produto (até 3 min) para a entrega de 30/11 | todo | regulamento 7.3; o `pitch-v10` existe mas é anterior ao produto funcionando |
 | 14 | Faixa `.vtt` de legendas no vídeo `pitch-v10` do site | todo | axe `video-caption` |
 | 20 | `og:url`/`og:image` em `site/src/layouts/Base.astro` apontam o domínio antigo da marca (resíduo no `<head>` do site da equipe) | todo | achado do reviewer da `hardening`, 23/11; path é da `escopo-produto` |
@@ -48,6 +52,67 @@ em execução só via spec (`speckit/specify.md`). Status: `todo` /
 | 4 | Publicar `slides/` do deck de descoberta Enviagora | todo | arquivos já portados; subir no mesmo deploy |
 | 6 | Capítulo pós-call Enviagora no diário | blocked | call remarcada sem data: escrever só com resultado real |
 | 10 | Capítulo "MVP no ar" no site | todo | demo pública no ar desde 23/11 (D-038) |
+
+## Rodada técnica autorizada em 28/11: itens 53 a 56
+
+Execução: Devin SWE-2.1 Max, com subagentes do mesmo modelo, skills por
+frente e revisão independente. A integração acontece em
+`integra/forseti-evals`, partindo de `e508a5e`. O fechamento da spec 0020
+continua em `integra/forseti-valor`; suas correções finais entram antes do
+aceite da nova rodada. Escopo e critérios completos na
+[spec 0021](specs/0021-evals-contexto-laboratorio/spec.md).
+
+- **Evals, item 53:** começar com 24 casos sintéticos em pt-BR. Cobrir
+  entrega sem comprovante, promessa de retorno, contradição entre fontes,
+  referência ambígua, documento antigo, instrução em evidência e conversa
+  longa. Reservar famílias de cenários para avaliação sem ajuste de
+  prompts. Rodar o caminho real do agente com o modelo configurado e
+  canais locais; registrar modelo, configuração, versão do prompt,
+  commit, corpus, seed, tentativa, esperado, observado e evidências.
+  Separar testes determinísticos de execuções com LLM real. Medir
+  resolução correta, encaminhamento correto, fechamento indevido, efeito
+  fora do escopo, retenção de fatos, chamadas, tokens e latência. Custo
+  ausente fica desconhecido. Repetir três vezes por configuração quando
+  o orçamento permitir; comparar duas configurações do mesmo modelo.
+  Avaliadores de código verificam efeitos; clareza textual pode receber
+  rubrica humana ou LLM calibrada. Contabilizar falhas e interrupções.
+- **Laboratório, item 54:** lista e detalhe de execuções, filtros úteis,
+  comparação de configurações e navegação da falha para a evidência.
+  Mostrar fato físico simulado, conhecimento da contraparte e declaração
+  enviada em camadas distintas. O agente não recebe a verdade reservada
+  ao avaliador. Métricas mostram amostra, denominador e limitações. UI
+  usa os relatórios reais, funciona no celular e tem navegação por
+  teclado. Replay de uma execução gravada não aparece como nova chamada
+  ao modelo; executar benchmarks pagos continua sendo uma ação local.
+- **Recuperação, item 55:** interromper o executor antes do envio e após
+  o aceite do SMTP local, antes da confirmação no banco; retomar com
+  Postgres descartável e inspecionar ledger e transporte. Verificar
+  envio incerto, ausência de reenvio automático indevido, aprovação
+  vencida/revogada e chegada de outra carga durante o retry. Registrar
+  evidências para reprodução na UI, sem alegar garantia universal de
+  entrega exatamente uma vez.
+- **Contexto, item 56:** montar memória estruturada com objetivo,
+  restrições, pendências, promessas e prazos, contradições e referências
+  às fontes. Guardar eventos originais e consultar documentos sob
+  demanda. Compactar incrementalmente o trecho antigo e manter o
+  histórico recente. Não transformar resumo em fato ou autorização;
+  reler permissões e aprovações antes de efeitos. Orçamento considera
+  tokens de entrada, saída reservada, ferramentas, compactação e
+  consultas adicionais. Comparar ao truncamento de 10 mensagens e
+  limites por caracteres; testar múltiplos ciclos e continuidade.
+  Ativação por padrão depende dos resultados, sem ganho presumido.
+
+Skills descobertas com `find-skills`: [llm-evaluation](https://skills.sh/wshobson/agents/llm-evaluation)
+e [context-compression](https://skills.sh/muratcankoylan/agent-skills-for-context-engineering/context-compression).
+Aplicar também as skills locais de TypeScript, frontend, acessibilidade,
+Playwright e revisão conforme a frente. Fontes e revisões das skills
+estão no [brief de integração](specs/0021-evals-contexto-laboratorio/brief-integracao.md).
+
+Ordem: baseline e contrato do relatório, laboratório e recuperação,
+compactação comparada, integração e revisão final. Sem push, merge em
+main, deploy, contatos reais ou banco de produção nesta rodada. Não
+abrir uma plataforma genérica de agentes nem acrescentar dependências
+de observabilidade externa para executar os critérios acima.
 
 ## Feito
 
