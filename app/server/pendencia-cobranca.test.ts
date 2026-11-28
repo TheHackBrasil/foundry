@@ -247,3 +247,35 @@ describe('spec 0017 T711: cobranca uma vez por caso de pendencia aberto', () => 
     expect(await cobrancas(store)).toHaveLength(1);
   });
 });
+
+describe('spec 0020 RF1: varredura proativa', () => {
+  const COM_VARREDURA = { horasSemAtualizacao: 24, horasVarredura: 24 };
+
+  it('previsão para amanhã sem entrega abre pendência e uma só', async () => {
+    const store = ws('rf1');
+    await nfe(store, ha(1), { previsaoEntrega: daqui(20).toISOString() });
+    expect(await verificarWorkspace(store, canal, new Date(), COM_VARREDURA)).toBe(1);
+    expect(await verificarWorkspace(store, canal, new Date(), COM_VARREDURA)).toBe(0);
+    const caso = projetarCasos(await store.eventosDoPedido(PEDIDO)).find((c) => c.origem === 'pendencia')!;
+    expect(caso.pendencia?.motivo).toBe('previsao_proxima_sem_confirmacao');
+  });
+
+  it('previsão longe, já entregue ou varredura desligada não abre', async () => {
+    const longe = ws('rf1-longe');
+    await nfe(longe, ha(1), { previsaoEntrega: daqui(72).toISOString() });
+    expect(await verificarWorkspace(longe, canal, new Date(), COM_VARREDURA)).toBe(0);
+    const entregue = ws('rf1-entregue');
+    await nfe(entregue, ha(1), { status: 'entregue', previsaoEntrega: daqui(5).toISOString() });
+    expect(await verificarWorkspace(entregue, canal, new Date(), COM_VARREDURA)).toBe(0);
+    const desligada = ws('rf1-off');
+    await nfe(desligada, ha(1), { previsaoEntrega: daqui(5).toISOString() });
+    expect(await verificarWorkspace(desligada, canal, new Date(), CONFIG)).toBe(0);
+  });
+
+  it('pedido com pendência aberta não ganha segundo caso pela varredura', async () => {
+    const store = ws('rf1-dupla');
+    await nfe(store, ha(1), { previsaoEntrega: daqui(5).toISOString() });
+    await pendenciaManual(store);
+    expect(await verificarWorkspace(store, canal, new Date(), COM_VARREDURA)).toBe(0);
+  });
+});

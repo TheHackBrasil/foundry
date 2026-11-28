@@ -59,6 +59,7 @@ const ROTULO_PENDENCIA = new Map<string, string>([
   ['sem_atualizacao', 'Pedido sem atualização além do limite'],
   ['cte_sem_nfe', 'CT-e presente sem a NF-e correspondente'],
   ['entrega_sem_confirmacao', 'Previsão passou sem status de entrega'],
+  ['previsao_proxima_sem_confirmacao', 'Previsão chegando sem confirmação'],
 ]);
 
 export const rotuloPendencia = (motivo: string): string =>

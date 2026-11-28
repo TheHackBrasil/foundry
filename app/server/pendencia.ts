@@ -12,11 +12,18 @@ import type { CanalSSE } from './sse.js';
 
 export interface ConfigPendencia {
   horasSemAtualizacao: number; // PENDENCIA_HORAS, default 24
+  // Spec 0020, RF1: janela da varredura proativa (OPERADOR_VARREDURA_HORAS,
+  // default 24). 0 desliga.
+  horasVarredura?: number;
 }
 
-export function configPendenciaDoEnv(): ConfigPendencia {
-  const h = Number(process.env['PENDENCIA_HORAS']);
-  return { horasSemAtualizacao: Number.isFinite(h) && h > 0 ? h : 24 };
+export function configPendenciaDoEnv(env: Record<string, string | undefined> = process.env): ConfigPendencia {
+  const h = Number(env['PENDENCIA_HORAS']);
+  const v = Number(env['OPERADOR_VARREDURA_HORAS'] ?? 24);
+  return {
+    horasSemAtualizacao: Number.isFinite(h) && h > 0 ? h : 24,
+    horasVarredura: Number.isFinite(v) && v >= 0 ? v : 24,
+  };
 }
 
 // Spec 0017, RF20: com OPERADOR_ATIVO=1 e o workspace em OPERADOR_WORKSPACES
@@ -62,6 +69,7 @@ export function detectarPendencias(
   eventos: Evento[],
   agora: Date,
   limiteHoras: number,
+  horasVarredura = 0,
 ): PendenciaDetectada[] {
   const docs = eventosDeDocumento(eventos);
   if (docs.length === 0) return [];
@@ -91,6 +99,23 @@ export function detectarPendencias(
     out.push({
       motivo: 'entrega_sem_confirmacao',
       detalhe: `previsao ${campos.previsaoEntrega} passou sem status de entrega`,
+    });
+  }
+  // Spec 0020, RF1: previsão chegando sem confirmação. Só quando nada mais
+  // foi detectado, para o pedido ter uma pendência por vez.
+  const janelaMs = horasVarredura * 3_600_000;
+  if (
+    out.length === 0 &&
+    janelaMs > 0 &&
+    !encerrado &&
+    campos.status !== 'entregue' &&
+    !Number.isNaN(prev) &&
+    prev >= agora.getTime() &&
+    prev - agora.getTime() <= janelaMs
+  ) {
+    out.push({
+      motivo: 'previsao_proxima_sem_confirmacao',
+      detalhe: `previsao ${campos.previsaoEntrega} nas proximas ${horasVarredura}h sem confirmacao`,
     });
   }
   return out;
@@ -154,7 +179,11 @@ export async function verificarWorkspace(
     if (p.workspaceId !== store.workspace) continue;
     const eventos = await store.eventosDoPedido(p.pedidoId);
     const novos: Evento[] = [];
-    for (const pend of detectarPendencias(eventos, agora, config.horasSemAtualizacao)) {
+    // Spec 0020: a varredura não abre um segundo caso em pedido que já tem
+    // pendência aberta.
+    const comPendenciaAberta = projetarCasos(eventos).some((c) => c.origem === 'pendencia' && c.status !== 'resolvido');
+    for (const pend of detectarPendencias(eventos, agora, config.horasSemAtualizacao, config.horasVarredura ?? 0)) {
+      if (pend.motivo === 'previsao_proxima_sem_confirmacao' && comPendenciaAberta) continue;
       if (await store.pendenciaExiste(p.pedidoId, pend.motivo)) continue;
       const ev = await store.append(p.pedidoId, 'pendencia_aberta', {
         motivo: pend.motivo,

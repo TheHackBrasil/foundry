@@ -115,7 +115,7 @@ export interface FechamentoMotor {
 }
 
 function regraDoMotivo(motivo: string | undefined): RegraFechamento | null {
-  if (motivo === 'sem_atualizacao') return 'declaracao_aceita';
+  if (motivo === 'sem_atualizacao' || motivo === 'previsao_proxima_sem_confirmacao') return 'declaracao_aceita';
   if (motivo === 'entrega_sem_confirmacao') return 'entrega_confirmada';
   return null;
 }
