@@ -537,6 +537,7 @@ export function registrarFluxoCaso(portas: PortasFluxo): FluxoCaso {
     const resultados: string[] = [];
     let decisoes = 0;
     const inicioMs = await DBOS.runStep(async () => portas.agora(), { name: 'inicio' });
+    let ultimoContato: { canal: CanalEscada; ms: number } | null = null;
     const decidirPasso = async (momento: ContextoDecisao['momento']): Promise<Escolha | null> => {
       if (!portas.decidir) return null;
       if (decisoes >= MAX_DECISOES) return { tipo: 'escalar' };
@@ -552,6 +553,9 @@ export function registrarFluxoCaso(portas: PortasFluxo): FluxoCaso {
         ultimosResultados: resultados.slice(-6),
         horasDesdeAbertura: Math.round(((agoraMs - inicioMs) / 3_600_000) * 10) / 10,
         decisoesAnteriores: decisoes - 1,
+        canalUltimoContato: ultimoContato?.canal ?? null,
+        prazoRespostaMin: ultimoContato ? Math.round(config.prazoMs[ultimoContato.canal] / 60_000) : null,
+        minutosDesdeUltimoContato: ultimoContato ? Math.max(0, Math.round((agoraMs - ultimoContato.ms) / 60_000)) : null,
       };
       const r = await DBOS.runStep(() => portas.decidir!(ctx), { name: 'decidir' });
       const custoUso = (r.uso as { custoEstimadoBrl?: unknown } | undefined)?.custoEstimadoBrl;
@@ -671,6 +675,7 @@ export function registrarFluxoCaso(portas: PortasFluxo): FluxoCaso {
         },
       ]);
 
+      ultimoContato = { canal, ms: r.instanteMs };
       // Espera no degrau: o sinal so acelera, o fluxo rele o caso ao acordar.
       let inicioPrazo = r.instanteMs;
       let esperaS = 0;

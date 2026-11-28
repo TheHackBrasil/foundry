@@ -36,6 +36,12 @@ export interface ContextoDecisao {
   ultimosResultados: string[]; // ex.: 'email:sem_resposta', 'ligacao:falhou'
   horasDesdeAbertura: number;
   decisoesAnteriores: number;
+  // Prazo de resposta que a empresa configurou para o canal do último
+  // contato e o tempo que já passou desde ele (spec 0019, ajuste de 27/11:
+  // sem isso o agente julgava "cedo demais" um prazo curto configurado).
+  canalUltimoContato?: CanalDecisao | null;
+  prazoRespostaMin?: number | null;
+  minutosDesdeUltimoContato?: number | null;
 }
 
 export type ResultadoDecisao =
@@ -47,7 +53,8 @@ export const SISTEMA_DECISOR =
   'cobrar a transportadora por um canal disponível, aguardar mais um tempo ou escalar o caso para o analista humano. ' +
   'Regras: escolha só canais da lista "canaisDisponiveis"; prefira o canal mais barato que ainda não falhou; ' +
   'depois de duas tentativas sem resposta no mesmo canal, troque de canal; ligação é o canal mais caro e invasivo, use quando os escritos falharam ou o caso está aberto há muito tempo; ' +
-  'aguarde quando um contato acabou de sair e ainda não houve tempo razoável de resposta; ' +
+  'o prazo de resposta de cada canal é definido pela empresa (prazoRespostaMin) e vale mais que a sua intuição de tempo: quando minutosDesdeUltimoContato passou desse prazo, a transportadora não respondeu no tempo combinado, então não aguarde de novo sem motivo forte; ' +
+  'aguarde só quando o prazo configurado ainda não venceu ou quando não houver outro canal útil; ' +
   'escale quando não houver canal útil ou quando já houve muitas decisões sem progresso. ' +
   'O motivo é uma frase curta, em português, citando os fatos do contexto. Nunca prometa nada a ninguém.';
 
