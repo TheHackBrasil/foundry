@@ -513,6 +513,15 @@
         "app/web/public/laboratorio/",
         "specs/0021-evals-contexto-laboratorio/brief-evals-web.md"
       ]
+    },
+    "ui-premium": {
+      "brief": "specs/0022-ui-premium/brief-ui-premium.md",
+      "paths": [
+        "app/web/",
+        "app/shared/",
+        "app/server/",
+        "specs/0022-ui-premium/brief-ui-premium.md"
+      ]
     }
   }
 }
