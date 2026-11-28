@@ -4026,3 +4026,37 @@ main[data-rota='ia'] {
   padding: 0;
   background: transparent;
 }
+/* Recibos de erro podem carregar mensagem longa da API/provedor. Dentro do
+   cartão eles deixam de ser pílula compacta e quebram por palavra ou caractere;
+   os usos compactos fora deste contexto continuam com nowrap. */
+.despacho-card .pilula-erro,
+.a2ui-cobranca .pilula-erro {
+  max-width: 100%;
+  min-width: 0;
+  align-items: flex-start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.despacho-card .pilula-erro svg,
+.a2ui-cobranca .pilula-erro svg {
+  margin-top: 0.125rem;
+}
+/* O aviso de revisão e o próprio botão de revisão também são texto longo em
+   coluna estreita; sem estas regras eles ficavam cortados em 320px/zoom. */
+.despacho-card .drawer-field,
+.a2ui-cobranca .drawer-field,
+.despacho-card .erro-campo,
+.a2ui-cobranca .erro-campo {
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.despacho-card .drawer-field .botao,
+.a2ui-cobranca .drawer-field .botao {
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
