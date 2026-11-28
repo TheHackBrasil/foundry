@@ -36,6 +36,8 @@ export interface EntradaInsightsProps {
   aoAbrirPedido: (pedidoId: string, foco?: AlvoFocoGenUI) => void;
   aoEnviarDocumento: () => void;
   aoAnunciar: (texto: string) => void;
+  // Demo muda o cookie de workspace e grava eventos: a torre inteira precisa reler.
+  aoDadosOperacionaisAlterados?: () => void;
 }
 
 // Quem ja viu a apresentação nesta sessao ganha o rótulo "Rever" no botão
@@ -515,6 +517,7 @@ export function EntradaInsights({
   aoAbrirPedido,
   aoEnviarDocumento,
   aoAnunciar,
+  aoDadosOperacionaisAlterados,
 }: EntradaInsightsProps) {
   const [apresentacao, setApresentacao] = useState(false);
   const [visto, setVisto] = useState(jaViu);
@@ -681,6 +684,11 @@ export function EntradaInsights({
     void carregar();
   }, [carregar]);
 
+  const dadosDemoAlterados = useCallback(() => {
+    void carregar();
+    aoDadosOperacionaisAlterados?.();
+  }, [carregar, aoDadosOperacionaisAlterados]);
+
   return (
     <section className="mesa" aria-labelledby="mesa-t">
       <header className="mesa-cab">
@@ -727,7 +735,7 @@ export function EntradaInsights({
       />
 
       <PrimeiroUso pedidos={pedidos} casos={casos} revisao={revisao} aoEnviarDocumento={aoEnviarDocumento} />
-      <DemoInterativa aoAnunciar={aoAnunciar} />
+      <DemoInterativa aoAnunciar={aoAnunciar} aoDadosAlterados={dadosDemoAlterados} />
       <ResultadosAuditaveis />
 
       <div className="mesa-secundarias">

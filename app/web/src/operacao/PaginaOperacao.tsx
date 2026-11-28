@@ -51,6 +51,8 @@ import {
   montarFila,
   ordenarCasos,
   origemInicial,
+  ehDadoRealDaSessao,
+  rotuloProveniencia,
   podeEnviarCobranca,
   prazoDoCaso,
   proximoPassoCaso,
@@ -514,8 +516,8 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
             <div className="op-abas" role="radiogroup" aria-label="Origem dos casos">
               {(
                 [
-                  ['sessao', 'Sua sessão'],
-                  ['exemplos', 'Exemplos'],
+                  ['sessao', 'Operação real'],
+                  ['exemplos', 'Exemplos e demo'],
                 ] as const
               ).map(([valor, rotulo]) => (
                 <button
@@ -552,7 +554,7 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
                 Resolvidos
               </label>
             </div>
-            {origemAtual === 'exemplos' && <p className="meta op-fila-nota">Exemplos da demonstração: só leitura.</p>}
+            {origemAtual === 'exemplos' && <p className="meta op-fila-nota">Exemplos públicos e dados sintéticos da demonstração: só leitura.</p>}
           </div>
           {casos.estado === 'erro' && <p className="meta">{casos.mensagem}</p>}
           {casos.estado === 'ok' && visiveis.length === 0 && (
@@ -560,8 +562,8 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
               {busca.trim()
                 ? 'Nenhum caso com essa busca.'
                 : origemAtual === 'sessao'
-                  ? 'Nenhum caso aberto na sua sessão. Envie documentos: divergências e pendências abrem casos sozinhas.'
-                  : 'Nenhum exemplo aberto.'}
+                  ? 'Nenhum caso aberto na operação real. Envie documentos: divergências e pendências abrem casos sozinhas.'
+                  : 'Nenhum exemplo ou caso sintético aberto.'}
             </p>
           )}
           {visiveis.length > 0 && (
@@ -628,8 +630,7 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
                   <span className={classeStatusCobranca(cb.status)}>
                     {rotuloStatusCobranca(cb.status)}
                   </span>
-                  {!cb.daSessao && <span className="pilula-sutil">exemplo da demonstração</span>}
-                  {cb.daSessao && <span className="pilula-ok">sua sessão</span>}
+                  <span className={ehDadoRealDaSessao(cb) ? 'pilula-ok' : 'pilula-sutil'}>{rotuloProveniencia(cb)}</span>
                   <button
                     type="button"
                     className="botao-sutil op-link-pedido"
@@ -714,8 +715,9 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
                 <span className="pilula-neutra">
                   {casoAtual.origem === 'pendencia' ? 'pendência' : 'divergência'}
                 </span>
-                {!casoAtual.daSessao && <span className="pilula-sutil">exemplo da demonstração, somente leitura</span>}
-                {casoAtual.daSessao && <span className="pilula-ok">Sua sessão</span>}
+                <span className={ehDadoRealDaSessao(casoAtual) ? 'pilula-ok' : 'pilula-sutil'}>
+                  {rotuloProveniencia(casoAtual)}{!ehDadoRealDaSessao(casoAtual) ? ', somente leitura' : ''}
+                </span>
               </div>
 
               <h3 className="op-card-titulo">{tituloCaso(casoAtual)}</h3>
@@ -851,7 +853,7 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
                       token={tokenAprovador}
                       aoMudarToken={setTokenAprovador}
                       semSenha={aprovacaoAberta}
-                      somenteLeitura={!casoAtual.daSessao}
+                      somenteLeitura={!ehDadoRealDaSessao(casoAtual)}
                       aoRecarregar={recarregarOperador}
                       aoAnunciar={aoAnunciar}
                     />
@@ -865,7 +867,7 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
                 casoId={casoAtual.id}
                 pedidoId={casoAtual.pedidoId}
                 autorInicial="operador"
-                somenteLeitura={!casoAtual.daSessao}
+                somenteLeitura={!ehDadoRealDaSessao(casoAtual)}
                 statusCaso={casoAtual.status}
                 aoMudar={() => {
                   void recarregar();
@@ -876,7 +878,7 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
               <DossieCaso
                 casoId={casoAtual.id}
                 autorInicial="operador"
-                somenteLeitura={!casoAtual.daSessao}
+                somenteLeitura={!ehDadoRealDaSessao(casoAtual)}
               />
 
               {excResumo && (excResumo.vezes > 1 || !excResumo.ehPrincipal || irmaosExcecao.length > 0) && (
@@ -963,15 +965,15 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
 
 
 
-              {!casoAtual.daSessao && (
+              {!ehDadoRealDaSessao(casoAtual) && (
                 <p className="meta">
-                  Casos de exemplo são somente leitura. Para testar as ações, envie um
-                  documento na sua sessão: a divergência ou pendência dele abre um caso seu
-                  aqui na fila.
+                  {casoAtual.proveniencia === 'demonstracao'
+                    ? 'Este caso é sintético e pertence à demonstração. Ele fica fora da operação real e das métricas reais.'
+                    : 'Casos de exemplo são somente leitura. Para testar as ações, envie um documento na sua sessão: a divergência ou pendência dele abre um caso real aqui na fila.'}
                 </p>
               )}
 
-              {casoAtual.daSessao && (
+              {ehDadoRealDaSessao(casoAtual) && (
               <details className="op-outras" ref={outrasRef}>
                 <summary className="op-aprovacao-t">
                   <span className="op-summary-texto">

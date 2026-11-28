@@ -1,6 +1,7 @@
 // Camada de dados da #/operacao: casos, métricas, cobranças e o link do
 // comprovante. Mesmo contrato de erro do api.ts (ErroApi com status).
 
+import type { OrigemWorkspace } from '../../../shared/namespaces.ts';
 import type {
   Caso,
   Cobranca,
@@ -37,7 +38,7 @@ async function pedirJson<T>(caminho: string, init?: RequestInit): Promise<T> {
 export const listarCasos = (): Promise<{ casos: CasoLista[] }> => pedirJson('/api/casos');
 
 export interface CasoDetalhe {
-  caso: Caso & { daSessao: boolean; tokenParceiro?: string };
+  caso: Caso & { daSessao: boolean; proveniencia?: OrigemWorkspace; tokenParceiro?: string };
   custo: EstimativaCusto;
   documentos: string[];
   // Abertos na leitura do detalhe; ausente em servidor anterior à spec 0019.

@@ -1,3 +1,4 @@
+import type { OrigemWorkspace } from '../../shared/namespaces.ts';
 import type {
   Parte,
   ProjecaoPedido,
@@ -15,6 +16,8 @@ export interface PedidoResumo {
   criadoEm: string;
   ultimoEm: string;
   daSessao?: boolean;
+  // Posse e origem são eixos separados: uma sessão demo é dona de dados sintéticos.
+  proveniencia?: OrigemWorkspace;
   emitente?: string | null;
   destinatario?: string | null;
   status?: string | null;

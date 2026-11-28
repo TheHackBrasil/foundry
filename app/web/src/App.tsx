@@ -566,6 +566,11 @@ export function App() {
                   }}
                   aoEnviarDocumento={() => setEnvioAberto(true)}
                   aoAnunciar={torre.anunciar}
+                  aoDadosOperacionaisAlterados={() => {
+                    void torre.recarregarLista();
+                    void torre.recarregarAuxiliares();
+                    void torre.recarregarPedidoAtual();
+                  }}
                 />
               )}
             </div>

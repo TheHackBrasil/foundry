@@ -13,7 +13,15 @@ import { consumoQuota, estadoInternoDemo, passosDoCenario, relogioSimulado, rotu
 
 const mensagemDe = (e: unknown): string => (e instanceof Error ? e.message : 'Erro inesperado.');
 
-export function DemoInterativa({ aoAnunciar }: { aoAnunciar: (texto: string) => void }) {
+export function DemoInterativa({
+  aoAnunciar,
+  aoDadosAlterados,
+}: {
+  aoAnunciar: (texto: string) => void;
+  // O cenário grava eventos no namespace demo: fila, caso, revisão e lista
+  // precisam reler o servidor depois de cada passo, conclusão ou reset.
+  aoDadosAlterados?: () => void;
+}) {
   const [sessao, setSessao] = useState<DemoSessaoResposta | null>(null);
   const [cenario, setCenario] = useState<DemoCenarioResposta | null>(null);
   const [estado, setEstado] = useState<'verificando' | 'sem_cenario' | 'ok' | 'erro'>('verificando');
@@ -46,6 +54,7 @@ export function DemoInterativa({ aoAnunciar }: { aoAnunciar: (texto: string) => 
       setCenario(c);
       setEstado('ok');
       aoAnunciar('Demonstração sintética iniciada.');
+      aoDadosAlterados?.();
     } catch (e) {
       setErro(mensagemDe(e));
       setEstado('erro');
@@ -53,7 +62,7 @@ export function DemoInterativa({ aoAnunciar }: { aoAnunciar: (texto: string) => 
     } finally {
       setOcupado(null);
     }
-  }, [aoAnunciar]);
+  }, [aoAnunciar, aoDadosAlterados]);
 
   const avancar = useCallback(async () => {
     setOcupado('avancar');
@@ -63,13 +72,14 @@ export function DemoInterativa({ aoAnunciar }: { aoAnunciar: (texto: string) => 
       const passosServidor = Array.isArray(r.estado.passos) ? r.estado.passos : passosDoCenario(cenario).concat([r.passo]);
       setCenario({ estado: r.estado, proximaAcao: r.proximaAcao, passos: passosServidor, sintetico: r.sintetico, rotulo: r.rotulo });
       aoAnunciar('Passo da demonstração executado.');
+      aoDadosAlterados?.();
     } catch (e) {
       setErro(mensagemDe(e));
       aoAnunciar('Não foi possível avançar a demonstração.');
     } finally {
       setOcupado(null);
     }
-  }, [aoAnunciar, cenario]);
+  }, [aoAnunciar, aoDadosAlterados, cenario]);
 
   const resetar = useCallback(async () => {
     setOcupado('resetar');
@@ -80,20 +90,21 @@ export function DemoInterativa({ aoAnunciar }: { aoAnunciar: (texto: string) => 
       const c = await criarCenarioDemo();
       setCenario(c);
       aoAnunciar('Demonstração reiniciada em uma geração nova; o histórico anterior não foi apagado.');
+      aoDadosAlterados?.();
     } catch (e) {
       setErro(mensagemDe(e));
       aoAnunciar('Não foi possível reiniciar a demonstração.');
     } finally {
       setOcupado(null);
     }
-  }, [aoAnunciar]);
+  }, [aoAnunciar, aoDadosAlterados]);
 
   const passos = passosDoCenario(cenario);
   const estadoInterno = estadoInternoDemo(cenario);
   const quota = consumoQuota(sessao?.quota, cenario?.estado);
 
   return (
-    <section className="demo-interativa" aria-labelledby="demo-t">
+    <section className="demo-interativa" id="demo-interativa" tabIndex={-1} aria-labelledby="demo-t">
       <div className="demo-cab">
         <div>
           <h2 id="demo-t">Demonstração interativa</h2>

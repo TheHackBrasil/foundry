@@ -145,11 +145,11 @@ export function Cabecalho({
 
         <div className="tema" role="group" aria-label="Tema" data-tema-ativo={tema}>
           <span className="tema-pill" aria-hidden="true" />
-          <button type="button" aria-pressed={tema === 'light'} onClick={() => aoTema('light')}>
+          <button type="button" aria-label="Usar tema claro" aria-pressed={tema === 'light'} onClick={() => aoTema('light')}>
             <IconeSol />
             <span>Claro</span>
           </button>
-          <button type="button" aria-pressed={tema === 'dark'} onClick={() => aoTema('dark')}>
+          <button type="button" aria-label="Usar tema escuro" aria-pressed={tema === 'dark'} onClick={() => aoTema('dark')}>
             <IconeLua />
             <span>Escuro</span>
           </button>

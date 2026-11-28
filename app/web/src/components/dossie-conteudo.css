@@ -8,7 +8,7 @@
   padding: 10px;
   border: 1px solid var(--hairline);
 }
-.dossie-integridade.ok { border-color: var(--accent); }
+.dossie-integridade.ok { border-color: var(--ok); }
 .dossie-integridade.falha { border-color: var(--warn); }
 .dossie-entrega ul {
   list-style: none;
@@ -24,7 +24,7 @@
   display: grid;
   gap: 4px;
 }
-.dossie-entrega li[data-ativo="true"] { border-color: var(--accent); }
+.dossie-entrega li[data-ativo="true"] { border-color: var(--ok); }
 .dossie-alerta { color: var(--warn); font-weight: 650; }
 .dossie-narrativa,
 .dossie-trilha { display: grid; gap: 8px; padding-left: 20px; }

@@ -2,6 +2,7 @@
 // casos, rótulos de status e formatação das métricas. Sem DOM nem fetch —
 // tudo testável como o matriz.ts.
 
+import type { OrigemWorkspace } from '../../../shared/namespaces.ts';
 import type {
   Caso,
   Cobranca,
@@ -22,9 +23,24 @@ export interface ExcecaoResumo {
   exigeAcao: boolean;
 }
 
-export type CasoLista = Caso & { daSessao?: boolean; excecao?: ExcecaoResumo };
-export type CobrancaLista = Cobranca & { daSessao?: boolean };
-export type CompromissoLista = Compromisso & { daSessao?: boolean };
+export type CasoLista = Caso & { daSessao?: boolean; proveniencia?: OrigemWorkspace; excecao?: ExcecaoResumo };
+export type CobrancaLista = Cobranca & { daSessao?: boolean; proveniencia?: OrigemWorkspace };
+export type CompromissoLista = Compromisso & { daSessao?: boolean; proveniencia?: OrigemWorkspace };
+
+// Posse e proveniência são perguntas diferentes. `daSessao` diz se o cookie
+// atual é dono do workspace; `proveniencia` diz se aquele conteúdo é operação
+// real, seed pública ou cenário sintético. Servidor antigo sem o campo cai no
+// comportamento anterior (posse como aproximação), nunca em falso sintético.
+export function ehDadoRealDaSessao(dado: { daSessao?: boolean; proveniencia?: OrigemWorkspace }): boolean {
+  return dado.daSessao === true && (dado.proveniencia === undefined || dado.proveniencia === 'real');
+}
+
+export function rotuloProveniencia(dado: { daSessao?: boolean; proveniencia?: OrigemWorkspace }): string {
+  if (dado.proveniencia === 'demonstracao') return 'demonstração sintética';
+  if (dado.proveniencia === 'seed') return 'exemplo público';
+  if (ehDadoRealDaSessao(dado)) return 'sua sessão real';
+  return dado.daSessao ? 'sua sessão' : 'exemplo público';
+}
 
 // --- Deep links estáveis (spec 0019, RF19; spec 0020, RF17) ---
 // Canônico da navegação por tarefas: #/casos e, sob ele, o caso com subalvos
@@ -393,18 +409,18 @@ const normalizar = (s: string): string =>
     .replace(/[̀-ͯ]/g, '')
     .toLowerCase();
 
-const daOrigem = (c: CasoLista, origem: OrigemFila): boolean => (origem === 'sessao' ? c.daSessao === true : c.daSessao !== true);
+const daOrigem = (c: CasoLista, origem: OrigemFila): boolean => (origem === 'sessao' ? ehDadoRealDaSessao(c) : !ehDadoRealDaSessao(c));
 
 // Abertos (não resolvidos) por origem: os números das abas.
 export function contarOrigens(casos: readonly CasoLista[]): Record<OrigemFila, number> {
   const conta = { sessao: 0, exemplos: 0 };
-  for (const c of casos) if (c.status !== 'resolvido') conta[c.daSessao ? 'sessao' : 'exemplos'] += 1;
+  for (const c of casos) if (c.status !== 'resolvido') conta[ehDadoRealDaSessao(c) ? 'sessao' : 'exemplos'] += 1;
   return conta;
 }
 
 // A aba inicial: a sessão quando ela tem caso, senão os exemplos.
 export function origemInicial(casos: readonly CasoLista[]): OrigemFila {
-  return casos.some((c) => c.daSessao) ? 'sessao' : 'exemplos';
+  return casos.some((c) => ehDadoRealDaSessao(c)) ? 'sessao' : 'exemplos';
 }
 
 // Busca: todas as palavras precisam aparecer no título ou na chave do pedido.
@@ -474,10 +490,13 @@ export interface ContextoPasso {
 const ROTULO_CANAL_PASSO: Record<string, string> = { whatsapp: 'mandar WhatsApp', ligacao: 'ligar' };
 
 export function proximoPassoCaso(c: CasoLista, ctx: ContextoPasso): PassoCaso {
-  if (!c.daSessao) {
+  if (!ehDadoRealDaSessao(c)) {
+    const sintetico = c.proveniencia === 'demonstracao';
     return {
-      titulo: 'Exemplo da demonstração',
-      texto: 'Só leitura. Para testar as ações, abra um caso na aba Sua sessão.',
+      titulo: sintetico ? 'Caso sintético da demonstração' : 'Exemplo público',
+      texto: sintetico
+        ? 'Só leitura nesta fila. O cenário avança pelo bloco de demonstração e permanece fora da operação real.'
+        : 'Só leitura. Para testar as ações, abra um caso real na aba da sessão.',
       acao: 'nenhuma',
       tom: 'neutro',
     };

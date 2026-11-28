@@ -115,8 +115,13 @@ export function useTorre() {
     repoeAnuncio.current = window.setTimeout(() => setAnuncio(texto), 60);
   }, []);
 
+  const auxiliaresSeqRef = useRef(0);
+  const listaSeqRef = useRef(0);
+
   const recarregarAuxiliares = useCallback(async () => {
+    const seq = ++auxiliaresSeqRef.current;
     const [resRevisao, resContatos] = await Promise.allSettled([buscarRevisao(), buscarContatos()]);
+    if (seq !== auxiliaresSeqRef.current) return;
     if (resRevisao.status === 'fulfilled') {
       setRevisaoPendentes(resRevisao.value.itens.filter((item) => item.status === 'pendente').length);
     }
@@ -130,14 +135,17 @@ export function useTorre() {
   }, []);
 
   const recarregarLista = useCallback(async () => {
+    const seq = ++listaSeqRef.current;
     try {
       const dados = await buscarPedidos();
+      if (seq !== listaSeqRef.current) return;
       const sig = assinaturaPedidos(dados);
       if (sig !== assinaturaListaRef.current) {
         assinaturaListaRef.current = sig;
         setPedidos({ estado: 'ok', dados });
       }
     } catch (e) {
+      if (seq !== listaSeqRef.current) return;
       // Falha zera a assinatura: a resposta seguinte sempre reaplica estado,
       // mesmo identica a da ultima carga bem-sucedida.
       assinaturaListaRef.current = null;

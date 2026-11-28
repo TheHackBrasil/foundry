@@ -34,7 +34,7 @@ import { projetar } from '../shared/projection.js';
 import { metricasDosCasos, projetarCasos, tokenDoCaso } from '../shared/casos.js';
 import { projetarExcecoes } from '../shared/excecoes.js';
 import { estimarCusto } from '../shared/custo.js';
-import { analisarNamespaceDemo, ehWorkspaceDemonstracao } from '../shared/namespaces.js';
+import { analisarNamespaceDemo, ehWorkspaceDemonstracao, origemWorkspace } from '../shared/namespaces.js';
 import { montarComprovante } from '../shared/comprovante.js';
 import type { Caso } from '../shared/model.js';
 import { executarAgente } from './agente/motor.js';
@@ -474,6 +474,7 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
       pedidos.push({
         ...item,
         daSessao: item.workspaceId === req.workspace,
+        proveniencia: origemWorkspace(item.workspaceId, seedWs),
         ...(proj.pedido ? { emitente: proj.pedido.emitente.nome, destinatario: proj.pedido.destinatario.nome } : {}),
         ...(proj.pedido?.campos.status !== undefined ? { status: proj.pedido.campos.status } : {}),
         ...(proj.pedido?.campos.previsaoEntrega !== undefined
@@ -1042,6 +1043,7 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
       casos: casos.map((c) => ({
         ...c,
         daSessao: c.workspaceId === req.workspace,
+        proveniencia: origemWorkspace(c.workspaceId ?? req.workspace, seedWs),
         ...(excecoes.get(c.id) ? { excecao: excecoes.get(c.id) } : {}),
       })),
     };
@@ -1062,6 +1064,7 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
         ...caso,
         workspaceId: s.workspace,
         daSessao,
+        proveniencia: origemWorkspace(s.workspace, seedWs),
         ...(() => {
           const e = excecoesPorCaso(casos).get(caso.id);
           return e ? { excecao: e } : {};
@@ -1154,7 +1157,13 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
   app.get('/api/compromissos', async (req) => {
     const sessao = store.paraWorkspace(req.workspace);
     const compromissos = await sessao.listarCompromissosAbertos();
-    return { compromissos: compromissos.map((c) => ({ ...c, daSessao: c.workspaceId === req.workspace })) };
+    return {
+      compromissos: compromissos.map((c) => ({
+        ...c,
+        daSessao: c.workspaceId === req.workspace,
+        proveniencia: origemWorkspace(c.workspaceId, seedWs),
+      })),
+    };
   });
 
   // Cobrancas de status (spec 0010): a fila visivel mostra sessao + seed;
@@ -1162,7 +1171,13 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
   app.get('/api/cobrancas', async (req) => {
     const sessao = store.paraWorkspace(req.workspace);
     const cobrancas = await sessao.listarCobrancas();
-    return { cobrancas: cobrancas.map((c) => ({ ...c, daSessao: c.workspaceId === req.workspace })) };
+    return {
+      cobrancas: cobrancas.map((c) => ({
+        ...c,
+        daSessao: c.workspaceId === req.workspace,
+        proveniencia: origemWorkspace(c.workspaceId, seedWs),
+      })),
+    };
   });
 
   app.post<{ Params: { id: string } }>('/api/cobrancas/:id/enviar', async (req, reply) => {

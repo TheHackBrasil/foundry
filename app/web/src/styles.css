@@ -1185,8 +1185,14 @@ main[data-rota='ia'] {
 
 .rota-palco {
   min-width: 0;
+  width: 100%;
   animation: entrar-rota 240ms var(--ease-enter) backwards;
 }
+.rota-palco > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .rota-palco[data-rota='torre'] {
   display: grid;
   gap: 1.25rem;
@@ -3631,7 +3637,7 @@ main[data-rota='ia'] {
   .botao-fechar { width: 2.75rem; height: 2.75rem; }
   .btn-copiar { min-height: 2.75rem; min-width: 2.75rem; }
   .voz-ativo, .voz-ativo-parar, .cmd-input { min-height: 2.75rem; height: auto; }
-  .topo .tema button { min-height: 2.75rem; }
+  .topo .tema button { min-height: 2.75rem; min-width: 2.75rem; }
 }
 
 /* Reflow WCAG 320px: zero overflow horizontal, controles compactos na barra superior */

@@ -950,7 +950,7 @@
 }
 
 .op-detalhe-cab .op-col-t:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -1017,7 +1017,7 @@
 
 .op-metricas-recolhivel > summary:focus-visible,
 .op-custo-recolhivel > summary:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -1058,7 +1058,7 @@
   padding-left: 10px;
 }
 .op-acao[data-estado="pendente"] { border-left-color: var(--warn); }
-.op-acao[data-estado="concluida"] { border-left-color: var(--accent); }
+.op-acao[data-estado="concluida"] { border-left-color: var(--ok); }
 .op-acao-topo { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .op-fatos { display: grid; gap: 6px; margin: 8px 0; }
 .op-fatos div { display: flex; gap: 8px; flex-wrap: wrap; }
