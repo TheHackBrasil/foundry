@@ -20,6 +20,8 @@ const AJUSTES: AjustesOperador = {
   janelaFim: 18,
   janelaTodosDias: false,
   nivelAutonomia: 2,
+  horaResumo: 18,
+  emailAnalista: '',
 };
 
 describe('normalizarLista', () => {

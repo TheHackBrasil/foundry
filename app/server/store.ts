@@ -359,6 +359,25 @@ export class LedgerStore {
     });
   }
 
+  // Spec 0020: eventos do workspace desde um instante, por tipo (resumo do
+  // dia e painel do operador). Só leitura.
+  async eventosDoWorkspaceDesde(desde: string, tipos: readonly string[]): Promise<Evento[]> {
+    const rows = await this.db.query<EventoRow>(
+      `SELECT * FROM events WHERE workspace_id = $1 AND ts >= $2 AND tipo = ANY($3) ORDER BY ts, seq`,
+      [this.workspace, desde, [...tipos]],
+    );
+    return rows.map(paraEvento);
+  }
+
+  // Workspaces com atividade do operador desde um instante (resumo diário).
+  async workspacesComOperadorDesde(desde: string): Promise<string[]> {
+    const rows = await this.db.query<{ workspace_id: string }>(
+      `SELECT DISTINCT workspace_id FROM events WHERE ts >= $1 AND tipo = 'operador_assumiu'`,
+      [desde],
+    );
+    return rows.map((r) => r.workspace_id);
+  }
+
   async eventosDoPedido(pedidoId: string): Promise<Evento[]> {
     const rows = await this.db.query<EventoRow>(
       `SELECT * FROM events WHERE workspace_id = $1 AND pedido_id = $2 ORDER BY seq`,
@@ -974,7 +993,7 @@ export class LedgerStore {
     const rows = await this.db.query<Record<string, unknown>>(
       `SELECT workspace_id, payload->>'casoId' AS caso_id, payload->>'canal' AS canal,
               payload->>'contatoId' AS contato_id, payload->>'custoEstimadoBrl' AS custo, ts
-       FROM events WHERE tipo = 'contato_iniciado'
+       FROM events WHERE tipo IN ('contato_iniciado', 'operador_decidiu')
        AND (ts >= $1 OR (workspace_id = $2 AND payload->>'casoId' = $3))`,
       [desde, workspaceId, casoId],
     );

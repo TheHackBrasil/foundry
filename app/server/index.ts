@@ -61,6 +61,17 @@ import { criarClienteClaude, MODELO_AGENTE_PADRAO, MODELO_EXTRACAO_PADRAO } from
 import { decidirProximaAcao, type ContextoDecisao } from '../operador/agente/decisor.js';
 import { extrairDeclaracaoEmail } from '../operador/agente/extracao.js';
 import { ConfigBackoffice, registrarRotasBackoffice } from './backoffice.js';
+import {
+  calcularResumo,
+  emitirExcecao,
+  inicioDoDiaSaoPaulo,
+  MOTIVOS_ESCALADA,
+  ouvirExcecoes,
+  textoAvisoExcecao,
+  textoResumoDiario,
+  TIPOS_RESUMO,
+} from './resumo.js';
+import { criarRemetente, smtpConfigDoEnv } from './smtp.js';
 import { portaEvidenciasDoStore, portasDoServidor, portasWebhookDoStore } from './portas-operador.js';
 import {
   aoFimDaLigacaoRetell,
@@ -295,6 +306,8 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
       janelaFim: opEnv.politica.janela.fimHora,
       janelaTodosDias: false,
       nivelAutonomia: opEnv.politica.nivelAutonomia ?? 2,
+      horaResumo: Number(process.env['OPERADOR_HORA_RESUMO'] ?? 18) || 18,
+      emailAnalista: (process.env['OPERADOR_EMAIL_ANALISTA'] ?? '').trim().toLowerCase(),
     },
   );
   await backoffice.carregar(store);
@@ -897,7 +910,15 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
                 }
               : {}),
           },
-          aoEvento: (ev, ws) => canal.evento(ev, ws),
+          aoEvento: (ev, ws) => {
+            canal.evento(ev, ws);
+            // Spec 0020 (RF4): o operador devolveu o caso ao analista.
+            const motivo = String((ev.payload as { motivo?: unknown }).motivo ?? '');
+            if (ev.tipo === 'operador_encerrou' && MOTIVOS_ESCALADA.has(motivo)) {
+              const casoId = (ev.payload as { casoId?: unknown }).casoId;
+              emitirExcecao({ workspaceId: ws, pedidoId: ev.pedidoId, motivo, ...(typeof casoId === 'string' ? { casoId } : {}) });
+            }
+          },
         }),
         };
       },
@@ -944,6 +965,49 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
     aprovacaoAberta: () => backoffice.aprovacaoAberta(),
   });
   registrarRotasBackoffice(app, { store, config: backoffice, senha: cfg.operadorAprovadorToken, limiteEscrita });
+
+  // Spec 0020 (RF5): painel do operador com o dia da sessão.
+  app.get('/api/operador/resumo', async (req) => {
+    const desde = inicioDoDiaSaoPaulo();
+    const eventos = await store.paraWorkspace(req.workspace).eventosDoWorkspaceDesde(desde, TIPOS_RESUMO);
+    return calcularResumo(eventos, desde);
+  });
+
+  // Spec 0020 (RF4 e RF7): aviso de exceção e resumo diário por e-mail ao
+  // analista do backoffice. Sem SMTP ou sem e-mail, só o painel.
+  const linkOperacao = `${(process.env['URL_PUBLICA'] ?? 'http://localhost:5173').replace(/\/$/, '')}/#/operacao`;
+  const enviarAoAnalista = async (assunto: string, corpo: string): Promise<void> => {
+    const para = backoffice.ajustes().emailAnalista;
+    const smtp = smtpConfigDoEnv();
+    if (!para || !smtp) return;
+    await criarRemetente(smtp).enviar({ para, assunto, corpo, messageId: `<aviso-${randomUUID()}@forseti.local>`, de: smtp.from });
+  };
+  const pararAvisos = ouvirExcecoes((a) => {
+    const t = textoAvisoExcecao(a, linkOperacao);
+    void enviarAoAnalista(t.assunto, t.corpo).catch((e) => app.log.warn({ err: e }, 'aviso de exceção não enviado'));
+  });
+  const resumosEnviados = new Set<string>();
+  const tickResumo = setInterval(() => {
+    const agora = Date.now();
+    const hora = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Sao_Paulo', hour: '2-digit', hour12: false }).format(new Date(agora)));
+    if (hora !== backoffice.ajustes().horaResumo) return;
+    const desde = inicioDoDiaSaoPaulo(agora);
+    void (async () => {
+      for (const ws of await store.workspacesComOperadorDesde(desde)) {
+        const chave = `${desde}:${ws}`;
+        if (resumosEnviados.has(chave)) continue;
+        resumosEnviados.add(chave);
+        const r = calcularResumo(await store.paraWorkspace(ws).eventosDoWorkspaceDesde(desde, TIPOS_RESUMO), desde);
+        const t = textoResumoDiario(r, linkOperacao);
+        await enviarAoAnalista(t.assunto, t.corpo);
+      }
+    })().catch((e) => app.log.warn({ err: e }, 'resumo diário não enviado'));
+  }, 5 * 60_000);
+  tickResumo.unref();
+  app.addHook('onClose', async () => {
+    clearInterval(tickResumo);
+    pararAvisos();
+  });
 
   // Fila de revisao (RF7/T035): docs sem pedido ou extracao incerta. A sessao
   // le a propria fila e a da seed, mas so decide os proprios itens.

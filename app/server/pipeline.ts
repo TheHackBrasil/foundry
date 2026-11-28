@@ -6,6 +6,7 @@
 // sem provedora ou sem env, o fluxo fica igual ao da spec 0004.
 
 import { classificarResposta, CLASSES_QUE_ESCALAM } from '../operador/agente/classificador.js';
+import { emitirExcecao } from './resumo.js';
 import { avaliarConfianca, enderecoDe, NOMES_SINAIS } from '../operador/agente/confianca.js';
 import { concordam, lerRespostaTransportadora } from '../operador/agente/parser-resposta.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -400,6 +401,7 @@ export async function processarRespostaEml(
     forte: conf.forte,
   });
   if (CLASSES_QUE_ESCALAM.has(classe.classe)) {
+    emitirExcecao({ workspaceId: store.workspace, pedidoId, motivo: classe.classe, ...(cobranca?.casoId ? { casoId: cobranca.casoId } : {}) });
     await store.enfileirarRevisao('imap', `escalado_${classe.classe}`, {
       pedidoId,
       docTipo: 'status_declarado',

@@ -39,6 +39,9 @@ export interface Remetente {
     corpo: string;
     messageId: string;
     de: string;
+    // Resposta na mesma conversa (spec 0019, T024).
+    inReplyTo?: string;
+    references?: string[];
   }): Promise<void>;
 }
 
@@ -59,6 +62,8 @@ export function criarRemetente(cfg: SmtpConfig): Remetente {
         subject: m.assunto,
         text: m.corpo,
         messageId: m.messageId,
+        ...(m.inReplyTo ? { inReplyTo: m.inReplyTo } : {}),
+        ...(m.references?.length ? { references: m.references } : {}),
       });
     },
   };
