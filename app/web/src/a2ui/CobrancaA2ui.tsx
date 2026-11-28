@@ -70,7 +70,7 @@ const CobrancaDocumento = createComponentImplementation(CobrancaApi, ({ props })
   );
 });
 
-const catalogo = new Catalog('https://forseti.example/catalogs/operacao/v1', '1.0', [CobrancaDocumento], []);
+export const catalogoCobrancaOperacional = new Catalog('https://forseti.example/catalogs/operacao/v1', '1.0', [CobrancaDocumento], []);
 
 export function mensagensCobrancaA2ui(input: {
   surfaceId: string;
@@ -81,7 +81,7 @@ export function mensagensCobrancaA2ui(input: {
   operacaoId: string;
 }) {
   return [
-    { version: '1.0', createSurface: { surfaceId: input.surfaceId, catalogId: catalogo.id } },
+    { version: '1.0', createSurface: { surfaceId: input.surfaceId, catalogId: catalogoCobrancaOperacional.id } },
     {
       version: '1.0',
       updateDataModel: {
@@ -108,7 +108,7 @@ export function mensagensCobrancaA2ui(input: {
                 context: {
                   draft: { '@path': '/draft' },
                   parte: input.parte,
-                  campo: input.campo,
+                  ...(input.campo ? { campo: input.campo } : {}),
                   versao: { '@path': '/versaoAtual' },
                   operacaoId: input.operacaoId,
                 },
@@ -119,6 +119,10 @@ export function mensagensCobrancaA2ui(input: {
       },
     },
   ];
+}
+
+export function acaoCobrancaPermitida(acao: AcaoCobranca): boolean {
+  return acao.name === 'confirmarCobranca';
 }
 
 export function CobrancaA2ui({
@@ -142,8 +146,8 @@ export function CobrancaA2ui({
   const [erroInicial, setErroInicial] = useState<string | null>(null);
 
   const processor = useMemo(() => {
-    const processador = new MessageProcessor([catalogo], (acao: AcaoCobranca) => {
-      if (acao.name !== 'confirmarCobranca') return;
+    const processador = new MessageProcessor([catalogoCobrancaOperacional], (acao: AcaoCobranca) => {
+      if (!acaoCobrancaPermitida(acao)) return;
       const ctx = acao.context ?? {};
       const draft = typeof ctx['draft'] === 'string' ? ctx['draft'] : '';
       const parteCtx = ctx['parte'] as Parte;
