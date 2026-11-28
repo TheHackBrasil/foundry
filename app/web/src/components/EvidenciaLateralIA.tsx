@@ -28,6 +28,7 @@ import type { Carga } from '../useTorre.ts';
 import { codigoCurtoPedido } from './assistente/conversaUtils.ts';
 import { TextoAgente } from './assistente/TextoAgente.tsx';
 import { DescricaoAoVivo } from './evidencia/DescricaoAoVivo.tsx';
+import { proximaAcaoPedido } from './evidencia/acaoCaso.ts';
 import {
   alvoDescricaoIgual,
   chaveFoco,
@@ -154,6 +155,7 @@ export function EvidenciaLateralIA({
   }, [focoAtivo]);
 
   const dados = projecao.estado === 'ok' ? projecao.dados : null;
+  const acaoCaso = useMemo(() => (dados ? proximaAcaoPedido(dados) : null), [dados]);
 
   const matriz = useMemo(
     () => (dados ? montarMatriz(dados.versoes, dados.divergencias) : null),
@@ -246,6 +248,15 @@ export function EvidenciaLateralIA({
       alternarDetalhe(alvo, alvo);
     },
   };
+
+  function executarAcaoCaso() {
+    if (!acaoCaso || !pedidoId) return;
+    if (acaoCaso.alvo) {
+      alternarDetalhe(acaoCaso.alvo, acaoCaso.alvo, `${acaoCaso.titulo}.`);
+      return;
+    }
+    aoAbrirNaTorre(pedidoId);
+  }
 
   function renderizarSecao(secao: SecaoEvidencia): React.ReactNode {
     switch (secao.tipo) {
@@ -602,6 +613,30 @@ export function EvidenciaLateralIA({
           </div>
         )}
       </div>
+
+      {pedidoId && dados && acaoCaso && (
+        <section className="ia-caso-acao" data-tom={acaoCaso.tom} aria-labelledby={`${id}-acao-caso`}>
+          <span className="meta">Área do caso · próxima ação</span>
+          <h3 id={`${id}-acao-caso`}>{acaoCaso.titulo}</h3>
+          <p>{acaoCaso.diagnostico}</p>
+          <div className="ia-caso-acao-linha">
+            <button type="button" className="botao" onClick={executarAcaoCaso}>
+              {acaoCaso.rotuloAcao}
+            </button>
+            {acaoCaso.tipo === 'execucao_incerta' && (
+              <span className="pilula-warn">não reenvie automaticamente</span>
+            )}
+          </div>
+          <details className="ia-caso-fatores">
+            <summary>Por que esta ação aparece primeiro</summary>
+            <ul className="meta">
+              <li>{dados.divergencias.length} {dados.divergencias.length === 1 ? 'divergência projetada' : 'divergências projetadas'}</li>
+              <li>{dados.tarefas.length} {dados.tarefas.length === 1 ? 'tarefa aberta' : 'tarefas abertas'}</li>
+              <li>{dados.intencoesNotificacao.filter((i) => i.estado === 'pendente').length} execução(ões) sem recibo</li>
+            </ul>
+          </details>
+        </section>
+      )}
 
       {secoes.map(renderizarSecao)}
 

@@ -243,7 +243,11 @@ export function PaginaAssistenteIA({
       ? preferenciaEvidencia
       : !emSantuario && desktopLargo && dadosProjecao !== null;
 
-  const evidenciaComoGaveta = painelEvidenciaAberto && (!desktopLargo || emSantuario);
+  // Em conversa, a área do caso permanece no fluxo: desktop largo usa a
+  // segunda coluna; telas menores empilham a mesma área depois da conversa.
+  // Gaveta sobreposta só resta para o santuário, onde ainda não há trilha
+  // operacional para dividir a coluna.
+  const evidenciaComoGaveta = painelEvidenciaAberto && emSantuario;
   const presencaGaveta = usePresencaAnimada(evidenciaComoGaveta, 200);
 
   useEffect(() => {
@@ -948,6 +952,43 @@ export function PaginaAssistenteIA({
                       turno.autoForkAplicado ||
                       Boolean(pedidos.find((p) => p.pedidoId === turno.pedidoId)?.daSessao);
 
+                    const palco =
+                      projecaoTurno && (turno.viewSpec !== null || turno.blocosStream.length > 0) ? (
+                        <PalcoGenUI
+                          spec={turno.viewSpec}
+                          etapas={turno.etapas}
+                          blocosStream={turno.blocosStream}
+                          carregando={turno.carregando}
+                          projecao={projecaoTurno}
+                          pedidoId={turno.pedidoId || (pedidoId ?? '')}
+                          daSessao={turnoDaSessao}
+                          contatos={contatos}
+                          focoAtivo={turno.pedidoId === pedidoId ? focoAtivo : null}
+                          aoFocar={lidarFocarDoPalco}
+                          aoExecutarComando={(cmd) => {
+                            void executarComando(cmd, false, null);
+                          }}
+                          aoSelecionarPapel={lidarSelecionarPapel}
+                          aoNotificar={(parte, campo, opcoes) =>
+                            lidarNotificarDoPalco(
+                              turno.pedidoId || (pedidoId ?? ''),
+                              parte,
+                              campo,
+                              opcoes,
+                            )
+                          }
+                          aoAbrirAgenda={aoAbrirAgenda}
+                          aoAplicarHipotese={(hipotese) =>
+                            lidarAplicarHipotese(
+                              turno.pedidoId || (pedidoId ?? ''),
+                              hipotese,
+                            )
+                          }
+                          aoAnunciar={aoAnunciar}
+                          slotLoader={<EmblemaMonolitos tamanho={20} />}
+                          ocultarTrilha={true}
+                        />
+                      ) : null;
                     return (
                       <li key={turno.id}>
                         <article
@@ -990,58 +1031,45 @@ export function PaginaAssistenteIA({
                               </div>
                             ) : (
                               <>
-                                <TrilhaMatrizAgente
-                                  etapas={turno.etapas}
-                                  tools={turno.tools}
-                                  carregando={turno.carregando}
-                                  temTexto={turno.textoAgente.length > 0}
-                                />
+                                {palco}
                                 {turno.textoAgente ? (
-                                  <TextoAgente
-                                    texto={turno.textoAgente}
-                                    aoVivo={turno.carregando}
-                                  />
+                                  palco ? (
+                                    <details className="ia-explicacao-detalhe">
+                                      <summary>
+                                        {turno.carregando
+                                          ? 'Explicação em composição'
+                                          : 'Explicação do assistente'}
+                                      </summary>
+                                      <TextoAgente texto={turno.textoAgente} aoVivo={turno.carregando} />
+                                    </details>
+                                  ) : (
+                                    <TextoAgente texto={turno.textoAgente} aoVivo={turno.carregando} />
+                                  )
                                 ) : null}
-                                {projecaoTurno &&
-                                (turno.viewSpec !== null ||
-                                  turno.blocosStream.length > 0) ? (
-                                  <PalcoGenUI
-                                    spec={turno.viewSpec}
+                                {palco ? (
+                                  turno.carregando && (
+                                    <details className="ia-progresso-detalhe">
+                                      <summary>Progresso técnico da composição</summary>
+                                      <TrilhaMatrizAgente
+                                        etapas={turno.etapas}
+                                        tools={turno.tools}
+                                        carregando={turno.carregando}
+                                        temTexto={turno.textoAgente.length > 0}
+                                      />
+                                    </details>
+                                  )
+                                ) : (
+                                  <TrilhaMatrizAgente
                                     etapas={turno.etapas}
-                                    blocosStream={turno.blocosStream}
+                                    tools={turno.tools}
                                     carregando={turno.carregando}
-                                    projecao={projecaoTurno}
-                                    pedidoId={turno.pedidoId || (pedidoId ?? '')}
-                                    daSessao={turnoDaSessao}
-                                    contatos={contatos}
-                                    focoAtivo={turno.pedidoId === pedidoId ? focoAtivo : null}
-                                    aoFocar={lidarFocarDoPalco}
-                                    aoExecutarComando={(cmd) => {
-                                      void executarComando(cmd, false, null);
-                                    }}
-                                    aoSelecionarPapel={lidarSelecionarPapel}
-                                    aoNotificar={(parte, campo, opcoes) =>
-                                      lidarNotificarDoPalco(
-                                        turno.pedidoId || (pedidoId ?? ''),
-                                        parte,
-                                        campo,
-                                        opcoes,
-                                      )
-                                    }
-                                    aoAbrirAgenda={aoAbrirAgenda}
-                                    aoAplicarHipotese={(hipotese) =>
-                                      lidarAplicarHipotese(
-                                        turno.pedidoId || (pedidoId ?? ''),
-                                        hipotese,
-                                      )
-                                    }
-                                    aoAnunciar={aoAnunciar}
-                                    slotLoader={<EmblemaMonolitos tamanho={20} />}
-                                    ocultarTrilha={true}
+                                    temTexto={turno.textoAgente.length > 0}
                                   />
-                                ) : !turno.carregando &&
-                                  !turno.textoAgente &&
-                                  turno.interpretado ? (
+                                )}
+                                {!palco &&
+                                !turno.carregando &&
+                                !turno.textoAgente &&
+                                turno.interpretado ? (
                                   <RespostaFallbackTurno dados={turno.interpretado} />
                                 ) : null}
                               </>

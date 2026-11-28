@@ -2299,6 +2299,13 @@ main[data-rota='ia'] {
   .ia-estudio[data-evidencia='ancorada'] .ia-corpo {
     grid-template-columns: minmax(0, 1fr);
   }
+  .ia-evidencia-col {
+    position: relative;
+    top: auto;
+    height: auto;
+    max-height: none;
+    margin: 0 1rem 1rem;
+  }
 }
 
 @media (max-width: 760px) {
@@ -2511,5 +2518,113 @@ main[data-rota='ia'] {
   .ia-foco-banner,
   .ia-pedido-opcao[aria-selected='true'] {
     border: 2px solid Highlight;
+  }
+}
+
+/* ---------- área persistente do caso: diagnóstico curto e ação primeiro ---------- */
+.ia-caso-acao {
+  position: relative;
+  z-index: 1;
+  margin: 0.875rem;
+  padding: 0.875rem;
+  display: grid;
+  gap: 0.5rem;
+  border: 1px solid color-mix(in srgb, var(--border-strong) 42%, var(--border));
+  border-radius: var(--ia-r-md);
+  background: color-mix(in srgb, var(--surface2) 68%, var(--surface));
+  box-shadow: var(--ia-bevel-cetim);
+}
+.ia-caso-acao h3 {
+  margin: 0;
+  font: 680 1.0625rem/1.25 var(--font-title);
+  letter-spacing: -0.012em;
+}
+.ia-caso-acao p {
+  margin: 0;
+  color: var(--text2);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+.ia-caso-acao[data-tom='atencao'] {
+  border-color: color-mix(in srgb, var(--warn) 48%, var(--border));
+}
+.ia-caso-acao[data-tom='estavel'] {
+  border-color: color-mix(in srgb, var(--ok) 36%, var(--border));
+}
+.ia-caso-acao-linha {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.ia-caso-acao-linha .botao {
+  min-height: 2.5rem;
+}
+.ia-caso-fatores {
+  border-top: 1px solid var(--hairline);
+  padding-top: 0.375rem;
+}
+.ia-caso-fatores summary {
+  min-height: 2rem;
+  cursor: pointer;
+  color: var(--text2);
+  font-size: 0.8125rem;
+  font-weight: 650;
+}
+.ia-caso-fatores ul {
+  margin: 0.375rem 0 0;
+  padding-left: 1.125rem;
+  display: grid;
+  gap: 0.1875rem;
+}
+@media (max-width: 640px) {
+  .ia-caso-acao {
+    margin: 0.75rem;
+    padding: 0.75rem;
+  }
+  .ia-caso-acao-linha,
+  .ia-caso-acao-linha .botao {
+    width: 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ia-caso-acao,
+  .ia-caso-acao * {
+    transition-duration: 120ms;
+  }
+}
+
+/* Explicação e progresso ficam progressivos quando já existe card operacional. */
+.ia-explicacao-detalhe,
+.ia-progresso-detalhe {
+  border: 1px solid var(--hairline);
+  border-radius: var(--ia-r-md);
+  background: color-mix(in srgb, var(--surface) 84%, transparent);
+  overflow: hidden;
+}
+.ia-explicacao-detalhe > summary,
+.ia-progresso-detalhe > summary {
+  min-height: 2.5rem;
+  display: flex;
+  align-items: center;
+  padding: 0.375rem 0.75rem;
+  cursor: pointer;
+  color: var(--text2);
+  font-size: 0.875rem;
+  font-weight: 680;
+}
+.ia-explicacao-detalhe > summary:focus-visible,
+.ia-progresso-detalhe > summary:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.ia-explicacao-detalhe .agente-md,
+.ia-progresso-detalhe .ia-trilha-viva {
+  margin: 0.25rem 0.75rem 0.75rem;
+}
+@media (max-width: 640px) {
+  .ia-explicacao-detalhe > summary,
+  .ia-progresso-detalhe > summary {
+    min-height: 2.75rem;
   }
 }
