@@ -10,7 +10,7 @@ import { emitirExcecao } from './resumo.js';
 import { criarRemetente, smtpConfigDoEnv, type Remetente } from './smtp.js';
 import { filtrarCompromisso } from '../operador/agente/filtro-compromisso.js';
 import { avaliarConfianca, enderecoDe, NOMES_SINAIS } from '../operador/agente/confianca.js';
-import { concordam, lerRespostaTransportadora } from '../operador/agente/parser-resposta.js';
+import { concordam, lerRespostaTransportadora, semCitacao } from '../operador/agente/parser-resposta.js';
 import { createHash, randomUUID } from 'node:crypto';
 import Papa from 'papaparse';
 import { fechamentosDoMotor } from '../shared/casos.js';
@@ -322,7 +322,7 @@ async function cobrancaDaResposta(
   store: LedgerStore,
   lido: EmlLido,
   global: boolean,
-): Promise<{ alvo: LedgerStore; cobranca: Cobranca | null; pedidoId: string; porReferencia: boolean } | null> {
+): Promise<RespostaAchada | null> {
   const cab = lido.cabecalho;
   for (const ref of [cab.inReplyTo, ...cab.references].filter((s): s is string => !!s)) {
     const cobranca = await cobrancaDaReferencia(store, ref, global ? 'todos' : 'workspace');
@@ -331,11 +331,59 @@ async function cobrancaDaResposta(
       return { alvo, cobranca, pedidoId: cobranca.pedidoId, porReferencia: true };
     }
   }
-  if (global) return null;
-  const chave = RE_CHAVE_44.exec(`${cab.assunto ?? ''}\n${lido.corpo}`)?.[0];
-  if (!chave || !(await store.pedidoExiste(chave))) return null;
-  const cobranca = await store.cobrancaAbertaDoPedido(chave);
-  return cobranca ? { alvo: store, cobranca, pedidoId: chave, porReferencia: false } : null;
+  if (!global) {
+    const chave = RE_CHAVE_44.exec(`${cab.assunto ?? ''}\n${lido.corpo}`)?.[0];
+    if (chave && (await store.pedidoExiste(chave))) {
+      const cobranca = await store.cobrancaAbertaDoPedido(chave);
+      if (cobranca) return { alvo: store, cobranca, pedidoId: chave, porReferencia: false };
+    }
+  }
+  return pedidoEspontaneo(store, lido, global);
+}
+
+interface RespostaAchada {
+  alvo: LedgerStore;
+  cobranca: Cobranca | null;
+  pedidoId: string;
+  porReferencia: boolean;
+  espontaneo?: true;
+}
+
+// Número da nota citado no texto: "NF 4821", "NF-e nº 000004821", "nota
+// fiscal 4821".
+const RE_NUMERO_NOTA = /\b(?:nf-?e?|nota(?:\s+fiscal)?)\s*(?:n[º°o.]*\s*)?(\d{1,9})\b/gi;
+
+// Spec 0020, RF3: e-mail espontâneo, sem cobrança casada, de um endereço que
+// está na agenda da transportadora e que cita a chave ou o número da nota de
+// um pedido do mesmo workspace. Só vale quando aponta para um único pedido;
+// ambíguo volta ao fluxo genérico.
+async function pedidoEspontaneo(store: LedgerStore, lido: EmlLido, global: boolean): Promise<RespostaAchada | null> {
+  const email = enderecoDe(lido.cabecalho.remetente);
+  if (!email) return null;
+  const texto = `${lido.cabecalho.assunto ?? ''}\n${semCitacao(lido.corpo)}`;
+  const chaves = new Set(texto.match(new RegExp(RE_CHAVE_44.source, 'g')) ?? []);
+  const notas = new Set([...texto.matchAll(RE_NUMERO_NOTA)].map((m) => String(Number(m[1]))));
+  if (chaves.size === 0 && notas.size === 0) return null;
+  let workspaces: string[];
+  if (global) {
+    workspaces = await store.workspacesComEmailDaTransportadora(email);
+  } else {
+    const contato = await store.contatoDaParte('transportadora', 'email');
+    workspaces = contato && enderecoDe(contato.destino) === email ? [store.workspace] : [];
+  }
+  const achados: Array<{ ws: string; pedidoId: string }> = [];
+  for (const ws of workspaces) {
+    const s = ws === store.workspace ? store : store.paraWorkspace(ws);
+    for (const p of await s.listarPedidos()) {
+      if (p.workspaceId !== ws) continue;
+      const nota = notaDaChave(p.pedidoId);
+      if (chaves.has(p.pedidoId) || (nota && notas.has(nota.numero))) achados.push({ ws, pedidoId: p.pedidoId });
+    }
+  }
+  if (achados.length !== 1) return null;
+  const { ws, pedidoId } = achados[0]!;
+  const alvo = ws === store.workspace ? store : store.paraWorkspace(ws);
+  return { alvo, cobranca: null, pedidoId, porReferencia: false, espontaneo: true };
 }
 
 // Devolve true quando o .eml e resposta de cobranca nossa (claim gravado ou
@@ -354,9 +402,11 @@ export async function processarRespostaEml(
   // Resposta automatica (out-of-office, bounce) nao e resposta da
   // transportadora: casa na thread, mas nao fecha a cobranca, nao vira
   // claim nem revisao. A escada segue pelo timeout normal.
-  if (cab.automatica) return true;
+  // Espontânea automática não é nossa: volta ao fluxo genérico.
+  if (cab.automatica) return achada.espontaneo !== true;
   // Daqui em diante tudo grava no workspace dono da cobranca.
   const { alvo: store, cobranca, pedidoId, porReferencia } = achada;
+  const espontaneo = achada.espontaneo === true;
 
   const emlHash = createHash('sha256').update(raw).digest('hex');
   await store.guardarEvidencia(emlHash, 'eml', raw);
@@ -396,7 +446,8 @@ export async function processarRespostaEml(
   const conf = avaliarConfianca({
     dkim: dkim.resultado === 'pass',
     conversa: porReferencia,
-    remetente: !!cobranca?.destinatario && enderecoDe(cab.remetente) === enderecoDe(cobranca.destinatario),
+    // No espontâneo o remetente já foi conferido contra a agenda.
+    remetente: espontaneo || (!!cobranca?.destinatario && enderecoDe(cab.remetente) === enderecoDe(cobranca.destinatario)),
     schema: !!extraido && Object.keys(doc.campos).length > 0,
     concordancia: concordam(leitura.campos, doc.campos),
   });
@@ -411,6 +462,7 @@ export async function processarRespostaEml(
     sinais: NOMES_SINAIS.filter((s) => conf.sinais[s]),
     forte: conf.forte,
     ...(prometidoAte ? { prometidoAte } : {}),
+    ...(espontaneo ? { espontaneo: true } : {}),
   });
   canal.evento(lida, store.workspace);
   const acordar = () => avisarOperador({ workspaceId: store.workspace, pedidoId, revisaoId: 0, fonte: 'email_transportadora' });

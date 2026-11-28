@@ -71,10 +71,10 @@ const resolverDkim = async (): Promise<unknown> => {
 };
 const extrator = async () => ({ campos: { status: 'em_transito' as const, previsaoEntrega: '2026-12-01' }, confianca: 0.9 });
 
-function emlResposta(opts: { inReplyTo?: string; corpo?: string }): Buffer {
+function emlResposta(opts: { inReplyTo?: string; corpo?: string; de?: string }): Buffer {
   return Buffer.from(
     [
-      `From: Ops Transportadora <${EMAIL_TRANSP}>`,
+      `From: Ops Transportadora <${opts.de ?? EMAIL_TRANSP}>`,
       'To: sistema@foundry.dev',
       'Subject: Re: Status de entrega',
       'Message-ID: <resp-0017@transp.dev>',
@@ -197,13 +197,15 @@ describe('spec 0017 T713: IMAP casa a cobranca de qualquer workspace so pelo Mes
     expect(await seed.listarRevisao()).toHaveLength(0);
   });
 
+  // Spec 0020 (RF3): remetente da agenda do workspace casa como e-mail
+  // espontâneo; remetente de fora da agenda segue sem casar.
   it('sem Message-ID, a chave de 44 digitos no corpo nao casa cobranca de outro workspace', async () => {
     const seed = await base();
     const sessao = seed.paraWorkspace('00000000-0000-4000-8000-0000000017b2');
     await nfe(sessao);
     await contatoEmail(sessao);
     await criarCobrancaParaPendencia(sessao, CHAVE, 72);
-    const raw = emlResposta({ corpo: `Sobre a NF ${CHAVE}: em transito.` });
+    const raw = emlResposta({ corpo: `Sobre a NF ${CHAVE}: em transito.`, de: 'outra@transp.dev' });
     expect(await responderImap(seed, new CanalSSE(), raw, { resolverDkim, extrator })).toBe(false);
     expect(await sessao.listarRevisao()).toHaveLength(0);
   });

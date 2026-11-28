@@ -792,6 +792,18 @@ export class LedgerStore {
   // sessao nao tem nenhum (mesma regra da agenda visivel). Com mais de um
   // canal aceito vale o contato salvo por ultimo, que e o que a agenda de
   // um contato por parte mostrava antes da chave por canal.
+  // Spec 0020, RF3: workspaces que têm na própria agenda (fora da seed) o
+  // e-mail da transportadora. A caixa global usa para achar o dono de um
+  // e-mail espontâneo; contato só da seed não identifica ninguém.
+  async workspacesComEmailDaTransportadora(email: string): Promise<string[]> {
+    const rows = await this.db.query<{ ws: string }>(
+      `SELECT DISTINCT workspace_id AS ws FROM contatos
+       WHERE parte = 'transportadora' AND canal = 'email' AND lower(destino) = lower($1) AND workspace_id <> $2`,
+      [email, this.seedWorkspace],
+    );
+    return rows.map((r) => r.ws);
+  }
+
   async contatoDaParte(parte: Parte, canais: CanalContato | readonly CanalContato[]): Promise<ContatoDaAgenda | null> {
     const lista = typeof canais === 'string' ? [canais] : [...canais];
     const rows = await this.db.query<ContatoDaAgenda>(
