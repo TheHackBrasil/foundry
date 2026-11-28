@@ -79,7 +79,8 @@ function detalheDoItem(item: ItemFilaOperacional): string {
 }
 
 export function adaptarItemFilaServidor(item: ItemFilaOperacional): ItemTrabalho {
-  const ctaRotulo = ROTULO_CTA[item.cta] ?? 'Abrir o caso';
+  const somenteLeitura = item.proveniencia !== undefined && item.proveniencia !== 'real';
+  const ctaRotulo = somenteLeitura ? 'Ver caso' : (ROTULO_CTA[item.cta] ?? 'Abrir o caso');
   return {
     id: `servidor-${item.id}`,
     casoId: item.casoId,
@@ -103,7 +104,8 @@ export function adaptarItemFilaServidor(item: ItemFilaOperacional): ItemTrabalho
       href: item.casoId ? linkCaso(item.casoId) : `#/pedido/${encodeURIComponent(item.pedidoId)}`,
     },
     nivel: nivelVisual(item),
-    exemplo: false,
+    exemplo: somenteLeitura,
+    ...(item.proveniencia ? { proveniencia: item.proveniencia } : {}),
   };
 }
 

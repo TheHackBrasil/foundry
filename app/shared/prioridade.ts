@@ -2,6 +2,8 @@
 // o mesmo recorte e o mesmo relogio produzem a mesma ordem. Campo ausente e
 // desconhecido, nunca urgencia inventada.
 
+import type { OrigemWorkspace } from './namespaces.js';
+
 export type EstadoJanelaOperacional = 'desconhecida' | 'futura' | 'aberta' | 'proxima' | 'vencida';
 
 export interface EntradaPrioridade {
@@ -25,6 +27,10 @@ export interface EntradaPrioridade {
   toleranciaMinutos?: number | null;
   cta: string;
   fontesIncompletas: string[];
+  // Posse e origem são eixos distintos: a demo pode pertencer à sessão e
+  // continuar sintética/somente leitura. Campos opcionais preservam cliente antigo.
+  daSessao?: boolean;
+  proveniencia?: OrigemWorkspace;
 }
 
 export interface FatorPrioridade {

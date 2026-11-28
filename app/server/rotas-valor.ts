@@ -9,7 +9,7 @@ import { consolidarAvisosConfiguracao, montarFilaOperacional, type EntradaPriori
 import { CAMPOS_OPERACIONAIS, TIPOS_DECISAO, conclusaoExigeEvidencia, isoOpcional, normalizarValorCampoOperacional, textoObrigatorio, validarCampoOperacional, validarTipoDecisao, type NovaDecisaoInput } from '../shared/decisao.js';
 import { documentosProbatorios, mensagemErroEvidencia, resolverEvidencia } from '../shared/evidencia.js';
 import { cnpjValido, normalizarCnpj } from '../shared/transportadoras.js';
-import { ehWorkspaceDemonstracao } from '../shared/namespaces.js';
+import { ehWorkspaceDemonstracao, origemWorkspace } from '../shared/namespaces.js';
 import { projetarCasos } from '../shared/casos.js';
 import { projetar } from '../shared/projection.js';
 import { PARTES, type CanalContato, type Caso, type Evento, type Parte } from '../shared/model.js';
@@ -174,6 +174,7 @@ export function registrarRotasValor(app: FastifyInstance, ctx: Ctx): void {
           });
         }
       }
+      const provenienciaPedido = origemWorkspace(p.workspaceId, ctx.seedWs);
       for (const caso of casos) {
         const decisoes = await valorWs.decisoesDoCaso(caso.id);
         const pendente = decisoes.some((d) => d.estado === 'registrada' || d.estado === 'em_andamento');
@@ -196,8 +197,12 @@ export function registrarRotasValor(app: FastifyInstance, ctx: Ctx): void {
           decisaoHumanaPendente: decisoes.length === 0 ? null : pendente,
           janelaOperacional: janelaDoDado(dado('janelaRecebimento')),
           toleranciaMinutos: toleranciaDoDado(dado('tolerancia')),
-          cta: ctaDoCaso(caso, entrega, pendente),
+          // A fila não promete escrita onde o contrato é somente leitura:
+          // seed pública e demonstração sintética viram acompanhamento.
+          cta: provenienciaPedido === 'real' ? ctaDoCaso(caso, entrega, pendente) : 'acompanhar_caso',
           fontesIncompletas,
+          daSessao: true,
+          proveniencia: provenienciaPedido,
         });
       }
     }

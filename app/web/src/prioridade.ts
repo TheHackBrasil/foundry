@@ -7,6 +7,7 @@
 // motivo cita só o que existe.
 
 import type { ItemRevisao } from '../../shared/model.ts';
+import type { OrigemWorkspace } from '../../shared/namespaces.ts';
 import type { PlanoContatoProjetado } from '../../shared/casos.ts';
 import type { PedidoResumo } from './api.ts';
 import { chaveCurta, formatarMomento, rotuloParte } from './format.ts';
@@ -59,6 +60,7 @@ export interface ItemTrabalho {
   cta: { rotulo: string; href: string };
   nivel: NivelPrioridade;
   exemplo: boolean;
+  proveniencia?: OrigemWorkspace;
 }
 
 export interface AvisoConfig {

@@ -128,13 +128,20 @@ export function ItemMesaLinha({ item }: { item: ItemMesa }) {
 // RF16/RF19) e o rótulo da CTA aparece como texto de ação — sem botão
 // aninhado em botão. Nível de prioridade vira atributo para o CSS; o motivo
 // da posição é texto visível, não tooltip (RF3).
-function ItemTrabalhoLinha({ item, agoraIso }: { item: ItemTrabalho; agoraIso: string }) {
+export function ItemTrabalhoLinha({ item, agoraIso }: { item: ItemTrabalho; agoraIso: string }) {
+  const rotuloOrigem = item.proveniencia === 'demonstracao'
+    ? 'demonstração sintética · somente leitura'
+    : item.proveniencia === 'seed'
+      ? 'exemplo público · somente leitura'
+      : item.exemplo
+        ? 'exemplo da demonstração'
+        : null;
   return (
     <li>
       <a className="fila-item" href={item.cta.href} data-nivel={item.nivel}>
         <span className="fila-item-topo">
           <span className="fila-item-titulo">{item.titulo}</span>
-          {item.exemplo && <span className="pilula-sutil">exemplo da demonstração</span>}
+          {rotuloOrigem && <span className="pilula-sutil">{rotuloOrigem}</span>}
         </span>
         {item.empresa && <span className="fila-item-empresa">{item.empresa}</span>}
         <span className="fila-item-detalhe meta">{item.detalhe}</span>

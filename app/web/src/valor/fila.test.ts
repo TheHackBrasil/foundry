@@ -42,6 +42,21 @@ describe('adaptação da fila server-side', () => {
     expect(v.ultimaAcao).toBe('Última atualização: pendência aberta');
   });
 
+
+  it('caso de demonstração não vira trabalho acionável mesmo quando pertence à sessão', () => {
+    const v = adaptarItemFilaServidor(item({ cta: 'assumir_caso', daSessao: true, proveniencia: 'demonstracao' }));
+    expect(v.cta.rotulo).toBe('Ver caso');
+    expect(v.cta.rotulo).not.toContain('Assumir');
+    expect(v.exemplo).toBe(true);
+    expect(v.proveniencia).toBe('demonstracao');
+  });
+
+  it('caso real da sessão preserva a ação operacional calculada pelo servidor', () => {
+    const v = adaptarItemFilaServidor(item({ cta: 'assumir_caso', daSessao: true, proveniencia: 'real' }));
+    expect(v.cta.rotulo).toBe('Assumir o caso');
+    expect(v.exemplo).toBe(false);
+  });
+
   it('marca fontes incompletas como detalhe explícito', () => {
     const v = adaptarItemFilaServidor(item());
     expect(v.detalhe).toContain('Fontes ainda incompletas: CT-e ainda não recebido; janela de recebimento ainda não informada');
