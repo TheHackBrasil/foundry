@@ -53,6 +53,8 @@ Sem push, deploy, merge em main, contatos reais, credenciais em saída, dependê
 
 ## Decisões da frente
 
+- 2026-11-28: após revisão independente, operação, admin, pedidos e parceiros permanecem no pacote inicial porque são rotas centrais da operação e separá-las exigiria nova validação de prefetch, fallback e navegação profunda. Laboratório e assistente, citados como pesados na auditoria, já estão separados e recuperáveis.
+
 - 2026-11-28: proveniência passou a ser contrato aditivo (`proveniencia`) separado de posse (`daSessao`). Dado de demonstração continua sintético mesmo quando está no workspace da sessão; seed público vira exemplo somente leitura.
 - 2026-11-28: o overflow foi corrigido na geometria dos grids e no conteúdo longo, sem remendo global de `overflow-x`. A gaveta móvel também saiu da área rolável.
 - 2026-11-28: primeiro uso ficou compacto por padrão e a demonstração mostra as cinco etapas reais do harness, com conclusão ligada a caso e evidências. Avançar, concluir ou resetar invalida fila, caso e revisão.
