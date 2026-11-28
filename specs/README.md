@@ -27,7 +27,7 @@ imutável (A9).
 | [0018](0018-harness-operador/spec.md) | Harness de operações: operador que resolve casos por e-mail, WhatsApp e ligação com aprovação humana | aprovada | 2026-11-26 |
 | [0019](0019-costuras-operacao/spec.md) | Costuras operacionais: resposta, exceções, entrada, caso, harness e documentação | aprovada | 2026-11-27 |
 | [0020](0020-valor-operacional/spec.md) | Valor operacional e experiência Forseti: prioridade, decisão, caso, dossiê, parceiros, demo e resultados | aprovada | 2026-11-27 |
-| [0021](0021-evals-contexto-laboratorio/spec.md) | Evals operacionais, contexto estruturado, recuperação de falhas e laboratório visual | rascunho | 2026-11-28 |
+| [0021](0021-evals-contexto-laboratorio/spec.md) | Evals operacionais, contexto estruturado, recuperação de falhas e laboratório visual | em progresso | 2026-11-28 |
 
 **Próximo número livre:** `0022`
 

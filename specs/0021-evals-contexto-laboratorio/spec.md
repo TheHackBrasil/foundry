@@ -1,6 +1,6 @@
 # Spec 0021: evals operacionais, contexto e laboratório
 
-**Status:** rascunho
+**Status:** em progresso
 **Origem:** `BACKLOG.md` itens 53 a 56; pedido explícito do usuário em 28/11/2026 para implementação pelo Devin com subagentes e skills.
 **Data:** 2026-11-28
 
