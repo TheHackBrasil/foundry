@@ -72,6 +72,9 @@ export interface LinhaTentativa extends LinhaBase {
   repeticao: number;
   configuracao: 'truncamento' | 'estruturado';
   entradaPublica: { comandoFinal: string; turnosAnteriores: number };
+  // Esperado justificavel pelo estado observavel do caso. Nunca e o oracle
+  // bruto; o contrato exige o campo para a leitura esperado x observado.
+  esperadoPublico: string;
   textoFinal: string;
   toolsChamadas: Array<{ nome: string }>;
   eventosProduzidos: Array<{ tipo: string; pedidoId: string; workspaceId: string }>;

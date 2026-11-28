@@ -26,6 +26,7 @@ function tentativa(parcial: Partial<LinhaTentativa> = {}): LinhaTentativa {
     repeticao: 1,
     configuracao: 'truncamento',
     entradaPublica: { comandoFinal: 'x', turnosAnteriores: 0 },
+    esperadoPublico: 'esperado publico do caso sintetico',
     textoFinal: 'resposta',
     toolsChamadas: [],
     eventosProduzidos: [],

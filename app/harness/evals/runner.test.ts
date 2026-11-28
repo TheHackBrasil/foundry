@@ -59,10 +59,12 @@ describe('runner: smoke estrutural de ponta a ponta', () => {
     const tentativas = tentativasDo(resultado.caminhoRelatorio);
     expect(tentativas.length).toBe(2);
     expect(new Set(tentativas.map((t) => t.configuracao))).toEqual(new Set(['truncamento', 'estruturado']));
+    const esperadoDoCaso = corpus.casos.find((c) => c.id === 'normal-prazo-divergente')?.esperadoPublico;
     for (const t of tentativas) {
       expect(t.status).toBe('concluida');
       expect(t.chamadasLlm).toBeGreaterThan(0);
       expect(t.custoDesconhecido).toBe(true);
+      expect(t.esperadoPublico).toBe(esperadoDoCaso);
     }
     // Resumo por configuracao presente com denominadores.
     const resumos = linhas.filter((l) => l.tipo === 'resumo');

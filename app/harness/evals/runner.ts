@@ -202,6 +202,7 @@ async function executarTentativa(
       comandoFinal: caso.cenario.comandoFinal,
       turnosAnteriores: (caso.cenario.conversaAnterior ?? []).length,
     },
+    esperadoPublico: caso.esperadoPublico,
   } as const;
 
   const inicio = ctx.agora();
