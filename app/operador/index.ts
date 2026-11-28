@@ -23,7 +23,7 @@ import type { Db } from '../server/db.js';
 import { LedgerStore } from '../server/store.js';
 import { criarPortaLedger, FonteLedgerDbos, SCHEMA_DBOS_PADRAO } from './db-dbos.js';
 import { registrarFluxoCaso, snapshotPolitica, type EntradaFluxoCaso, type FluxoCaso, type PortasFluxo } from './fluxo/caso.js';
-import { POLITICA_PADRAO, workspaceNaLista, type ConfigPolitica } from './politica.js';
+import { NIVEL_AUTONOMIA_PADRAO, POLITICA_PADRAO, workspaceNaLista, type ConfigPolitica } from './politica.js';
 
 export const NOME_APP_DBOS = 'foundry-operador';
 const CHAVE_LOCK_PADRAO = 'foundry:operador:lider';
@@ -84,6 +84,7 @@ export function configOperadorDoEnv(env: Env = process.env): ConfigOperador {
       tentativasPorDestinoDia: numero(env['OPERADOR_TENTATIVAS_DIA'], POLITICA_PADRAO.tentativasPorDestinoDia),
       tetoCasoBrl: numero(env['OPERADOR_TETO_CASO_BRL'], POLITICA_PADRAO.tetoCasoBrl),
       tetoDiaBrl: numero(env['OPERADOR_TETO_DIA_BRL'], POLITICA_PADRAO.tetoDiaBrl),
+      nivelAutonomia: numero(env['OPERADOR_NIVEL_AUTONOMIA'], NIVEL_AUTONOMIA_PADRAO),
     },
     prazos: {
       emailH: numero(env['OPERADOR_PRAZO_EMAIL_H'], 4),

@@ -32,6 +32,7 @@ export interface AjustesOperador {
   janelaInicio: number; // hora em que contatos por telefone podem começar
   janelaFim: number; // hora em que param
   janelaTodosDias: boolean; // também sábado e domingo
+  nivelAutonomia: number; // spec 0019: 0, 1 ou 2
 }
 
 // [mínimo, máximo] de cada número; fora disso a rota recusa com o motivo.
@@ -44,6 +45,7 @@ export const LIMITES_AJUSTES: Record<Exclude<keyof AjustesOperador, 'janelaTodos
   tetoDiaBrl: [0, 10000],
   janelaInicio: [0, 23],
   janelaFim: [1, 24],
+  nivelAutonomia: [0, 2],
 };
 
 export function validarAjustes(atual: AjustesOperador, parcial: Record<string, unknown>): { ok: true; ajustes: AjustesOperador } | { ok: false; erro: string } {
@@ -59,6 +61,7 @@ export function validarAjustes(atual: AjustesOperador, parcial: Record<string, u
     if (typeof valor !== 'number' || !Number.isFinite(valor) || valor < limite[0] || valor > limite[1]) {
       return { ok: false, erro: `${chave} deve ser um número entre ${limite[0]} e ${limite[1]}.` };
     }
+    if (chave === 'nivelAutonomia' && !Number.isInteger(valor)) return { ok: false, erro: 'nivelAutonomia deve ser 0, 1 ou 2.' };
     (novo as unknown as Record<string, number>)[chave] = valor;
   }
   if (novo.janelaInicio >= novo.janelaFim) return { ok: false, erro: 'O horário de início precisa ser antes do fim.' };

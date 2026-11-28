@@ -190,6 +190,7 @@ export interface AjustesAdmin {
   janelaInicio: number;
   janelaFim: number;
   janelaTodosDias: boolean;
+  nivelAutonomia: number;
 }
 
 export interface ConfigAdmin {

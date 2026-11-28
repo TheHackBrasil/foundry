@@ -26,10 +26,13 @@ import { projetarCasos, projetarPlanosContato, type PlanoContatoProjetado } from
 import type { Evento, Parte, TipoEvento } from '../../shared/model.js';
 import type { ContatoDaAgenda } from '../../server/store.js';
 import { hashRoteiro, montarRoteiro, serializarRoteiro } from '../roteiro.js';
+import type { CanalDecisao, ContextoDecisao, ResultadoDecisao } from '../agente/decisor.js';
+import { contemEmail, contemTelefone } from '../evidencia.js';
 import {
   avaliarPolitica,
   CANAIS_COM_APROVACAO,
   normalizarTelefoneE164,
+  saiSozinho,
   workspaceNaLista,
   type CanalOperador,
   type ConfigPolitica,
@@ -128,6 +131,9 @@ export interface PortasFluxo {
   // Nome da empresa contratante dito no roteiro; null usa o padrao.
   nomeEmpresa?(workspace: string, pedidoId: string): Promise<string | null>;
   agora(): number;
+  // Spec 0019: decisão do agente no ponto de escolha. Ausente ou sem IA, o
+  // fluxo segue a escada da spec 0018 (RF13).
+  decidir?(ctx: ContextoDecisao): Promise<ResultadoDecisao>;
 }
 
 // Revalidacao sob a trava, antes do efeito (RF11, invariante 2): o caso
@@ -163,6 +169,8 @@ export interface SnapshotPolitica {
   prazoEmailH: number;
   prazoWhatsappH: number;
   aprovacaoValidadeMin: number;
+  // Spec 0019: ausente nos casos acionados antes dela (vale 0).
+  nivelAutonomia?: number;
 }
 
 export interface EntradaFluxoCaso {
@@ -207,6 +215,7 @@ export function snapshotPolitica(
     prazoEmailH: prazos.emailH,
     prazoWhatsappH: prazos.whatsappH,
     aprovacaoValidadeMin: prazos.aprovacaoValidadeMin,
+    ...(config.nivelAutonomia !== undefined ? { nivelAutonomia: config.nivelAutonomia } : {}),
   };
 }
 
@@ -232,6 +241,14 @@ export type FimFluxo = { motivo: string; degrau: DegrauEscada };
 export const TOPICO_ACORDAR = 'acordar';
 export const TOPICO_APROVACAO = 'aprovacao';
 const ESPERA_LONGA_S = 3600;
+// Spec 0019: teto de decisões do agente por fluxo; passou, o caso escala.
+export const MAX_DECISOES = 6;
+
+// Motivo do agente vai para o ledger: e-mail ou telefone nunca entram.
+export function racionalSeguro(texto: string): string {
+  const t = texto.replace(/\s+/g, ' ').trim().slice(0, 200);
+  return contemEmail(t) || contemTelefone(t) ? 'Motivo omitido: o texto citava um contato.' : t;
+}
 export const NOME_FLUXO_CASO = 'fluxoCaso';
 
 // --- Fluxo ------------------------------------------------------------------
@@ -473,6 +490,17 @@ export function registrarFluxoCaso(portas: PortasFluxo): FluxoCaso {
           },
         },
       ]);
+      // Spec 0019 (RF4): no nível que deixa o canal sair sozinho, o próprio
+      // operador aprova o plano; o resto do caminho (revalidação sob trava,
+      // política e efeito) é o mesmo da aprovação humana.
+      if (saiSozinho(entrada.politica.nivelAutonomia, canal)) {
+        await registrar('autoaprovar', entrada, [
+          {
+            tipo: 'contato_aprovado',
+            payload: { fluxoId, casoId: entrada.casoId, planoId, versao: 1, hashRoteiro: prep.hashRoteiro, aprovador: 'operador', autonomo: true },
+          },
+        ]);
+      }
       const fechar = (tipo: 'contato_expirado', versao: number): Promise<Evento[]> =>
         registrar('expirar', entrada, [{ tipo, payload: { fluxoId, casoId: entrada.casoId, planoId, versao } }]);
       for (;;) {
@@ -502,6 +530,74 @@ export function registrarFluxoCaso(portas: PortasFluxo): FluxoCaso {
     let degrau: DegrauEscada = inicial.degrau;
     let motivoDegrau = entrada.gatilho === 'acionar_operador' ? 'divergencia' : 'pendencia';
     const tentativas: Partial<Record<CanalEscada, number>> = {};
+
+    // Spec 0019: o agente escolhe a próxima ação nos pontos de escolha.
+    // Resposta nula: sem decisor, sem IA ou decisão inválida; vale a escada.
+    type Escolha = { tipo: 'canal'; canal: CanalEscada } | { tipo: 'aguardar'; minutos: number } | { tipo: 'escalar' };
+    const resultados: string[] = [];
+    let decisoes = 0;
+    const inicioMs = await DBOS.runStep(async () => portas.agora(), { name: 'inicio' });
+    const decidirPasso = async (momento: ContextoDecisao['momento']): Promise<Escolha | null> => {
+      if (!portas.decidir) return null;
+      if (decisoes >= MAX_DECISOES) return { tipo: 'escalar' };
+      decisoes += 1;
+      const agoraMs = await DBOS.runStep(async () => portas.agora(), { name: 'agoraDecisao' });
+      const disponiveis = canais.canaisDisponiveis.filter((c): c is CanalDecisao => c === 'email' || c === 'whatsapp' || c === 'ligacao');
+      const ctx: ContextoDecisao = {
+        momento,
+        campo: null,
+        canaisDisponiveis: disponiveis,
+        canaisAprovacao: disponiveis.filter((c) => !saiSozinho(entrada.politica.nivelAutonomia, c)),
+        tentativas: { ...tentativas },
+        ultimosResultados: resultados.slice(-6),
+        horasDesdeAbertura: Math.round(((agoraMs - inicioMs) / 3_600_000) * 10) / 10,
+        decisoesAnteriores: decisoes - 1,
+      };
+      const r = await DBOS.runStep(() => portas.decidir!(ctx), { name: 'decidir' });
+      const custoUso = (r.uso as { custoEstimadoBrl?: unknown } | undefined)?.custoEstimadoBrl;
+      const custo = typeof custoUso === 'number' ? { custoEstimadoBrl: custoUso } : {};
+      if (!r.ok) {
+        await registrar('decidir', entrada, [
+          {
+            tipo: 'operador_decidiu',
+            payload: {
+              fluxoId,
+              casoId: entrada.casoId,
+              acao: 'escada',
+              motivo: r.motivo,
+              racional: 'Sem decisão válida da IA: segui a escada padrão.',
+              nivelAutonomia: entrada.politica.nivelAutonomia ?? 0,
+              ...custo,
+            },
+          },
+        ]);
+        return null;
+      }
+      const d = r.decisao;
+      await registrar('decidir', entrada, [
+        {
+          tipo: 'operador_decidiu',
+          payload: {
+            fluxoId,
+            casoId: entrada.casoId,
+            acao: d.acao,
+            ...(d.acao === 'cobrar' ? { canal: d.canal } : {}),
+            ...(d.acao === 'aguardar' ? { minutos: d.minutos } : {}),
+            racional: racionalSeguro(d.motivo),
+            modelo: r.modelo,
+            nivelAutonomia: entrada.politica.nivelAutonomia ?? 0,
+            ...custo,
+          },
+        },
+      ]);
+      if (d.acao === 'cobrar') return { tipo: 'canal', canal: d.canal };
+      if (d.acao === 'aguardar') return { tipo: 'aguardar', minutos: d.minutos };
+      return { tipo: 'escalar' };
+    };
+
+    const primeira = await decidirPasso('inicio');
+    if (primeira?.tipo === 'escalar') return encerrar('analista', 'escalado_pelo_operador');
+    if (primeira?.tipo === 'canal') degrau = primeira.canal;
     for (;;) {
       if (degrau === 'analista') return encerrar('analista', 'escada_esgotada');
       const canal: CanalEscada = degrau;
@@ -544,6 +640,19 @@ export function registrarFluxoCaso(portas: PortasFluxo): FluxoCaso {
         await registrar('falhou', entrada, [
           { tipo: 'contato_falhou', payload: { fluxoId, casoId: entrada.casoId, chave: r.chave, canal, motivo: r.motivo } },
         ]);
+        resultados.push(`${canal}:falhou`);
+        const escolha = await decidirPasso('contato_falhou');
+        if (escolha?.tipo === 'escalar') return encerrar('analista', 'escalado_pelo_operador');
+        if (escolha?.tipo === 'canal') {
+          if (escolha.canal !== canal) await escalar(canal, escolha.canal, 'decisao_do_operador', []);
+          degrau = escolha.canal;
+          motivoDegrau = 'contato_falhou';
+          continue;
+        }
+        if (escolha?.tipo === 'aguardar') {
+          await DBOS.recv<unknown>(TOPICO_ACORDAR, { timeoutSeconds: escolha.minutos * 60 });
+          continue;
+        }
         // Sem retry no mesmo degrau: falha definitiva conta como prazo vencido.
         const passo = proximoPasso(
           { ...canais, degrau: canal, decorridoMs: Number.POSITIVE_INFINITY, declaracao: 'nenhuma', optout: false, casoFechado: false },
@@ -565,6 +674,8 @@ export function registrarFluxoCaso(portas: PortasFluxo): FluxoCaso {
       // Espera no degrau: o sinal so acelera, o fluxo rele o caso ao acordar.
       let inicioPrazo = r.instanteMs;
       let esperaS = 0;
+      let esperarAteMs = 0; // decisão "aguardar" do agente
+      let coletaConcluida = false; // declaração aceita neste degrau
       for (;;) {
         if (esperaS > 0) await DBOS.recv<unknown>(TOPICO_ACORDAR, { timeoutSeconds: esperaS });
         const estado = await DBOS.runStep(() => portas.estadoCaso(entrada.workspace, entrada.pedidoId, entrada.casoId), {
@@ -577,6 +688,30 @@ export function registrarFluxoCaso(portas: PortasFluxo): FluxoCaso {
           { ...canais, degrau: canal, decorridoMs, declaracao: estado.declaracao, optout: estado.optout, casoFechado: estado.casoFechado },
           config,
         );
+        if (estado.declaracao === 'aceita') coletaConcluida = true;
+        const vencido = passo.acao === 'subir' || (passo.acao === 'encerrar' && passo.motivo === 'escada_esgotada');
+        if (vencido && agora < esperarAteMs) {
+          esperaS = Math.max(1, Math.ceil((esperarAteMs - agora) / 1000));
+          continue;
+        }
+        // Ciclo de coleta encerrado: a transportadora declarou e foi aceito.
+        if (vencido && coletaConcluida) return encerrar(canal, 'coleta_concluida');
+        if (vencido && portas.decidir) {
+          resultados.push(`${canal}:sem_resposta`);
+          const escolha = await decidirPasso('prazo_vencido');
+          if (escolha?.tipo === 'escalar') return encerrar('analista', 'escalado_pelo_operador');
+          if (escolha?.tipo === 'aguardar') {
+            esperarAteMs = agora + escolha.minutos * 60_000;
+            esperaS = escolha.minutos * 60;
+            continue;
+          }
+          if (escolha?.tipo === 'canal') {
+            if (escolha.canal !== canal) await escalar(canal, escolha.canal, 'decisao_do_operador', []);
+            degrau = escolha.canal;
+            motivoDegrau = 'prazo_vencido';
+            break;
+          }
+        }
         if (passo.acao === 'encerrar') return encerrar(passo.para, passo.motivo);
         if (passo.acao === 'subir') {
           await escalar(canal, passo.para, passo.motivo, passo.pulos);

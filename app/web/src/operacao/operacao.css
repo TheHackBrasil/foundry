@@ -886,3 +886,25 @@
   flex: 0 0 7rem;
   font-variant-numeric: tabular-nums;
 }
+
+/* Spec 0019: motivo da decisão do agente na linha do tempo. */
+.op-racional {
+  margin: 0;
+  font-size: var(--fs-ui);
+  color: var(--text);
+  line-height: 1.45;
+}
+
+.op-admin-nivel {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.625rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.op-admin-nivel:has(input:checked) {
+  border-color: var(--change);
+  background: var(--change-bg);
+}

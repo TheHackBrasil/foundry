@@ -66,6 +66,17 @@ export function workspaceNaLista(lista: readonly string[], workspace: string): b
   return lista.includes(TODOS_WORKSPACES) || lista.includes(workspace);
 }
 
+// Nível de autonomia (spec 0019, RF4): 0, e-mail sozinho; 1, e-mail e
+// WhatsApp sozinhos; 2, todos os canais sozinhos dentro da política.
+export const NIVEL_AUTONOMIA_PADRAO = 2;
+
+export function saiSozinho(nivel: number | undefined, canal: CanalOperador): boolean {
+  const n = nivel ?? 0;
+  if (canal === 'email') return true;
+  if (canal === 'whatsapp') return n >= 1;
+  return n >= 2;
+}
+
 export interface ConfigPolitica {
   workspacesHabilitados: readonly string[]; // OPERADOR_WORKSPACES
   destinosPermitidos: readonly string[]; // OPERADOR_DESTINOS_PERMITIDOS, normalizados antes de comparar
@@ -73,6 +84,7 @@ export interface ConfigPolitica {
   tentativasPorDestinoDia: number;
   tetoCasoBrl: number;
   tetoDiaBrl: number;
+  nivelAutonomia?: number; // spec 0019; ausente vale 0 (comportamento da 0018)
 }
 
 // Padrao seguro: nenhum workspace nem destino habilitado, entao nada sai

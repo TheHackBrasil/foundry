@@ -4,29 +4,35 @@ Formato: `- [ ] TNNN [P] [USn] descrição: path: verificação`
 `[P]` = paralelizável · `[USn]` = história da spec · toda task tem path e
 verificação; nenhuma task sem os dois.
 
+Desvios registrados na implementação (27/11): o laço autônomo entrou no próprio
+`app/operador/fluxo/caso.ts` (T020 e T021), que já tem o passo de efeito, em vez
+de um `autonomo.ts` separado; a confiança composta ficou em
+`app/operador/agente/confianca.ts`. A T025 vale para a resposta de e-mail; na
+ligação, o alerta segue para a revisão como na 0018.
+
 ## Fase 0: Contrato
 
-- [ ] T001 [US1] schema da decisão (ação do RF2, argumentos por ação, motivo de até 200 caracteres) e validação que recusa ação fora da lista: `app/operador/agente/decisor.ts`: teste com ação inválida, argumento inválido e motivo longo
-- [ ] T002 [US3] classes do RF5 e eventos novos (`operador_decidiu`, `resposta_classificada`, `promessa_registrada`, `entrega_declarada`) nos tipos e na projeção: `app/shared/model.ts`, `app/shared/casos.ts`: `npm --prefix app test` e typecheck limpos
-- [ ] T003 [US2] nível de autonomia, e-mail do analista e hora do resumo nos ajustes do backoffice, com o nível 2 como padrão: `app/server/backoffice.ts`, `app/operador/politica.ts`: teste da rota com nível fora de 0 a 2 recusado
+- [x] T001 [US1] schema da decisão (ação do RF2, argumentos por ação, motivo de até 200 caracteres) e validação que recusa ação fora da lista: `app/operador/agente/decisor.ts`: teste com ação inválida, argumento inválido e motivo longo
+- [x] T002 [US3] classes do RF5 e eventos novos (`operador_decidiu`, `resposta_classificada`, `promessa_registrada`, `entrega_declarada`) nos tipos e na projeção: `app/shared/model.ts`, `app/shared/casos.ts`: `npm --prefix app test` e typecheck limpos
+- [x] T003 [US2] nível de autonomia, e-mail do analista e hora do resumo nos ajustes do backoffice, com o nível 2 como padrão: `app/server/backoffice.ts`, `app/operador/politica.ts`: teste da rota com nível fora de 0 a 2 recusado
 
 ## Fase 1: Fundação (funções puras)
 
-- [ ] T010 [P] [US4] parser determinístico de resposta: data (absoluta e relativa), status, peso e volumes: `app/operador/agente/parser-resposta.ts`: teste com as respostas das personas e frases reais da ligação de 27/11
-- [ ] T011 [P] [US4] confiança composta pelos cinco sinais do RF7: `app/operador/confianca.ts`: teste com cada sinal faltando
-- [ ] T012 [P] [US6] filtro de compromisso do RF9: `app/operador/agente/filtro-compromisso.ts`: teste com promessa de prazo, valor, pagamento, desconto e retorno barrados, e texto neutro liberado
-- [ ] T013 [P] [US3] classificador em duas camadas, regra para `alerta`, `pedido_de_compromisso` e `automatica`, Haiku para o resto: `app/operador/agente/classificador.ts`: teste das sete classes e de injeção de prompt
+- [x] T010 [P] [US4] parser determinístico de resposta: data (absoluta e relativa), status, peso e volumes: `app/operador/agente/parser-resposta.ts`: teste com as respostas das personas e frases reais da ligação de 27/11
+- [x] T011 [P] [US4] confiança composta pelos cinco sinais do RF7: `app/operador/confianca.ts`: teste com cada sinal faltando
+- [x] T012 [P] [US6] filtro de compromisso do RF9: `app/operador/agente/filtro-compromisso.ts`: teste com promessa de prazo, valor, pagamento, desconto e retorno barrados, e texto neutro liberado
+- [x] T013 [P] [US3] classificador em duas camadas, regra para `alerta`, `pedido_de_compromisso` e `automatica`, Haiku para o resto: `app/operador/agente/classificador.ts`: teste das sete classes e de injeção de prompt
 - [ ] T014 [US1] custo de IA (`UsoClaude`) somado aos contadores do teto por caso e por dia: `app/server/portas-operador.ts`, `app/operador/politica.ts`: teste do teto atingido só por custo de IA
 
 ## Fase 2: Fatia autônoma (MVP)
 
-- [ ] T020 [US1] passo de efeito da 0018 exportado para reuso, sem mudar o comportamento da escada: `app/operador/fluxo/caso.ts`: testes atuais da escada verdes
-- [ ] T021 [US1] laço autônomo no DBOS: ler caso, decidir, validar, política, efeito, `operador_decidiu`, esperar sinal ou prazo: `app/operador/fluxo/autonomo.ts`: teste no PGlite com Claude falso, nível 2 conclui sem clique
-- [ ] T022 [US2] escolha do fluxo pela política: nível e IA disponível vão para o autônomo; sem IA, escada da 0018 com `modo_degradado`: `app/operador/index.ts`: teste nível 0, nível 2 e sem chave
-- [ ] T023 [US3] resposta escrita passa por parser, classificador e confiança antes da revisão; forte entra direto; entrega vira `entrega_declarada`: `app/server/pipeline.ts`: teste da mesma resposta com e sem DKIM
+- [x] T020 [US1] passo de efeito da 0018 exportado para reuso, sem mudar o comportamento da escada: `app/operador/fluxo/caso.ts`: testes atuais da escada verdes
+- [x] T021 [US1] laço autônomo no DBOS: ler caso, decidir, validar, política, efeito, `operador_decidiu`, esperar sinal ou prazo: `app/operador/fluxo/autonomo.ts`: teste no PGlite com Claude falso, nível 2 conclui sem clique
+- [x] T022 [US2] escolha do fluxo pela política: nível e IA disponível vão para o autônomo; sem IA, escada da 0018 com `modo_degradado`: `app/operador/index.ts`: teste nível 0, nível 2 e sem chave
+- [x] T023 [US3] resposta escrita passa por parser, classificador e confiança antes da revisão; forte entra direto; entrega vira `entrega_declarada`: `app/server/pipeline.ts`: teste da mesma resposta com e sem DKIM
 - [ ] T024 [US3] `responder_na_conversa` no e-mail, na mesma thread da cobrança, com o filtro de compromisso antes do envio: `app/operador/canais/email.ts`: teste de Message-ID e filtro
-- [ ] T025 [US6] classe `alerta` e `pedido_de_compromisso` escalam na hora em qualquer nível: `app/operador/fluxo/autonomo.ts`: teste com "avaria" no nível 2
-- [ ] T026 [US1] linha do tempo mostra a decisão, a classe da resposta e os sinais da confiança: `app/web/src/operacao/LinhaTempoCaso.tsx`, `app/web/src/operacao/operador.ts`: teste de renderização e conferência na tela
+- [x] T025 [US6] classe `alerta` e `pedido_de_compromisso` escalam na hora em qualquer nível: `app/operador/fluxo/autonomo.ts`: teste com "avaria" no nível 2
+- [x] T026 [US1] linha do tempo mostra a decisão, a classe da resposta e os sinais da confiança: `app/web/src/operacao/LinhaTempoCaso.tsx`, `app/web/src/operacao/operador.ts`: teste de renderização e conferência na tela
 
 ## Fase 3: Proatividade e resumo
 

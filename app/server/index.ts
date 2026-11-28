@@ -57,7 +57,8 @@ import { assuntoECorpo, configCobrancaDoEnv, dentroDaJanela, enviarCobranca } fr
 import { configPendenciaDoEnv, detectarPendencias, iniciarTickPendencias } from './pendencia.js';
 import { assumirCasosPendentes, configOperadorDoEnv, registrarOperador, type AlvoOperador } from '../operador/index.js';
 import { criarCanalEmail } from '../operador/canais/email.js';
-import { criarClienteClaude, MODELO_EXTRACAO_PADRAO } from '../operador/agente/claude.js';
+import { criarClienteClaude, MODELO_AGENTE_PADRAO, MODELO_EXTRACAO_PADRAO } from '../operador/agente/claude.js';
+import { decidirProximaAcao, type ContextoDecisao } from '../operador/agente/decisor.js';
 import { extrairDeclaracaoEmail } from '../operador/agente/extracao.js';
 import { ConfigBackoffice, registrarRotasBackoffice } from './backoffice.js';
 import { portaEvidenciasDoStore, portasDoServidor, portasWebhookDoStore } from './portas-operador.js';
@@ -293,6 +294,7 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
       janelaInicio: opEnv.politica.janela.inicioHora,
       janelaFim: opEnv.politica.janela.fimHora,
       janelaTodosDias: false,
+      nivelAutonomia: opEnv.politica.nivelAutonomia ?? 2,
     },
   );
   await backoffice.carregar(store);
@@ -852,6 +854,7 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
             tetoCasoBrl: a.tetoCasoBrl,
             tetoDiaBrl: a.tetoDiaBrl,
             janela: { inicioHora: a.janelaInicio, fimHora: a.janelaFim, todosOsDias: a.janelaTodosDias },
+            nivelAutonomia: a.nivelAutonomia,
           });
           Object.assign(config.prazos, {
             emailH: a.prazoEmailMin / 60,
@@ -859,7 +862,17 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
             aprovacaoValidadeMin: a.validadeAprovacaoMin,
           });
         });
-        return portasDoServidor({
+        // Spec 0019: o Claude Opus decide a próxima ação; sem chave, a escada.
+        const clienteAgente = criarClienteClaude(
+          { apiKey: process.env['ANTHROPIC_API_KEY'], modelo: process.env['OPERADOR_MODELO_AGENTE'] },
+          MODELO_AGENTE_PADRAO,
+        );
+        const decidir = clienteAgente.disponibilidade.disponivel
+          ? { decidir: (ctx: ContextoDecisao) => decidirProximaAcao(clienteAgente, ctx) }
+          : {};
+        return {
+          ...decidir,
+          ...portasDoServidor({
           raiz: store,
           base,
           destinosPermitidos: () => backoffice.destinos(),
@@ -885,7 +898,8 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
               : {}),
           },
           aoEvento: (ev, ws) => canal.evento(ev, ws),
-        });
+        }),
+        };
       },
     }));
   // Fim da ligacao (T762): a Retell avisa por webhook assinado com a chave

@@ -470,3 +470,50 @@ describe('spec 0010: rotas /api/cobrancas', () => {
     expect(fila.some((i) => i['motivo'] === 'dkim_nao_verificado')).toBe(true);
   });
 });
+
+describe('spec 0019: resposta lida, classificada e com confiança composta', () => {
+  const MSG = '<cobranca-0019@foundry.dev>';
+  const hoje = () => '2026-01-20';
+  const extrator = async () => ({ campos: { previsaoEntrega: '2026-02-01', status: 'em_transito' as const }, confianca: 0.8 });
+
+  async function cenario(workspace: string) {
+    const store = await storeNova(workspace);
+    await contatoEmail(store);
+    const r = await criarCobrancaParaPendencia(store, CHAVE, 72);
+    await store.atualizarCobranca(r.cobranca.id, { status: 'enviada', messageId: MSG });
+    return store;
+  }
+
+  it('forte (cinco sinais) entra sem revisão e acorda o operador', async () => {
+    const store = await cenario('ws-0019-forte');
+    const raw = await assinarDkim(emlResposta({ inReplyTo: MSG, corpo: 'Entrega prevista para 01/02/2026, em transito.' }));
+    expect(await processarRespostaEml(store, new CanalSSE(), raw, await extrairEml(raw), { extrator, resolverDkim, hoje })).toBe(true);
+    const evs = await store.eventosDoPedido(CHAVE);
+    const lida = evs.find((e) => e.tipo === 'resposta_classificada')!;
+    expect(lida.payload).toMatchObject({ classe: 'status', forte: true, sinais: ['dkim', 'conversa', 'remetente', 'schema', 'concordancia'] });
+    expect(evs.some((e) => e.tipo === 'status_declarado')).toBe(true);
+    expect(await store.listarRevisao()).toHaveLength(0);
+    expect(await store.sinaisOperadorPendentes(CHAVE)).toHaveLength(1);
+  });
+
+  it('alerta escala para a revisão sem virar declaração', async () => {
+    const store = await cenario('ws-0019-alerta');
+    const raw = await assinarDkim(emlResposta({ inReplyTo: MSG, corpo: 'A carga chegou avariada, duas caixas amassadas.' }));
+    await processarRespostaEml(store, new CanalSSE(), raw, await extrairEml(raw), { extrator, resolverDkim, hoje });
+    const evs = await store.eventosDoPedido(CHAVE);
+    expect(evs.find((e) => e.tipo === 'resposta_classificada')!.payload).toMatchObject({ classe: 'alerta' });
+    expect(evs.some((e) => e.tipo === 'status_declarado')).toBe(false);
+    const fila = await store.listarRevisao();
+    expect(fila.map((i) => (i as { motivo?: unknown }).motivo)).toContain('escalado_alerta');
+  });
+
+  it('sem assinatura a mesma resposta vai para a revisão', async () => {
+    const store = await cenario('ws-0019-sem-dkim');
+    const raw = emlResposta({ inReplyTo: MSG, corpo: 'Entrega prevista para 01/02/2026, em transito.' });
+    await processarRespostaEml(store, new CanalSSE(), raw, await extrairEml(raw), { extrator, resolverDkim, hoje });
+    const evs = await store.eventosDoPedido(CHAVE);
+    expect(evs.find((e) => e.tipo === 'resposta_classificada')!.payload).toMatchObject({ classe: 'status', forte: false });
+    expect(evs.some((e) => e.tipo === 'status_declarado')).toBe(false);
+    expect(await store.listarRevisao()).toHaveLength(1);
+  });
+});

@@ -7,7 +7,19 @@ import { useId, useState, type FormEvent } from 'react';
 import { ErroApi } from '../api.ts';
 import { lerConfigAdmin, salvarConfigAdmin, type AjustesAdmin, type ConfigAdmin } from './api.ts';
 
-type CampoNumero = Exclude<keyof AjustesAdmin, 'janelaTodosDias'>;
+type CampoNumero = Exclude<keyof AjustesAdmin, 'janelaTodosDias' | 'nivelAutonomia'>;
+
+// Spec 0019: o quanto o operador faz sozinho. Compromisso, alerta e número
+// fora da lista vão ao analista em qualquer nível.
+const NIVEIS_AUTONOMIA: Array<{ nivel: number; rotulo: string; ajuda: string }> = [
+  { nivel: 0, rotulo: 'Nível 0: só o e-mail sai sozinho', ajuda: 'WhatsApp e ligação esperam a sua aprovação em cada caso.' },
+  { nivel: 1, rotulo: 'Nível 1: e-mail e WhatsApp sozinhos', ajuda: 'A ligação espera a sua aprovação.' },
+  {
+    nivel: 2,
+    rotulo: 'Nível 2: autônomo',
+    ajuda: 'O operador decide o canal e o momento e age sozinho dentro dos limites desta página. O motivo de cada decisão aparece na linha do tempo do caso.',
+  },
+];
 
 // Cada ajuste com rótulo, unidade, limites e o que muda na prática.
 const CAMPOS_AJUSTE: Array<{ chave: CampoNumero; rotulo: string; unidade: string; min: number; max: number; ajuda: string }> = [
@@ -258,6 +270,40 @@ export function PaginaAdmin() {
             </div>
             <p className="meta">Casos em andamento que já iam ligar voltam para o analista se a lista mudar no meio.</p>
           </section>
+
+          {ajustes && (
+            <section className="op-admin-cartao" aria-labelledby="admin-autonomia-t">
+              <h2 id="admin-autonomia-t" className="op-col-t">
+                Autonomia do operador
+              </h2>
+              <p className="meta">
+                Em qualquer nível, ficam com uma pessoa: compromisso (prazo, multa, pagamento, desconto), alertas
+                (avaria, sinistro, recusa, carga retida) e números fora da lista. Vale para casos acionados depois de
+                salvar.
+              </p>
+              <div role="radiogroup" aria-labelledby="admin-autonomia-t" className="op-admin-ajustes">
+                {NIVEIS_AUTONOMIA.map((n) => (
+                  <label key={n.nivel} className="op-admin-nivel">
+                    <span className="op-check">
+                      <input
+                        type="radio"
+                        name="nivel-autonomia"
+                        checked={ajustes.nivelAutonomia === n.nivel}
+                        onChange={() => setAjustes({ ...ajustes, nivelAutonomia: n.nivel })}
+                      />
+                      <span className="op-acao-t">{n.rotulo}</span>
+                    </span>
+                    <span className="meta">{n.ajuda}</span>
+                  </label>
+                ))}
+              </div>
+              <div className="op-admin-linha">
+                <button type="button" className="botao" disabled={ocupado || !ajustesMudaram} onClick={() => void salvarAjustes()}>
+                  Salvar autonomia
+                </button>
+              </div>
+            </section>
+          )}
 
           {ajustes && (
             <section className="op-admin-cartao" aria-labelledby="admin-ajustes-t">

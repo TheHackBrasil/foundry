@@ -19,6 +19,7 @@ const AJUSTES: AjustesOperador = {
   janelaInicio: 8,
   janelaFim: 18,
   janelaTodosDias: false,
+  nivelAutonomia: 2,
 };
 
 describe('normalizarLista', () => {
@@ -88,5 +89,13 @@ describe('ajustes do operador', () => {
     const ruim = await app.inject({ method: 'PUT', url: '/api/admin/config', headers: auth, payload: { ajustes: { tentativasDia: 99 } } });
     expect(ruim.statusCode).toBe(400);
     await app.close();
+  });
+});
+
+describe('nível de autonomia (0019)', () => {
+  it('aceita 0, 1 e 2 e recusa fora disso ou fracionado', () => {
+    expect(validarAjustes(AJUSTES, { nivelAutonomia: 0 })).toMatchObject({ ok: true, ajustes: { nivelAutonomia: 0 } });
+    expect(validarAjustes(AJUSTES, { nivelAutonomia: 3 })).toMatchObject({ ok: false });
+    expect(validarAjustes(AJUSTES, { nivelAutonomia: 1.5 })).toMatchObject({ ok: false });
   });
 });

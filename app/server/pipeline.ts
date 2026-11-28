@@ -5,6 +5,9 @@
 // bootstrap da agenda por fone fiscal (T142). Todos degradam: sem LLM,
 // sem provedora ou sem env, o fluxo fica igual ao da spec 0004.
 
+import { classificarResposta, CLASSES_QUE_ESCALAM } from '../operador/agente/classificador.js';
+import { avaliarConfianca, enderecoDe, NOMES_SINAIS } from '../operador/agente/confianca.js';
+import { concordam, lerRespostaTransportadora } from '../operador/agente/parser-resposta.js';
 import { createHash, randomUUID } from 'node:crypto';
 import Papa from 'papaparse';
 import { fechamentosDoMotor } from '../shared/casos.js';
@@ -292,6 +295,7 @@ async function extrairCamposDeclarados(corpo: string): Promise<ExtracaoDeclarada
 }
 
 export interface DepsResposta {
+  hoje?: () => string; // YYYY-MM-DD no fuso do operador (teste injeta)
   extrator?: (corpo: string) => Promise<ExtracaoDeclarada | null>;
   resolverDkim?: ResolverDns;
   // Caixa IMAP do sistema (spec 0017, RF27): casa cobranca de qualquer
@@ -308,20 +312,20 @@ async function cobrancaDaResposta(
   store: LedgerStore,
   lido: EmlLido,
   global: boolean,
-): Promise<{ alvo: LedgerStore; cobranca: Cobranca | null; pedidoId: string } | null> {
+): Promise<{ alvo: LedgerStore; cobranca: Cobranca | null; pedidoId: string; porReferencia: boolean } | null> {
   const cab = lido.cabecalho;
   for (const ref of [cab.inReplyTo, ...cab.references].filter((s): s is string => !!s)) {
     const cobranca = await cobrancaDaReferencia(store, ref, global ? 'todos' : 'workspace');
     if (cobranca) {
       const alvo = cobranca.workspaceId === store.workspace ? store : store.paraWorkspace(cobranca.workspaceId);
-      return { alvo, cobranca, pedidoId: cobranca.pedidoId };
+      return { alvo, cobranca, pedidoId: cobranca.pedidoId, porReferencia: true };
     }
   }
   if (global) return null;
   const chave = RE_CHAVE_44.exec(`${cab.assunto ?? ''}\n${lido.corpo}`)?.[0];
   if (!chave || !(await store.pedidoExiste(chave))) return null;
   const cobranca = await store.cobrancaAbertaDoPedido(chave);
-  return cobranca ? { alvo: store, cobranca, pedidoId: chave } : null;
+  return cobranca ? { alvo: store, cobranca, pedidoId: chave, porReferencia: false } : null;
 }
 
 // Devolve true quando o .eml e resposta de cobranca nossa (claim gravado ou
@@ -342,7 +346,7 @@ export async function processarRespostaEml(
   // claim nem revisao. A escada segue pelo timeout normal.
   if (cab.automatica) return true;
   // Daqui em diante tudo grava no workspace dono da cobranca.
-  const { alvo: store, cobranca, pedidoId } = achada;
+  const { alvo: store, cobranca, pedidoId, porReferencia } = achada;
 
   const emlHash = createHash('sha256').update(raw).digest('hex');
   await store.guardarEvidencia(emlHash, 'eml', raw);
@@ -373,6 +377,52 @@ export async function processarRespostaEml(
     dados,
     confianca,
   };
+
+  // Spec 0019 (RF5, RF7, RF8): leitura por regra, classe da resposta e
+  // confiança composta por sinais, antes de decidir entre gravar e revisar.
+  const hoje = deps.hoje?.() ?? new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+  const leitura = lerRespostaTransportadora(lido.corpo, hoje);
+  const classe = classificarResposta({ texto: lido.corpo, leitura, ...(extraido ? { extraido: extraido.campos } : {}) });
+  const conf = avaliarConfianca({
+    dkim: dkim.resultado === 'pass',
+    conversa: porReferencia,
+    remetente: !!cobranca?.destinatario && enderecoDe(cab.remetente) === enderecoDe(cobranca.destinatario),
+    schema: !!extraido && Object.keys(doc.campos).length > 0,
+    concordancia: concordam(leitura.campos, doc.campos),
+  });
+  await store.append(pedidoId, 'resposta_classificada', {
+    ...(cobranca?.casoId ? { casoId: cobranca.casoId } : {}),
+    ...(cobranca ? { cobrancaId: cobranca.id } : {}),
+    canal: 'email',
+    classe: classe.classe,
+    motivo: classe.motivo,
+    sinais: NOMES_SINAIS.filter((s) => conf.sinais[s]),
+    forte: conf.forte,
+  });
+  if (CLASSES_QUE_ESCALAM.has(classe.classe)) {
+    await store.enfileirarRevisao('imap', `escalado_${classe.classe}`, {
+      pedidoId,
+      docTipo: 'status_declarado',
+      fonte: 'email_transportadora',
+      campos: doc.campos,
+      dados: { ...doc.dados, classe: classe.classe },
+      confianca,
+    });
+    return true;
+  }
+  if (conf.forte && classe.classe === 'status') {
+    // Declaração forte entra sem revisão (o número da IA não decide; os
+    // cinco sinais decidem) e acorda o operador como a aprovação faria.
+    const r = await processarDoc(store, canal, { ...doc, confianca: Math.max(confianca, 0.95), dados: { ...doc.dados, confiancaComposta: 'forte' } });
+    const declarada = r.eventos.find((e) => e.tipo === 'status_declarado');
+    if (declarada?.seq !== undefined) {
+      // Sem item de revisão: o sinal usa o seq da declaração, negativo, para
+      // não colidir com id de revisão no índice único.
+      await store.registrarSinalOperador(pedidoId, -declarada.seq, 'email_transportadora', declarada.seq);
+      avisarOperador({ workspaceId: store.workspace, pedidoId, revisaoId: -declarada.seq, fonte: 'email_transportadora' });
+    }
+    return true;
+  }
   if (!extraido || confianca < CONFIANCA_MIN_CLAIM || Object.keys(doc.campos).length === 0) {
     const motivo =
       dkim.resultado !== 'pass'

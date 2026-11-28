@@ -445,6 +445,13 @@ export interface ItemLinhaTempo {
   fonte?: FonteDocumento;
   campos?: CamposObservados;
   confianca?: number;
+  // Spec 0019: motivo da decisão do agente (frase curta, sem dado pessoal),
+  // classe da resposta e os sinais da confiança composta presentes.
+  racional?: string;
+  acao?: string;
+  classe?: string;
+  sinais?: string[];
+  forte?: boolean;
 }
 
 const FONTES_DECLARACAO: ReadonlySet<string> = new Set<FonteDocumento>([
@@ -469,6 +476,8 @@ const CATEGORIA_OPERADOR: Partial<Record<Evento['tipo'], CategoriaLinhaTempo>> =
   contato_incerto: 'tentativa',
   contato_falhou: 'tentativa',
   ligacao_concluida: 'evidencia',
+  operador_decidiu: 'operador',
+  resposta_classificada: 'evidencia',
 };
 
 function camposDeclarados(v: unknown): CamposObservados | undefined {
@@ -569,7 +578,21 @@ export function linhaDoTempoCaso(eventos: readonly Evento[], casoId: string): It
       ...(numero(p.custoEstimadoBrl) !== undefined ? { custoEstimadoBrl: numero(p.custoEstimadoBrl)! } : {}),
       ...(numero(p.custoBrl) !== undefined ? { custoBrl: numero(p.custoBrl)! } : {}),
       ...(hs ? { hashes: hs } : {}),
+      ...extrasAutonomo(ev.payload),
     });
   }
   return out;
+}
+
+// Campos da spec 0019 no item da linha do tempo.
+function extrasAutonomo(payload: unknown): Partial<ItemLinhaTempo> {
+  const p = (payload ?? {}) as Record<string, unknown>;
+  const sinais = Array.isArray(p['sinais']) ? p['sinais'].filter((s): s is string => typeof s === 'string' && /^[a-z_]{1,24}$/.test(s)) : [];
+  return {
+    ...(texto(p['racional']) ? { racional: texto(p['racional'])! } : {}),
+    ...(codigo(p['acao']) ? { acao: codigo(p['acao'])! } : {}),
+    ...(codigo(p['classe']) ? { classe: codigo(p['classe'])! } : {}),
+    ...(sinais.length ? { sinais } : {}),
+    ...(typeof p['forte'] === 'boolean' ? { forte: p['forte'] } : {}),
+  };
 }
