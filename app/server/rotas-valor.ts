@@ -515,7 +515,9 @@ export function registrarRotasValor(app: FastifyInstance, ctx: Ctx): void {
     if (!(await ctx.store.paraWorkspace(req.workspace).pedidoExiste(pedidoId))) throw new ErroRequisicao(404, 'pedido não encontrado');
     const valor = ctx.valorStore.paraWorkspace(req.workspace);
     if (!(await valor.viagem(req.params.id))) throw new ErroRequisicao(404, 'viagem não encontrada');
-    const ok = await valor.associarCarga(req.params.id, pedidoId, valorString(req.body?.chaveNfe));
+    const chaveNfe = valorString(req.body?.chaveNfe);
+    if (chaveNfe && !/^\d{44}$/.test(chaveNfe)) throw new ErroRequisicao(422, 'chaveNfe deve ter 44 dígitos para permitir matching forte');
+    const ok = await valor.associarCarga(req.params.id, pedidoId, chaveNfe);
     if (!ok) throw new ErroRequisicao(404, 'viagem não encontrada');
     await ctx.store.paraWorkspace(req.workspace).append(pedidoId, 'carga_associada', { viagemId: req.params.id, ...(valorString(req.body?.chaveNfe) ? { chaveNfe: valorString(req.body?.chaveNfe) } : {}) });
     return { ok: true };
@@ -529,6 +531,8 @@ export function registrarRotasValor(app: FastifyInstance, ctx: Ctx): void {
     const ledger = ctx.store.paraWorkspace(req.workspace);
     const r = await solicitarPosicaoViagem(ledger, req.params.id);
     if (r.status === 'erro') {
+      if (r.motivo === 'envio_em_andamento') throw new ErroRequisicao(409, 'já existe envio desta viagem em andamento; aguarde a confirmação antes de reenviar');
+      if (r.motivo === 'carga_sem_chave_nfe') throw new ErroRequisicao(422, 'toda carga da viagem precisa de chave NF-e válida de 44 dígitos antes da solicitação agrupada');
       throw new ErroRequisicao(r.motivo === 'viagem_sem_cargas' ? 422 : 404, r.motivo === 'viagem_sem_cargas' ? 'viagem sem cargas associadas' : 'viagem não encontrada');
     }
     return {

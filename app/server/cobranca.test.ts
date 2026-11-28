@@ -100,6 +100,19 @@ async function contatoEmail(store: LedgerStore) {
   });
 }
 
+// Falha injetada no append dentro da transacao de confirmacao: o update de
+// status precisa voltar junto, deixando o envio incerto em vez de meio aceito.
+class StoreQuebraAppend extends LedgerStore {
+  override async transaction<T>(fn: (store: LedgerStore) => Promise<T>): Promise<T> {
+    return super.transaction(async (txStore) => {
+      txStore.append = async () => {
+        throw new Error('falha injetada depois do aceite SMTP');
+      };
+      return fn(txStore);
+    });
+  }
+}
+
 describe('spec 0010: ciclo de vida da cobranca', () => {
   it('nasce pendente com destinatario da agenda e e idempotente por pedido', async () => {
     const store = await storeNova('ws-cob-1');
@@ -156,6 +169,34 @@ describe('spec 0010: ciclo de vida da cobranca', () => {
       delete process.env['SMTP_HOST'];
       delete process.env['SMTP_FROM'];
     }
+  });
+
+  it('falha no append da confirmacao nao deixa cobranca enviada sem fato no ledger', async () => {
+    const db = await createLiteDb();
+    const store = new StoreQuebraAppend(db, 'ws-cob-atomica');
+    await store.init();
+    await store.append(CHAVE, 'nfe', {
+      fonte: 'nfe',
+      campos: { status: 'emitida', previsaoEntrega: '2026-01-30' },
+      dados: {},
+    });
+    await contatoEmail(store);
+    const { cobranca } = await criarCobrancaParaPendencia(store, CHAVE, 72);
+    const remetenteFalso: Remetente = { async enviar() {} };
+
+    process.env['SMTP_HOST'] = 'smtp.teste.dev';
+    process.env['SMTP_FROM'] = 'sistema@foundry.dev';
+    try {
+      await expect(enviarCobranca(store, cobranca, remetenteFalso)).rejects.toThrow('falha injetada depois do aceite SMTP');
+    } finally {
+      delete process.env['SMTP_HOST'];
+      delete process.env['SMTP_FROM'];
+    }
+
+    const atual = (await store.cobrancaPorId(cobranca.id))!;
+    expect(atual.status).toBe('pendente');
+    expect(atual.messageId).toBeTruthy();
+    expect(await store.enviosDaCobranca(cobranca)).toBe(0);
   });
 
   it('janela anti-spam usa o ultimo envio', () => {

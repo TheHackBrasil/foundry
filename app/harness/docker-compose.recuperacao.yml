@@ -1,0 +1,19 @@
+# Postgres descartavel da demonstracao de recuperacao DBOS/SMTP (spec 0021).
+# Porta 5447 evita colisao com o compose principal e com outros bancos locais.
+services:
+  postgres-evals-recuperacao:
+    image: postgres:17-alpine
+    container_name: foundry-pg-evals
+    environment:
+      POSTGRES_USER: foundry
+      POSTGRES_PASSWORD: foundry
+      POSTGRES_DB: foundry
+    ports:
+      - "127.0.0.1:5447:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U foundry -d foundry"]
+      interval: 5s
+      timeout: 3s
+      retries: 10

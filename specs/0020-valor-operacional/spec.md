@@ -1,6 +1,6 @@
 # Spec 0020: valor operacional e experiência Forseti
 
-**Status:** aprovada
+**Status:** entregue
 **Origem:** pedido do usuário em 27/11, relatado em `/tmp/foundry-devin-valor-brief.md`, e direção externa em `/tmp/foundry-devin-valor-direcao.md`
 **Data:** 2026-11-27
 

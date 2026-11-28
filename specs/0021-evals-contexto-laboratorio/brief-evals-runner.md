@@ -28,3 +28,48 @@ Sem push, merge, deploy, contatos reais, banco de produção ou segredos. Não i
 
 ## Decisões da frente
 
+D: corpus versionado em fonte TypeScript (`corpus/casos.ts`) com artefato
+`corpus.v1.json` gerado deterministicamente e checagem de sincronia na CLI
+(`npx tsx harness/evals/cli.ts corpus`). R: o fonte tipado valida em
+compile time e o artefato versionado ancora o hash que o relatório exige.
+
+D: cenário montado pelo caminho real do produto (PGlite isolado por
+tentativa, `LedgerStore`, mandato `propagar` determinístico), sem harness
+paralelo de escrita; o único desvio controlado é o servidor loopback que
+substitui Nvoip/webhook e captura os POSTs. R: RF3 e a regra de ouro da
+spec: medir o agente que existe, não um agente de eval.
+
+D: concorrência declarada e aplicada como 1 sempre. R: a env de canal é
+global de processo e a atribuição de efeitos exige uma tentativa ativa por
+vez; a limitação fica registrada no relatório em vez de escondida.
+
+D: chamadas internas de LLM fora do loop do agente (textoParaTarefa de
+nvoip.ts usa chatJson direto) medidas pelo ouvinte de módulo de llm.ts com
+filtro por função, reportadas em `chamadasLlmInternas`/`tokensInternos*` e
+somadas no custo; o endurecimento de limite não as cobre e a lacuna fica
+declarada no README. R: medir sem alterar comportamento do produto é
+possível pela telemetria que já existia; interromper exigiria mexer em
+código fora da frente.
+
+D: relatório de indisponibilidade sai com `llmReal: false` e classificação
+`indisponibilidade`. R: nenhuma chamada real aconteceu, e o booleano falso
+impede leitura como benchmark mesmo sob filtro por llmReal.
+
+D: validação de oracle em duas camadas, estática no corpus (esperado
+público e cenário não carregam folhas do estadoPrivado, salvo o que já é
+observável pelo cenário) e dinâmica em execução (varredura das mensagens
+finais à LLM, vazamento vira erro estrutural próprio). R: RF8/RF9 exigem
+que oracle nunca entre em prompt nem em relatório público.
+
+D: testes da frente com config própria (`harness/evals/vitest.config.ts`),
+porque o tsconfig e o vitest.config raiz do app não cobrem `harness/`;
+typecheck dedicado em `harness/evals/tsconfig.json`. R: a frente não pode
+editar configs fora dos seus paths.
+
+Skills aplicadas: `llm-evaluation` (smoke antes da matriz, repetições sem
+alegação estatística, baseline/candidato, provenance no envelope, graders
+determinísticos) e `typescript-clean-code` (módulos pequenos, tipos
+discriminados para critérios, funções puras em construção/grading/agregação,
+sem `any`); `typescript-unit-testing` indisponível neste ambiente, padrão
+de testes copiado dos testes existentes do repo.
+

@@ -447,6 +447,28 @@ describe('api de decisoes, dossie, transportadoras e fila', () => {
     expect((individual.json() as { codigo?: string }).codigo).toBe('cobranca_em_viagem');
   });
 
+  it('associação de carga recusa chaveNfe inválida e não deixa pseudo-chave persistir', async () => {
+    const transp = await app.inject({ method: 'POST', url: '/api/transportadoras', payload: { nome: 'Transp Chave' } });
+    const transportadoraId = (transp.json() as { transportadora: { id: string } }).transportadora.id;
+    const viagemResp = await app.inject({ method: 'POST', url: '/api/viagens', payload: { transportadoraId, codigo: 'VJ-CHAVE', tipo: 'viagem' } });
+    const viagemId = (viagemResp.json() as { viagem: { id: string } }).viagem.id;
+
+    const invalida = await app.inject({ method: 'POST', url: `/api/viagens/${viagemId}/cargas`, payload: { pedidoId: PEDIDO, chaveNfe: 'abc' } });
+    expect(invalida.statusCode).toBe(422);
+    const curta = await app.inject({ method: 'POST', url: `/api/viagens/${viagemId}/cargas`, payload: { pedidoId: PEDIDO, chaveNfe: '3526' } });
+    expect(curta.statusCode).toBe(422);
+    // A recusa acontece antes de qualquer persistencia: nada foi associado.
+    const estado = await app.inject({ method: 'GET', url: `/api/viagens/${viagemId}/solicitacoes` });
+    expect((estado.json() as { cargas: unknown[] }).cargas).toHaveLength(0);
+
+    const valida = await app.inject({ method: 'POST', url: `/api/viagens/${viagemId}/cargas`, payload: { pedidoId: PEDIDO, chaveNfe: PEDIDO2 } });
+    expect(valida.statusCode).toBe(200);
+    const depois = await app.inject({ method: 'GET', url: `/api/viagens/${viagemId}/solicitacoes` });
+    const cargas = (depois.json() as { cargas: Array<{ pedidoId: string; chaveNfe: string | null }> }).cargas;
+    expect(cargas).toHaveLength(1);
+    expect(cargas[0]!.chaveNfe).toBe(PEDIDO2);
+  });
+
   it('fila expõe motivo, CTA e aviso de configuração consolidado', async () => {
     await store.append(PEDIDO, 'pendencia_aberta', { motivo: 'sem_atualizacao', detalhe: 'fila' });
     await store.criarCobrancaPendente(PEDIDO, null, null, new Date(Date.now() + 3600_000), `${PEDIDO}:2`);

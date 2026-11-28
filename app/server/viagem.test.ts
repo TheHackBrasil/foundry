@@ -8,7 +8,7 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { dkimSign } from 'mailauth';
-import { enviarCobranca, enviarSolicitacaoViagem, messageIdDaSolicitacaoViagem, prepararSolicitacaoViagem, solicitarPosicaoViagem } from './cobranca.js';
+import { assuntoECorpoViagem, enviarCobranca, enviarSolicitacaoViagem, messageIdDaSolicitacaoViagem, prepararSolicitacaoViagem, solicitarPosicaoViagem } from './cobranca.js';
 import { createLiteDb } from './db.js';
 import { extrairEml } from './ingest/eml.js';
 import { processarRespostaEml } from './pipeline.js';
@@ -217,6 +217,206 @@ describe('spec 0020 RF33: envio agrupado por viagem', () => {
     if (executadas[0]?.status !== 'executada') throw new Error('envio vencedor ausente');
     expect((await c.valor.solicitacaoViagem(executadas[0].solicitacao.id))!.tentativas).toBe(1);
     expect((await c.valor.solicitacoesDaViagem(c.viagem.id))).toHaveLength(1);
+  });
+
+  it('carga nova durante SMTP em voo nao duplica envio nem quebra a confirmacao', async () => {
+    const c = await cenario('ws-viagem-carga-durante-smtp');
+    const enviadas: Array<{ para: string; assunto: string; corpo: string; messageId?: string }> = [];
+    let liberarSmtp!: () => void;
+    let marcarSmtp!: () => void;
+    const portao = new Promise<void>((resolve) => { liberarSmtp = resolve; });
+    const smtpEntrou = new Promise<void>((resolve) => { marcarSmtp = resolve; });
+    const remetenteTravado: Remetente = {
+      async enviar(m) {
+        marcarSmtp();
+        await portao;
+        enviadas.push(m);
+      },
+    };
+
+    const primeiro = solicitarPosicaoViagem(c.store, c.viagem.id, { remetente: remetenteTravado, smtp: smtpTeste });
+    await smtpEntrou;
+    await c.store.append(CHAVE_C, 'nfe', { fonte: 'nfe', campos: { status: 'emitida' }, dados: {} });
+    await c.valor.associarCarga(c.viagem.id, CHAVE_C, CHAVE_C);
+    const durante = await solicitarPosicaoViagem(c.store, c.viagem.id, { remetente: remetenteTravado, smtp: smtpTeste });
+    expect(durante.status).toBe('erro');
+    if (durante.status !== 'erro') throw new Error('corrida durante SMTP nao foi rejeitada');
+    expect(durante.motivo).toBe('envio_em_andamento');
+
+    liberarSmtp();
+    const r1 = await primeiro;
+    expect(r1.status).toBe('executada');
+    if (r1.status !== 'executada') throw new Error('primeiro envio nao confirmou');
+    expect(r1.ok).toBe(true);
+    expect(enviadas).toHaveLength(1);
+    expect(enviadas[0]!.corpo).not.toContain(`chave:${CHAVE_C}`);
+    expect((await c.valor.solicitacoesDaViagem(c.viagem.id))).toHaveLength(1);
+
+    const depois = await solicitarPosicaoViagem(c.store, c.viagem.id, { remetente: remetenteFalso(enviadas), smtp: smtpTeste, intervaloHoras: 0 });
+    expect(depois.status).toBe('executada');
+    if (depois.status !== 'executada') throw new Error('nova solicitacao apos confirmacao falhou');
+    expect(depois.ok).toBe(true);
+    expect(enviadas).toHaveLength(2);
+    expect(enviadas[1]!.corpo).toContain(`chave:${CHAVE_C}`);
+    expect(enviadas[1]!.messageId).not.toBe(enviadas[0]!.messageId);
+    const sols = await c.valor.solicitacoesDaViagem(c.viagem.id);
+    expect(sols).toHaveLength(2);
+    expect(sols.filter((s) => s.status === 'enviada')).toHaveLength(1);
+    expect(sols.filter((s) => s.status === 'encerrada')).toHaveLength(1);
+  });
+
+  it('carga sem chave NF-e valida nao vira pseudo referencia forte', async () => {
+    const c = await cenario('ws-viagem-chave-ausente');
+    await c.store.append('BR-7731', 'nfe', { fonte: 'nfe', campos: { status: 'emitida' }, dados: {} });
+    await c.valor.associarCarga(c.viagem.id, 'BR-7731', null);
+    const enviadas: Array<{ para: string; assunto: string; corpo: string; messageId?: string }> = [];
+
+    const r = await solicitarPosicaoViagem(c.store, c.viagem.id, { remetente: remetenteFalso(enviadas), smtp: smtpTeste });
+    expect(r.status).toBe('erro');
+    if (r.status !== 'erro') throw new Error('solicitacao sem chave foi aceita');
+    expect(r.motivo).toBe('carga_sem_chave_nfe');
+    expect(enviadas).toHaveLength(0);
+  });
+
+  it('nem chave invalida nem identificador interno viram pseudo-chave no texto da mensagem', () => {
+    const invalida = assuntoECorpoViagem({ codigo: 'V-9', tipo: 'viagem' }, [{ pedidoId: 'BR-7731', chaveNfe: 'abc' }]);
+    expect(invalida.corpo).not.toContain('chave:abc');
+    expect(invalida.corpo).not.toContain('chave:BR-7731');
+    const ausente = assuntoECorpoViagem({ codigo: 'V-9', tipo: 'viagem' }, [
+      { pedidoId: 'BR-7731', chaveNfe: null },
+      { pedidoId: CHAVE_A, chaveNfe: CHAVE_A },
+    ]);
+    expect(ausente.corpo).not.toContain('chave:BR-7731');
+    expect(ausente.corpo).toContain(`chave:${CHAVE_A}`);
+    // Chave de 44 digitos valida na associacao e usada mesmo quando o pedidoId e interno.
+    const forte = assuntoECorpoViagem({ codigo: 'V-9', tipo: 'viagem' }, [{ pedidoId: 'BR-7731', chaveNfe: CHAVE_B }]);
+    expect(forte.corpo).toContain(`chave:${CHAVE_B}`);
+  });
+
+  it('carga corrigida com chave valida destrava a solicitacao e sai com a referencia forte', async () => {
+    const c = await cenario('ws-viagem-chave-corrigida');
+    await c.store.append('BR-7731', 'nfe', { fonte: 'nfe', campos: { status: 'emitida' }, dados: {} });
+    await c.valor.associarCarga(c.viagem.id, 'BR-7731', null);
+    const enviadas: Array<{ para: string; assunto: string; corpo: string; messageId?: string }> = [];
+
+    const bloqueada = await solicitarPosicaoViagem(c.store, c.viagem.id, { remetente: remetenteFalso(enviadas), smtp: smtpTeste });
+    expect(bloqueada.status).toBe('erro');
+
+    // A recusa nao congela a thread: corrigida a associacao, o envio sai na
+    // mesma thread aberta e a carga entra pela chave forte de verdade.
+    await c.valor.associarCarga(c.viagem.id, 'BR-7731', CHAVE_C);
+    const r = await solicitarPosicaoViagem(c.store, c.viagem.id, { remetente: remetenteFalso(enviadas), smtp: smtpTeste });
+    expect(r.status).toBe('executada');
+    if (r.status !== 'executada') throw new Error('solicitacao corrigida falhou');
+    expect(r.ok).toBe(true);
+    expect(enviadas).toHaveLength(1);
+    expect(enviadas[0]!.corpo).toContain(`chave:${CHAVE_C}`);
+    expect(enviadas[0]!.corpo).not.toContain('chave:BR-7731');
+  });
+
+  it('retry do mesmo recorte apos falha de SMTP repete Message-ID e corpo', async () => {
+    const c = await cenario('ws-viagem-retry-msgid');
+    const enviadas: Array<{ para: string; assunto: string; corpo: string; messageId?: string }> = [];
+    const remetenteFalho: Remetente = {
+      async enviar() {
+        throw new Error('smtp fora do ar');
+      },
+    };
+
+    const primeira = await solicitarPosicaoViagem(c.store, c.viagem.id, { remetente: remetenteFalho, smtp: smtpTeste });
+    expect(primeira.status).toBe('executada');
+    if (primeira.status !== 'executada') throw new Error('primeira tentativa quebrou');
+    expect(primeira.ok).toBe(false);
+    expect(enviadas).toHaveLength(0);
+    const antes = (await c.valor.solicitacaoViagem(primeira.solicitacao.id))!;
+    expect(antes.status).toBe('pendente_envio');
+    expect(antes.tentativas).toBe(0);
+    expect(antes.messageId).toBeTruthy();
+
+    const retry = await solicitarPosicaoViagem(c.store, c.viagem.id, { remetente: remetenteFalso(enviadas), smtp: smtpTeste });
+    expect(retry.status).toBe('executada');
+    if (retry.status !== 'executada') throw new Error('retry quebrou');
+    expect(retry.ok).toBe(true);
+    // Falha antes da confirmacao nao incrementa tentativa: a mesma tentativa
+    // deriva o mesmo Message-ID e o corpo cobre o mesmo recorte, entao um
+    // envio ambiguo e deduplicado no servidor de destino.
+    expect(retry.solicitacao.id).toBe(primeira.solicitacao.id);
+    expect(enviadas).toHaveLength(1);
+    expect(enviadas[0]!.messageId).toBe(antes.messageId);
+    expect(enviadas[0]!.corpo).toContain(`chave:${CHAVE_A}`);
+    expect(enviadas[0]!.corpo).toContain(`chave:${CHAVE_B}`);
+    expect(retry.solicitacao.tentativas).toBe(1);
+    for (const chave of [CHAVE_A, CHAVE_B]) {
+      const eventos = await c.store.eventosDoPedido(chave);
+      expect(eventos.filter((e) => e.tipo === 'cobranca_enviada')).toHaveLength(1);
+    }
+  });
+
+  it('carga nova em thread nao confirmada espera: retry congela recorte e Message-ID', async () => {
+    const c = await cenario('ws-viagem-congelada');
+    const enviadas: Array<{ para: string; assunto: string; corpo: string; messageId?: string }> = [];
+    const remetenteFalho: Remetente = {
+      async enviar() {
+        throw new Error('smtp fora do ar');
+      },
+    };
+
+    const primeira = await solicitarPosicaoViagem(c.store, c.viagem.id, { remetente: remetenteFalho, smtp: smtpTeste });
+    if (primeira.status !== 'executada') throw new Error('primeira tentativa quebrou');
+    const antes = (await c.valor.solicitacaoViagem(primeira.solicitacao.id))!;
+    // A carga chega depois da tentativa e antes da confirmacao.
+    await c.store.append(CHAVE_C, 'nfe', { fonte: 'nfe', campos: { status: 'emitida' }, dados: {} });
+    await c.valor.associarCarga(c.viagem.id, CHAVE_C, CHAVE_C);
+
+    const retry = await solicitarPosicaoViagem(c.store, c.viagem.id, { remetente: remetenteFalso(enviadas), smtp: smtpTeste });
+    if (retry.status !== 'executada') throw new Error('retry quebrou');
+    expect(retry.ok).toBe(true);
+    // A thread congelada repete exatamente a pergunta anterior: nem recorte
+    // novo, nem Message-ID novo, nem cobranca da carga que ainda espera.
+    expect(retry.solicitacao.id).toBe(primeira.solicitacao.id);
+    expect(enviadas).toHaveLength(1);
+    expect(enviadas[0]!.messageId).toBe(antes.messageId);
+    expect(enviadas[0]!.corpo).not.toContain(`chave:${CHAVE_C}`);
+    expect((await c.store.eventosDoPedido(CHAVE_C)).filter((e) => e.tipo === 'cobranca_enviada')).toHaveLength(0);
+    expect(await c.store.cobrancaAbertaDoPedido(CHAVE_C)).toBeNull();
+    expect((await c.valor.cargasDaSolicitacao(primeira.solicitacao.id))).toHaveLength(2);
+
+    // Confirmada a thread, a carga que esperava entra numa solicitacao nova.
+    const depois = await solicitarPosicaoViagem(c.store, c.viagem.id, { remetente: remetenteFalso(enviadas), smtp: smtpTeste, intervaloHoras: 0 });
+    if (depois.status !== 'executada') throw new Error('solicitacao apos confirmacao falhou');
+    expect(depois.ok).toBe(true);
+    expect(depois.solicitacao.id).not.toBe(primeira.solicitacao.id);
+    expect(enviadas).toHaveLength(2);
+    expect(enviadas[1]!.corpo).toContain(`chave:${CHAVE_C}`);
+    expect(enviadas[1]!.messageId).not.toBe(enviadas[0]!.messageId);
+  });
+
+  it('carga nova apos a confirmacao gera solicitacao separada com o recorte correto', async () => {
+    const { store, valor, viagem, enviadas, resultado } = await enviarViagem('ws-viagem-recorte-novo');
+    await store.append(CHAVE_C, 'nfe', { fonte: 'nfe', campos: { status: 'emitida' }, dados: {} });
+    await valor.associarCarga(viagem.id, CHAVE_C, CHAVE_C);
+
+    const r = await solicitarPosicaoViagem(store, viagem.id, { remetente: remetenteFalso(enviadas), smtp: smtpTeste, intervaloHoras: 0 });
+    expect(r.status).toBe('executada');
+    if (r.status !== 'executada') throw new Error('nova solicitacao falhou');
+    expect(r.ok).toBe(true);
+    expect(r.criada).toBe(true);
+    expect(r.solicitacao.id).not.toBe(resultado.solicitacao.id);
+    // O recorte da thread nova cobre a viagem inteira atual: cada carga tem
+    // cobranca propria ligada a ela e a chave forte correspondente no corpo.
+    expect(enviadas).toHaveLength(2);
+    const corpo = enviadas[1]!.corpo;
+    for (const chave of [CHAVE_A, CHAVE_B, CHAVE_C]) {
+      expect(corpo).toContain(`chave:${chave}`);
+      const eventos = await store.eventosDoPedido(chave);
+      expect(eventos.some((e) => e.tipo === 'cobranca_enviada' && e.payload['solicitacaoViagemId'] === r.solicitacao.id)).toBe(true);
+    }
+    expect(r.cobrancas).toHaveLength(3);
+    expect((await valor.cargasDaSolicitacao(r.solicitacao.id))).toHaveLength(3);
+    // A thread anterior fechou: nunca duas abertas na mesma viagem.
+    const sols = await valor.solicitacoesDaViagem(viagem.id);
+    expect(sols.filter((s) => s.status !== 'encerrada')).toHaveLength(1);
+    expect((await valor.solicitacaoViagem(resultado.solicitacao.id))!.status).toBe('encerrada');
   });
 
   it('cobranca ligada a viagem aberta nao sai pelo envio individual nem usa contato legado', async () => {

@@ -2,12 +2,90 @@
 // mandatos, sinais, view-spec, texto de notificacao e mapeamento. A LLM e
 // camada de acesso, nunca de verdade: toda saida e validada por quem chama
 // antes de virar evento ou resposta.
+//
+// Telemetria de uso (spec 0021): quando o provedor devolve o bloco usage,
+// o cliente repassa os contadores ao callback da chamada (onUsage) e aos
+// ouvintes de modulo registrados com registrarOuvinteUso. A telemetria e
+// opcional, nunca lanca e nunca carrega segredo: so contadores e modelo.
 
 export interface LlmConfig {
   url: string;
   chave: string;
   modelo: string;
   timeoutMs: number;
+}
+
+export type FuncaoLlm = 'chatJson' | 'chatComTools' | 'chatTextoStream';
+
+// Contadores de tokens como o provedor reportou. Campo ausente vira null:
+// zero seria mentira e estimativa nao entra aqui (origem sempre 'provedor';
+// quem estima fora da camada rotula como estimativa propria).
+export interface UsoTokensLlm {
+  funcao: FuncaoLlm;
+  modelo: string;
+  entradaTokens: number | null;
+  saidaTokens: number | null;
+  totalTokens: number | null;
+  origem: 'provedor';
+}
+
+export type OuvinteUsoLlm = (uso: UsoTokensLlm) => void;
+
+const ouvintesUso = new Set<OuvinteUsoLlm>();
+
+// Ouvinte de uso para a execucao inteira (o runner de evals nao controla as
+// opcoes de cada chamada interna do produto). Devolve o desregistro.
+export function registrarOuvinteUso(ouvinte: OuvinteUsoLlm): () => void {
+  ouvintesUso.add(ouvinte);
+  return () => {
+    ouvintesUso.delete(ouvinte);
+  };
+}
+
+function inteiroNaoNegativo(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : null;
+}
+
+// Envelope OpenAI: usage{prompt_tokens, completion_tokens, total_tokens}.
+// Provedor compativel que usa input_tokens/output_tokens tambem e lido; o
+// total cai na soma das partes quando o provedor nao o informa. Sem nenhum
+// contador numerico nao ha uso a reportar: devolve null.
+export function extrairUsoTokens(
+  envelope: unknown,
+): { entradaTokens: number | null; saidaTokens: number | null; totalTokens: number | null } | null {
+  if (typeof envelope !== 'object' || envelope === null) return null;
+  const usage = (envelope as { usage?: unknown }).usage;
+  if (typeof usage !== 'object' || usage === null) return null;
+  const u = usage as Record<string, unknown>;
+  const entrada = inteiroNaoNegativo(u['prompt_tokens']) ?? inteiroNaoNegativo(u['input_tokens']);
+  const saida = inteiroNaoNegativo(u['completion_tokens']) ?? inteiroNaoNegativo(u['output_tokens']);
+  let total = inteiroNaoNegativo(u['total_tokens']);
+  if (total === null && (entrada !== null || saida !== null)) {
+    total = (entrada ?? 0) + (saida ?? 0);
+  }
+  if (entrada === null && saida === null && total === null) return null;
+  return { entradaTokens: entrada, saidaTokens: saida, totalTokens: total };
+}
+
+// Repasse do uso ao callback da chamada e aos ouvintes de modulo. Ouvinte
+// que lanca nao pode derrubar a chamada da LLM: a excecao morre aqui.
+function emitirUso(
+  funcao: FuncaoLlm,
+  modelo: string,
+  parcial: { entradaTokens: number | null; saidaTokens: number | null; totalTokens: number | null } | null,
+  onUsage?: OuvinteUsoLlm,
+): void {
+  if (!parcial) return;
+  const uso: UsoTokensLlm = { funcao, modelo, ...parcial, origem: 'provedor' };
+  const alvos: Array<OuvinteUsoLlm | undefined> = [onUsage, ...ouvintesUso];
+  for (const alvo of alvos) {
+    if (!alvo) continue;
+    try {
+      alvo(uso);
+    } catch {
+      // telemetria nunca interfere na resposta
+    }
+  }
 }
 
 export type ErroLlmTipo = 'indisponivel' | 'invalido';
@@ -59,6 +137,9 @@ export interface MensagemChat {
 export interface OpcoesChat {
   cfg?: LlmConfig | null; // default: llmConfigDoEnv()
   maxTokens?: number;
+  // Telemetria opcional (spec 0021): recebe o uso quando o provedor o
+  // devolve no envelope. Nunca chamado para uso estimado.
+  onUsage?: OuvinteUsoLlm;
 }
 
 // Timeout da chamada encadeado com o cancelamento do chamador (fechar o SSE
@@ -110,12 +191,13 @@ export async function chatJson(mensagens: MensagemChat[], opcoes: OpcoesChat = {
     ...(opcoes.maxTokens !== undefined ? { max_completion_tokens: opcoes.maxTokens } : {}),
   });
 
-  let json: { choices?: Array<{ message?: { content?: unknown } }> };
+  let json: { choices?: Array<{ message?: { content?: unknown } }>; usage?: unknown };
   try {
     json = (await resp.json()) as typeof json;
   } catch {
     throw new ErroLlm('invalido', 'resposta do LLM nao e um envelope JSON');
   }
+  emitirUso('chatJson', cfg.modelo, extrairUsoTokens(json), opcoes.onUsage);
   const conteudo = json.choices?.[0]?.message?.content;
   if (typeof conteudo !== 'string') throw new ErroLlm('invalido', 'resposta do LLM sem choices[0].message.content');
   try {
@@ -166,6 +248,13 @@ export interface OpcoesChatAgente {
   maxTokens?: number; // teto de saida; sem ele, MAX_TOKENS_PADRAO
   signal?: AbortSignal;
   onDelta?: (delta: string) => void;
+  // Telemetria opcional (spec 0021): uso reportado pelo provedor, no JSON
+  // ou no frame terminal do stream. Nunca chamado para uso estimado.
+  onUsage?: OuvinteUsoLlm;
+  // Em stream, pede stream_options.include_usage ao provedor. Opt-in porque
+  // provedor que nao conhece o campo pode recusar a chamada; quem liga
+  // aceita conviver com a ausencia do usage.
+  incluirUso?: boolean;
 }
 
 export interface RespostaChatTools {
@@ -194,18 +283,22 @@ function parseArgumentosTool(argBruto: unknown): Record<string, unknown> {
 
 // Leitor SSE compartilhado para chat com tools em streaming: acumula
 // delta.content (emitindo cada token via onDelta em tempo real) e
-// delta.tool_calls fragmentados por indice ate [DONE].
+// delta.tool_calls fragmentados por indice ate [DONE]. Frames com usage
+// (terminal de choices vazio, quando o provedor inclui) alimentam a
+// telemetria uma unica vez no fechamento.
 async function lerStreamChatTools(
   resp: Response,
-  onDelta?: (delta: string) => void,
+  opcoes: { onDelta?: (delta: string) => void; onUsage?: OuvinteUsoLlm; modelo: string },
 ): Promise<RespostaChatTools> {
   if (!resp.body) throw new ErroLlm('invalido', 'resposta SSE do LLM sem corpo');
+  const { onDelta, onUsage, modelo } = opcoes;
   const leitor = resp.body.getReader();
   const dec = new TextDecoder();
   let buf = '';
   let texto = '';
   let finishReason = '';
   let streamouTexto = false;
+  let usoStream: { entradaTokens: number | null; saidaTokens: number | null; totalTokens: number | null } | null = null;
   const chamadasPorIndice = new Map<number, { id: string; nome: string; args: string }>();
 
   const finalizar = (): RespostaChatTools => {
@@ -219,6 +312,7 @@ async function lerStreamChatTools(
         argumentos: parseArgumentosTool(item.args),
       });
     }
+    emitirUso('chatComTools', modelo, usoStream, onUsage);
     return { texto, toolCalls, finishReason, streamouTexto };
   };
 
@@ -236,6 +330,7 @@ async function lerStreamChatTools(
           if (dados === '[DONE]') return finalizar();
           try {
             const frame = JSON.parse(dados) as {
+              usage?: unknown;
               choices?: Array<{
                 finish_reason?: unknown;
                 delta?: {
@@ -248,6 +343,8 @@ async function lerStreamChatTools(
                 };
               }>;
             };
+            const usoDoFrame = extrairUsoTokens(frame);
+            if (usoDoFrame) usoStream = usoDoFrame;
             const escolha = frame.choices?.[0];
             if (typeof escolha?.finish_reason === 'string' && escolha.finish_reason !== '') {
               finishReason = escolha.finish_reason;
@@ -313,6 +410,7 @@ export async function chatComTools(
     // Resposta final sem teto ia inteira para resumo/respostaCompat e
     // para o render da thread: capa custo e tela com um default.
     max_completion_tokens: opcoes.maxTokens ?? MAX_TOKENS_PADRAO,
+    ...(opcoes.incluirUso && opcoes.onDelta ? { stream_options: { include_usage: true } } : {}),
   };
 
   let resp: Response;
@@ -333,21 +431,23 @@ export async function chatComTools(
     resp = await postLlm(cfg, corpoBase, opcoes.signal);
   }
 
+  const modeloChamada = opcoes.modelo ?? cfg.modelo;
   const contentType = resp.headers?.get?.('content-type') ?? '';
   if (contentType.includes('text/event-stream')) {
-    return lerStreamChatTools(resp, opcoes.onDelta);
+    return lerStreamChatTools(resp, { onDelta: opcoes.onDelta, onUsage: opcoes.onUsage, modelo: modeloChamada });
   }
 
   interface MsgResposta {
     content?: unknown;
     tool_calls?: unknown;
   }
-  let json: { choices?: Array<{ message?: MsgResposta; finish_reason?: unknown }> };
+  let json: { choices?: Array<{ message?: MsgResposta; finish_reason?: unknown }>; usage?: unknown };
   try {
     json = (await resp.json()) as typeof json;
   } catch {
     throw new ErroLlm('invalido', 'resposta do LLM nao e um envelope JSON');
   }
+  emitirUso('chatComTools', modeloChamada, extrairUsoTokens(json), opcoes.onUsage);
   const escolha = json.choices?.[0];
   const msg = escolha?.message;
   if (typeof msg !== 'object' || msg === null) {
@@ -394,18 +494,21 @@ export async function chatTextoStream(
       stream: true,
       ...(opcoes.modelo ? { model: opcoes.modelo } : {}),
       ...(opcoes.temperatura !== undefined ? { temperature: opcoes.temperatura } : {}),
+      ...(opcoes.incluirUso ? { stream_options: { include_usage: true } } : {}),
     },
     opcoes.signal,
   );
 
+  const modeloChamada = opcoes.modelo ?? cfg.modelo;
   const contentType = resp.headers?.get?.('content-type') ?? '';
   if (!contentType.includes('text/event-stream')) {
-    let json: { choices?: Array<{ message?: { content?: unknown } }> };
+    let json: { choices?: Array<{ message?: { content?: unknown } }>; usage?: unknown };
     try {
       json = (await resp.json()) as typeof json;
     } catch {
       throw new ErroLlm('invalido', 'resposta do LLM nao e um envelope JSON');
     }
+    emitirUso('chatTextoStream', modeloChamada, extrairUsoTokens(json), opcoes.onUsage);
     const conteudo = json.choices?.[0]?.message?.content;
     if (typeof conteudo !== 'string') throw new ErroLlm('invalido', 'resposta do LLM sem choices[0].message.content');
     if (conteudo !== '') onDelta(conteudo);
@@ -417,6 +520,11 @@ export async function chatTextoStream(
   const dec = new TextDecoder();
   let buf = '';
   let acumulado = '';
+  let usoStream: { entradaTokens: number | null; saidaTokens: number | null; totalTokens: number | null } | null = null;
+  const fechar = (): string => {
+    emitirUso('chatTextoStream', modeloChamada, usoStream, opcoes.onUsage);
+    return acumulado;
+  };
   try {
     for (;;) {
       const { value, done } = await leitor.read();
@@ -428,9 +536,11 @@ export async function chatTextoStream(
         buf = buf.slice(fim + 1);
         if (linha.startsWith('data:')) {
           const dados = linha.slice(5).trim();
-          if (dados === '[DONE]') return acumulado;
+          if (dados === '[DONE]') return fechar();
           try {
-            const frame = JSON.parse(dados) as { choices?: Array<{ delta?: { content?: unknown } }> };
+            const frame = JSON.parse(dados) as { usage?: unknown; choices?: Array<{ delta?: { content?: unknown } }> };
+            const usoDoFrame = extrairUsoTokens(frame);
+            if (usoDoFrame) usoStream = usoDoFrame;
             const delta = frame.choices?.[0]?.delta?.content;
             if (typeof delta === 'string' && delta !== '') {
               acumulado += delta;
@@ -443,7 +553,7 @@ export async function chatTextoStream(
         fim = buf.indexOf('\n');
       }
     }
-    return acumulado;
+    return fechar();
   } catch (e) {
     if (e instanceof ErroLlm) throw e;
     throw new ErroLlm('indisponivel', `stream do LLM interrompido (${(e as Error).message})`);

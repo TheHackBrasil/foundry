@@ -65,7 +65,17 @@ npx vitest run --config harness/vitest.config.ts --maxWorkers=1
 `npm test` cobre `shared`, `server`, `operador` e a suíte web. A harness
 fica de fora por usar servidores locais de transporte; rode os dois
 comandos dela separadamente. Testes de DBOS que precisam de Postgres real
-pulam quando a variável de banco de teste não existe.
+pulam quando o banco dedicado não está disponível.
+
+A demonstração de recuperação usa um Postgres descartável na porta 5447,
+sem dados reais e sem tocar no banco principal:
+
+```bash
+cd app
+docker compose -f harness/docker-compose.recuperacao.yml up -d
+npx vitest run --config harness/vitest.config.ts harness/recuperacao.test.ts --maxWorkers=1
+npx tsx harness/recuperacao.ts --saida=/tmp/foundry-recuperacao.jsonl
+```
 
 Na raiz do repo:
 
