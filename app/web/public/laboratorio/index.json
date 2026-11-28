@@ -1,0 +1,18 @@
+{
+  "formato": "forseti-laboratorio-index@1",
+  "sintetico": true,
+  "geradoEm": "2026-11-28T12:00:00.000Z",
+  "commit": "25f60e2",
+  "relatorios": [
+    {
+      "arquivo": "evals-smoke.jsonl",
+      "tipo": "evals",
+      "rotulo": "Smoke estrutural de evals: fixture sintética de desenvolvimento da UI"
+    },
+    {
+      "arquivo": "operacional-demo.jsonl",
+      "tipo": "operacional",
+      "rotulo": "Recuperação pós-queda: fixture sintética no formato operacional v1"
+    }
+  ]
+}
