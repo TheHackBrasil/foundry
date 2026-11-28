@@ -83,6 +83,11 @@ pública. Ainda não medimos o retorno de uma solução em operação real.
 
 Detalhes, riscos mapeados e próximos passos em [`docs/escopo.md`](docs/escopo.md).
 
+Planejamento de autonomia por mandatos: [specs 0024 a 0029](specs/0024-mandatos-autonomia/brief-integracao.md)
+definem autorização de escopo pelo usuário, execução sob regras determinísticas,
+UI de acompanhamento, orçamento, guards e evals. As especificações estão
+redigidas; essas melhorias ainda não estão implementadas.
+
 ## Pesquisa de campo
 
 ![Linha do tempo: 05/11 lançamento, FENATRAN em novembro, 16/11 call de alinhamento, 19/11 repo e pitch v10, 30/11 submissão](docs/readme/linha-do-tempo.svg)

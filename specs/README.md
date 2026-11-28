@@ -30,8 +30,19 @@ imutável (A9).
 | [0021](0021-evals-contexto-laboratorio/spec.md) | Evals operacionais, contexto estruturado, recuperação de falhas e laboratório visual | entregue | 2026-11-28 |
 | [0022](0022-ui-premium/spec.md) | UI premium, correções auditadas e microinterações | entregue | 2026-11-28 |
 | [0023](0023-cards-operacionais/spec.md) | Cards operacionais e correções finais de UI | em progresso | 2026-11-28 |
+| [0024](0024-mandatos-autonomia/spec.md) | Autonomia autorizada por mandatos e executor determinístico | aprovada | 2026-11-28 |
+| [0025](0025-stream-ui-tipados/spec.md) | Streaming versionado e UI de acompanhamento por mandato | aprovada | 2026-11-28 |
+| [0026](0026-runtime-tools-orcamento/spec.md) | Registry declarativo e orçamento de execução | aprovada | 2026-11-28 |
+| [0027](0027-guards-contexto-privacidade/spec.md) | Guards factuais, contexto e privacidade | aprovada | 2026-11-28 |
+| [0028](0028-evals-rastreabilidade/spec.md) | Evals de autonomia e rastreabilidade do artefato | aprovada | 2026-11-28 |
+| [0029](0029-adaptador-ai-sdk/spec.md) | Adaptador AI SDK e avaliação de reutilização | aprovada | 2026-11-28 |
 
-**Próximo número livre:** `0024`
+As specs 0024 a 0029 estão especificadas, com implementação pendente. O
+[brief do programa](0024-mandatos-autonomia/brief-integracao.md) mapeia os
+12 conceitos, decisões e ordem de execução. A aprovação do mandato cobre
+as ações autorizadas; a harness executa com guardrails determinísticas.
+
+**Próximo número livre:** `0030`
 
 ## Lacunas conhecidas
 
