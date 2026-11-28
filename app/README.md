@@ -85,6 +85,34 @@ node scripts/repo-guard.mjs
 node scripts/prose-evals.mjs
 ```
 
+## Evals, recuperacao e laboratorio da spec 0021
+
+Os evals operacionais executam o agente real sobre corpus sintetico,
+PGlite isolado e canais locais. O laboratorio web publica os relatorios
+estaticos em `#/laboratorio`, sem executar benchmark pago e sem acionar
+canal externo.
+
+Comandos principais, da pasta `app/`:
+
+```bash
+npx vitest run --config harness/evals/vitest.config.ts --maxWorkers=1
+npx tsx harness/evals/cli.ts corpus
+npx tsx harness/evals/cli.ts smoke --max-casos 2 --saida /tmp/evals-smoke.jsonl
+npx tsx harness/evals/cli.ts matriz --repeticoes 3 --saida /tmp/evals-matriz.jsonl
+```
+
+A matriz real de 28/11/2026 mediu 144 tentativas com `gpt-6-luna`:
+truncamento 62/72 no passe critico e 369.196 tokens de entrada;
+estruturado 67/72 e 521.786 tokens de entrada. Custo ficou desconhecido
+sem preco fonteado. Decisao registrada na spec: truncamento permanece
+padrao; estruturado permanece experimental ate revisao de custo e
+familias criticas.
+
+A recuperacao com Postgres e SMTP locais esta publicada no mesmo
+laboratorio: dois cenarios aprovados, um deles com SMTP aceito antes do
+commit virando `contato_incerto` sem reenvio cego. SMTP nao oferece
+exactly-once; o relatorio nao promete essa garantia.
+
 ## Canais disponíveis
 
 | Canal | Estado |

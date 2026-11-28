@@ -1,6 +1,6 @@
 # Spec 0021: evals operacionais, contexto e laboratório
 
-**Status:** em progresso
+**Status:** entregue
 **Origem:** `BACKLOG.md` itens 53 a 56; pedido explícito do usuário em 28/11/2026 para implementação pelo Devin com subagentes e skills.
 **Data:** 2026-11-28
 
@@ -173,19 +173,19 @@ persistido e efeitos de transporte inspecionáveis.
 
 ## Critérios de sucesso observáveis
 
-- [ ] Corpus de 24 casos, separação reservada e graders revisados.
-- [ ] Runner local reproduzível com limites e relatório validado para
+- [x] Corpus de 24 casos, separação reservada e graders revisados.
+- [x] Runner local reproduzível com limites e relatório validado para
   timeout, interrupção, dados ausentes e falha de cenário.
-- [ ] Execução com LLM real identificada por modelo/configuração e dados
+- [x] Execução com LLM real identificada por modelo/configuração e dados
   medidos, ou bloqueio externo exato registrado sem alegar avaliação feita.
-- [ ] Comparação baseline/candidato e decisão documentada sobre ativação
+- [x] Comparação baseline/candidato e decisão documentada sobre ativação
   da compactação, incluindo falhas críticas e múltiplos ciclos.
-- [ ] Recuperação após interrupção demonstrada com Postgres e SMTP locais,
+- [x] Recuperação após interrupção demonstrada com Postgres e SMTP locais,
   evidência de aprovação, recorte de viagem e efeitos de transporte.
-- [ ] Laboratório e replay testados por cliques reais, teclado e mobile,
+- [x] Laboratório e replay testados por cliques reais, teclado e mobile,
   com screenshots do HEAD servido e relatórios efetivamente produzidos.
-- [ ] Revisão independente aprovada, documentação e backlog coerentes.
-- [ ] Typechecks, testes pertinentes de app/web/harness, build e gates
+- [x] Revisão independente aprovada, documentação e backlog coerentes.
+- [x] Typechecks, testes pertinentes de app/web/harness, build e gates
   `node --check scripts/repo-guard.mjs`, `node scripts/repo-guard.mjs` e
   `node scripts/prose-evals.mjs` com exit 0.
 

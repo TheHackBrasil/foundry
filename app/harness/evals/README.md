@@ -32,6 +32,33 @@ no smoke), `--max-casos N`, `--saida caminho.jsonl`, `--max-chamadas N`,
 `--max-duracao-tentativa MS`, `--max-duracao-run MS`, `--configuracoes
 truncamento,estruturado`.
 
+## Resultado real publicado em 28/11/2026
+
+A matriz real executada com `gpt-6-luna` esta publicada em
+`app/web/public/laboratorio/evals-matriz-real-2026-11-28.jsonl` e pode ser
+aberta no laboratorio web. Foram 144 tentativas, 0 erros estruturais, 24
+casos, 2 configuracoes e 3 repeticoes. O custo ficou desconhecido porque
+nao havia tabela de preco fonteada e datada.
+
+| Configuracao | Passe critico | Criterios | Tokens de entrada |
+|---|---:|---:|---:|
+| truncamento | 62/72, 86,1% | 245/282 | 369.196 |
+| estruturado | 67/72, 93,1% | 253/282 | 521.786 |
+
+O estruturado melhorou o passe critico nesta amostra, com 41,3% mais
+tokens de entrada. A amostra nao sustenta alegacao estatistica. Decisao
+desta entrega: `truncamento` segue como padrao e `estruturado` segue
+experimental opt-in. A matriz original foi executada antes da correcao
+que grava `esperadoPublico`; o laboratorio mostra a lacuna. O smoke real
+corrigido esta em `evals-smoke-real-2026-11-28.jsonl` e prova o campo
+nas duas configuracoes.
+
+Comando da matriz real, com credenciais carregadas fora do repo:
+
+```bash
+npx tsx harness/evals/cli.ts matriz --repeticoes 3 --saida /tmp/forseti-evals-matriz-real.jsonl
+```
+
 ## Leitura do relatorio
 
 JSONL em `forseti-evals-relatorio@1`, uma linha por fato: `run` (inicio e

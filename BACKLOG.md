@@ -14,10 +14,20 @@ em execução só via spec (`speckit/specify.md`). Status: `todo` /
 
 | # | Item | Status | Nota |
 |---|---|---|---|
-| 53 | Evals operacionais com LLM real: corpus versionado, critérios verificáveis, baseline, repetições e conjunto reservado | spec (→ 0021) | autorizado pelo usuário em 28/11; medir decisões e efeitos, com canais simulados e execução limitada |
-| 54 | Laboratório visual: execuções, esperado x observado, evidências, falhas e comparação entre configurações | spec (→ 0021) | usar relatórios produzidos pelo runner; replay gravado identificado e separado de nova execução |
-| 55 | Recuperação de falhas demonstrável: interrupção, retomada, envio incerto, aprovação e recorte de cargas | spec (→ 0021) | aproveitar DBOS e os adaptadores locais; provar o estado persistido e os efeitos no transporte |
-| 56 | Contexto estruturado por caso e compactação incremental, comparados ao truncamento atual | spec (→ 0021) | implementar depois do baseline; preservar restrições, pendências, contradições e referências; medir qualidade e custo total |
+| 53 | Evals operacionais com LLM real: corpus versionado, critérios verificáveis, baseline, repetições e conjunto reservado | done | entregue na spec 0021; matriz real publicada no laboratório |
+| 54 | Laboratório visual: execuções, esperado x observado, evidências, falhas e comparação entre configurações | done | entregue na spec 0021; relatórios reais e recuperação publicados |
+| 55 | Recuperação de falhas demonstrável: interrupção, retomada, envio incerto, aprovação e recorte de cargas | done | entregue na spec 0021; 2/2 cenários ok, evidência de aprovação/recorte parcial documentada |
+| 56 | Contexto estruturado por caso e compactação incremental, comparados ao truncamento atual | done | entregue na spec 0021; truncamento segue padrão e estruturado experimental |
+| 57 | UI premium: sistema visual, ícones, microinterações e acabamento por tela conforme briefing de 28/11 | spec (→ 0022) | pedido explícito do usuário; implementar em três ondas com revisão visual independente |
+| 58 | UI-01 P1: overflow mobile em 320/390 por largura intrínseca de grids/flex e IDs longos | spec (→ 0022) | corrigir sem `overflow-x: hidden` global; medir `scrollWidth <= clientWidth` |
+| 59 | UI-02 P1: demo contada como primeiro uso real por confundir `daSessao` com origem e perda do rótulo sintético | spec (→ 0022) | separar propriedade da sessão de origem real/sintética em contrato e UI |
+| 60 | UI-03 P1: contraste 2,76:1 no onboarding escuro e tokens ausentes | spec (→ 0022) | usar tokens semânticos; medir texto comum em 4,5:1 nos dois temas |
+| 61 | UI-04 P1: botões de tema e ícone sem nome acessível no mobile | spec (→ 0022) | nomear controles, expor estado selecionado e manter toque de 44 px |
+| 62 | UI-05 P1: conclusão da demo deixa fila pendente até Atualizar | spec (→ 0022) | invalidar/recarregar dados afetados e impedir resposta antiga de sobrescrever estado novo |
+| 63 | UI-06 P2: primeiro uso demora a mostrar benefício e esconde caminhos de exemplo/documento | spec (→ 0022) | mostrar os dois caminhos no primeiro viewport 390x844 e ligar demo ao caso/evidência |
+| 64 | UI-07 P2: responsável, prazo, próxima ação e dossiê ficam escondidos no caso | spec (→ 0022) | trazer consequência, erro e resultado para junto da ação |
+| 65 | UI-08 P2: Enter durante debounce da busca pode abrir resultado anterior | spec (→ 0022) | vincular ativação à consulta atual e descartar respostas obsoletas |
+| 66 | UI-09 P2: bundle JS único grande na entrada | spec (→ 0022) | medir antes/depois e separar rotas pesadas quando o grafo permitir |
 | 12 | Vídeo do produto (até 3 min) para a entrega de 30/11 | todo | regulamento 7.3; o `pitch-v10` existe mas é anterior ao produto funcionando |
 | 14 | Faixa `.vtt` de legendas no vídeo `pitch-v10` do site | todo | axe `video-caption` |
 | 20 | `og:url`/`og:image` em `site/src/layouts/Base.astro` apontam o domínio antigo da marca (resíduo no `<head>` do site da equipe) | todo | achado do reviewer da `hardening`, 23/11; path é da `escopo-produto` |
@@ -116,6 +126,7 @@ de observabilidade externa para executar os critérios acima.
 
 | # | Item | Data |
 |---|---|---|
+| 53-56 | Evals operacionais, laboratório visual, recuperação e contexto estruturado entregues na spec 0021; decisões, limites e evidências em `specs/0021-evals-contexto-laboratorio/fechamento.md` | 2026-11-28 |
 | 51 | Valor operacional e experiência Forseti entregue na branch `integra/forseti-valor` (spec 0020): fila por prioridade, decisão entre setores, caso, dossiê, parceiros/viagem, demo isolada e resultados auditáveis | 2026-11-28 |
 | 43 | Transportadora como entidade do pedido e superfície de parceiros/viagem, absorvida e entregue pela spec 0020 | 2026-11-28 |
 | 37 | Migração para Turso avaliada e descartada: o Postgres fica (D-064). O ledger depende de trigger PL/pgSQL, inclusive para TRUNCATE; o Turso não tem NOTIFY nem suporte a DBOS ou Temporal | 2026-11-26 |

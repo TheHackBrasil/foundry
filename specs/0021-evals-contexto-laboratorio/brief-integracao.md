@@ -90,3 +90,5 @@ review, screenshots e limites. Atualizar a cada marco e antes de encerrar.
 - 2026-11-28: prioridade é medir o agente, tornar as evidências legíveis
   e só depois decidir a ativação da compactação. Relatório de benchmark
   distingue modelo real, dados sintéticos e canais simulados.
+
+- 2026-11-28: truncamento segue como padrão e estruturado segue experimental opt-in. A matriz real mediu melhora de 86,1% para 93,1% no passe crítico, com 41,3% mais tokens de entrada, amostra pequena e custo desconhecido.
