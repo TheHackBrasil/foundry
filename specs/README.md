@@ -25,7 +25,7 @@ imutável (A9).
 | [0016](0016-entrada-insights/spec.md) | Entrada de insights: primeira impressao em segundos com stories computados dos dados reais | em especificacao | 2026-11-26 |
 | [0017](0017-chrome-simples/spec.md) | Chrome simples: toolbar enxuta, menu compacto, seletor com filtro e resize descobrivel | em execucao | 2026-11-26 |
 | [0018](0018-harness-operador/spec.md) | Harness de operações: operador que resolve casos por e-mail, WhatsApp e ligação com aprovação humana | aprovada | 2026-11-26 |
-| [0019](0019-operador-autonomo/spec.md) | Operador autônomo por política: o agente decide e age sozinho dentro dos limites do backoffice, e só exceções vão ao analista | rascunho | 2026-11-27 |
+| [0019](0019-operador-autonomo/spec.md) | Operador autônomo por política: o agente decide e age sozinho dentro dos limites do backoffice, e só exceções vão ao analista | aprovada | 2026-11-27 |
 
 **Próximo número livre:** `0020`
 

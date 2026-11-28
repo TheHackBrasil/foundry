@@ -1,6 +1,6 @@
 # Spec 0019: operador autônomo por política
 
-**Status:** rascunho
+**Status:** aprovada (clarify com o usuário em 27/11)
 **Origem:** pedido do usuário em 27/11 ("harness autônomo e inteligente, que resolva de forma proativa sem esperar aprovação"), adendo da spec 0018 (`specs/0018-harness-operador/adendo-loop-agentico.md`, seções 3 e 4) e BACKLOG 50 e 51.
 **Data:** 2026-11-27
 
@@ -21,6 +21,7 @@ O resultado esperado é um operador que decide, caso a caso, a próxima ação e
 - Aprendizado implícito sobre texto de terceiros, busca por similaridade como fonte de decisão (D7 do adendo da 0018).
 - Taxonomia OCOREN e evento CT-e 110190, redespacho e custódia (roadmap de domínio do adendo, seção 3).
 - Agente externo com escrita no ledger; o MCP segue só de leitura.
+- Conversa de várias trocas por ligação (religar com o contexto da anterior). Nesta spec as várias trocas valem só nos canais escritos.
 
 ## Histórias
 
@@ -79,18 +80,18 @@ O resultado esperado é um operador que decide, caso a caso, a próxima ação e
 - **RF1**: Cada passo do operador é uma decisão do agente (Claude Opus) sobre o estado do caso, executada dentro do fluxo durável DBOS da spec 0018. A decisão é um objeto tipado validado por schema; texto livre fora do schema não executa nada.
 - **RF2**: Ferramentas de ação fechadas: `cobrar_email`, `cobrar_whatsapp`, `ligar`, `responder_na_conversa`, `agendar_retorno`, `registrar_promessa`, `abrir_tarefa`, `resolver_caso`, `escalar`. Ferramentas de leitura: caso, pedido, linha do tempo, agenda e política. Nenhuma outra ação existe para o agente.
 - **RF3**: Toda ação de contato passa pela avaliação da política da spec 0018 (lista de números, horário, tentativas, tetos, kill switch, opt-out) antes de sair. A política barra; o agente não a contorna.
-- **RF4**: Níveis de autonomia por empresa no backoffice: 0 (e-mail sozinho; WhatsApp e ligação com aprovação), 1 (e-mail e WhatsApp sozinhos; ligação com aprovação), 2 (todos os canais sozinhos dentro da política). O nível entra na foto da política do caso.
+- **RF4**: Níveis de autonomia por empresa no backoffice: 0 (e-mail sozinho; WhatsApp e ligação com aprovação), 1 (e-mail e WhatsApp sozinhos; ligação com aprovação), 2 (todos os canais sozinhos dentro da política). O padrão é o nível 2, na demo e em produção. O nível entra na foto da política do caso.
 - **RF5**: Toda resposta da transportadora é classificada antes de qualquer ação: `status`, `promessa_com_prazo`, `pergunta`, `sem_conteudo`, `pedido_de_compromisso`, `alerta` (sinistro, avaria, recusa, retenção, negativa de recebimento), `automatica`. A classe e o motivo entram no ledger.
 - **RF6**: Promessa com prazo gera um retorno agendado no fluxo; o contato seguinte só sai depois do prazo prometido e dentro do horário da política.
-- **RF7**: Confiança composta da declaração, calculada fora da IA a partir de sinais: DKIM, conversa certa (In-Reply-To ou References), remetente esperado, schema válido e concordância entre parser determinístico e extração. Acima do limiar configurado, a declaração entra sem revisão; abaixo, vai para a revisão como hoje.
+- **RF7**: Confiança composta da declaração, calculada fora da IA a partir de sinais: DKIM, conversa certa (In-Reply-To ou References), remetente esperado, schema válido e concordância entre parser determinístico e extração. A declaração é forte quando os cinco sinais estão presentes; forte, ela entra sem revisão; faltando um, vai para a revisão como hoje. Declaração de entrega forte entra como `entrega_declarada`, nunca `entrega_comprovada`, e o operador pede o comprovante na mesma decisão.
 - **RF8**: Classe `alerta` e `pedido_de_compromisso` escalam na hora, sem resposta do agente e em qualquer nível.
 - **RF9**: Filtro de compromisso antes de todo envio escrito ou roteiro de voz: texto que promete prazo, valor, pagamento, desconto ou retorno é barrado, e a ação conta como erro do agente.
 - **RF10**: Gatilhos proativos: promessa vencida, documento novo no pedido e prazo de comprovante próximo do SLA reavaliam o caso sem esperar o tick de pendência.
-- **RF11**: Resumo diário para o analista no horário configurado, com casos resolvidos sozinho, casos escalados e o motivo de cada um.
+- **RF11**: Resumo diário para o analista no painel e por e-mail, às 18h por padrão e com horário no backoffice, com casos resolvidos sozinho, casos escalados e o motivo de cada um.
 - **RF12**: Cada decisão grava no ledger `operador_decidiu` com a ação, o motivo em uma frase, o nível de autonomia, o modelo e o custo estimado da chamada. A linha do tempo mostra isso.
 - **RF13**: Sem IA disponível, o operador segue a escada fixa da spec 0018 e registra que está em modo degradado.
-- **RF14**: Bancada de avaliação: roteiros com as personas da transportadora simulada e gabarito por cenário; relatório com taxa de resolução sem humano, erros contra o gabarito, escaladas e custo por caso. Um script do repositório roda a bancada e falha abaixo dos limites definidos na clarificação.
-- **RF15**: O custo das chamadas do agente entra no teto por caso e por dia da política.
+- **RF14**: Bancada de avaliação: roteiros com as personas da transportadora simulada e gabarito por cenário; relatório com taxa de resolução sem humano, erros contra o gabarito, escaladas e custo por caso. Um script do repositório roda a bancada e falha quando a resolução sem humano fica abaixo de 70% dos cenários ou a resolução errada passa de 5%.
+- **RF15**: O custo das chamadas do agente soma no mesmo teto por caso e por dia da política que os contatos (R$ 5 e R$ 50 por padrão, ajustáveis no backoffice).
 
 ## Requisitos não-funcionais
 
@@ -100,7 +101,7 @@ O resultado esperado é um operador que decide, caso a caso, a próxima ação e
 - **NFR-demo:** caso conduzido pela bancada e resposta da transportadora simulada ficam rotulados como simulação no domínio e nunca ancorados como evidência real (A7).
 - **NFR-a11y:** linha do tempo e backoffice novos seguem A6: contraste, foco e teclado, movimento reduzido, texto alternativo.
 - **NFR-idioma:** produto em pt-BR; nomes de ferramenta e de evento em português, como no resto do operador.
-- **NFR-custo:** decisão com Opus só quando o estado do caso muda; classificação e extração com Haiku. [NEEDS CLARIFICATION] teto de custo de IA por caso.
+- **NFR-custo:** decisão com Opus só quando o estado do caso muda; classificação e extração com Haiku; o custo de IA soma no teto da política (RF15).
 
 ## Entidades e invariantes
 
@@ -130,11 +131,14 @@ O resultado esperado é um operador que decide, caso a caso, a próxima ação e
 - O parser determinístico de resposta (P0.3 do adendo da 0018) ainda não existe e precisa entrar antes do RF7.
 - Claude Opus 5.5 para decidir e Haiku 5.5 para classificar e extrair seguem disponíveis com o crédito atual.
 
+## Clarificações (27/11)
+
+- Nível de autonomia padrão: 2 na demo e em produção (RF4).
+- Declaração forte entra sem revisão; a de entrega entra como declarada e dispara o pedido de comprovante (RF7).
+- Gate da bancada: pelo menos 70% de resolução sem humano e no máximo 5% de resolução errada (RF14).
+- Custo de IA soma no mesmo teto da política (RF15).
+- Padrões propostos e aceitos com o pacote: resumo diário no painel e por e-mail às 18h (RF11); várias trocas só nos canais escritos (fora de escopo).
+
 ## Perguntas abertas
 
-- [NEEDS CLARIFICATION] Nível de autonomia padrão na demo pública e em produção: 2 nas duas, ou 2 só na demo?
-- [NEEDS CLARIFICATION] Limiar da confiança composta para gravar sem revisão, e se "entrega declarada" pode entrar sozinha ou sempre passa pelo analista.
-- [NEEDS CLARIFICATION] Limites do gate da bancada: taxa mínima de resolução sem humano e taxa máxima de resolução errada.
-- [NEEDS CLARIFICATION] Teto de custo de IA por caso e por dia, separado ou somado ao teto de contato.
-- [NEEDS CLARIFICATION] Canal do resumo diário (e-mail para o analista, painel, ou os dois) e horário.
-- [NEEDS CLARIFICATION] Conversa em várias trocas também na ligação (religar com o contexto da anterior) ou só nos canais escritos.
+Nenhuma.
