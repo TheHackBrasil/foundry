@@ -97,13 +97,39 @@ function conjunto(set: string, caixa: MensagemCaixa[], uid: boolean): MensagemCa
   for (const parte of set.split(',')) {
     const [a, b] = parte.split(':');
     const ini = Number(a);
-    const fim = b === undefined || b === '*' ? Number.MAX_SAFE_INTEGER : Number(b);
+    // Sem ":" o valor e um so numero; "1" como 1:* entregaria a caixa inteira.
+    const fim = b === undefined ? ini : b === '*' ? Number.MAX_SAFE_INTEGER : Number(b);
     for (const m of caixa) {
       const v = valor(m);
       if (Number.isFinite(ini) && v >= ini && v <= fim) out.add(m);
     }
   }
   return [...out].sort((x, y) => valor(x) - valor(y));
+}
+
+// Meia-noite UTC do dia civil de uma data: base das comparacoes de SINCE,
+// BEFORE e ON, que desconsideram hora e fuso (RFC 9051 secao 6.4.4). O
+// INTERNALDATE deste servidor e sempre +0000, entao o dia civil e o UTC.
+function diaCivilUtc(d: Date): number {
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+}
+
+// dd-Mmm-yyyy -> meia-noite UTC do dia civil, null se invalido. Parse manual
+// porque new Date("28-Nov-2026") cai em meia-noite no fuso LOCAL: hora e fuso
+// misturados na comparacao excluem mensagens do proprio dia. Depois das 21h
+// em UTC-3 o dia civil UTC ja virou e o limite local (03:00Z) cai no futuro.
+function parseDiaImap(texto: string): number | null {
+  const m = /^(\d{1,2})-([A-Za-z]{3})-(\d{4})$/.exec(texto);
+  if (!m) return null;
+  const mes = MESES.findIndex((nome) => nome.toLowerCase() === m[2]!.toLowerCase());
+  if (mes < 0) return null;
+  const dia = Number(m[1]);
+  const ano = Number(m[3]);
+  const ts = Date.UTC(ano, mes, dia);
+  // Round-trip barra dia inexistente (31-Feb vira marco em Date.UTC).
+  const volta = new Date(ts);
+  if (volta.getUTCFullYear() !== ano || volta.getUTCMonth() !== mes || volta.getUTCDate() !== dia) return null;
+  return ts;
 }
 
 // SEARCH simplificado: UNSEEN, SEEN, ALL, SINCE <data>, UID <set> e seqs.
@@ -114,8 +140,8 @@ function buscar(args: string, caixa: MensagemCaixa[]): MensagemCaixa[] {
   else if (/\bSEEN\b/.test(upper)) candidatas = candidatas.filter((m) => m.visto);
   const since = /\bSINCE\s+(\d{1,2}-[A-Za-z]{3}-\d{4})/i.exec(args);
   if (since) {
-    const limite = new Date(since[1]!).getTime();
-    if (Number.isFinite(limite)) candidatas = candidatas.filter((m) => m.internalDate.getTime() >= limite);
+    const limite = parseDiaImap(since[1]!);
+    if (limite !== null) candidatas = candidatas.filter((m) => diaCivilUtc(m.internalDate) >= limite);
   }
   const uidSet = /\bUID\s+([\d,:.*]+)/.exec(args);
   if (uidSet) {
@@ -172,7 +198,7 @@ function tokensFetch(lista: string): string[] {
   return out;
 }
 
-function atender(socket: TLSSocket, caixa: MensagemCaixa[]): void {
+function atender(socket: TLSSocket, caixa: MensagemCaixa[], log?: (msg: string) => void): void {
   socket.setTimeout(300_000, () => socket.destroy());
   let buf = Buffer.alloc(0);
   // Comando multi-linha: acumula entre literais {n} ate o CRLF final.
@@ -312,6 +338,7 @@ function atender(socket: TLSSocket, caixa: MensagemCaixa[]): void {
       }
       const linha = parcial;
       parcial = '';
+      log?.(`imap <- ${linha}`);
       if (idleTag !== null) {
         if (/^DONE$/i.test(linha.trim())) {
           escrever(`${idleTag} OK IDLE terminated${CRLF}`);
@@ -331,7 +358,7 @@ export async function criarServidorImap(opcoes: OpcoesImap): Promise<ServidorIma
   let proximoUid = 1;
   const server = createServer(
     { key: readFileSync(opcoes.key), cert: readFileSync(opcoes.cert) },
-    (socket) => atender(socket, caixa),
+    (socket) => atender(socket, caixa, opcoes.log),
   );
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
