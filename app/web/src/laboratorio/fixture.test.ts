@@ -48,7 +48,8 @@ describe('fixture pública do laboratório', () => {
     expect(run?.run?.configuracoes).toEqual(['truncamento', 'estruturado']);
     expect(run?.tentativas.length).toBeGreaterThanOrEqual(4);
     expect(run?.evidenciasPorTentativa.size).toBeGreaterThanOrEqual(1);
-    expect(run?.resumos.map((x) => x.configuracao).sort()).toEqual(['estruturado', 'truncamento']);
+    expect(run?.resumos.filter((x) => !x.familia && !x.split).map((x) => x.configuracao).sort()).toEqual(['estruturado', 'truncamento']);
+    expect(run?.resumos.some((x) => x.familia)).toBe(true);
     expect(run?.errosRun.length).toBeGreaterThanOrEqual(1);
     // Toda linha é sintética e as classificações de evidência cobrem os três tipos
     const classes = new Set<string>();

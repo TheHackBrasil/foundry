@@ -30,3 +30,8 @@ Sem push, merge, deploy, contatos reais, banco de produção ou segredos. Não i
 
 ## Decisões da frente
 
+- 2026-11-28: parser e modelo normalizam o formato real emitido pelo runner integrado. Campos aditivos entram quando existem; ausência vira lacuna visível, nunca zero.
+- 2026-11-28: `esperadoPublico` é exibido quando gravado no artefato. O runner integrado observado nesta data não emite esse campo, então relatórios gerados por ele mostram a lacuna. A correção pertence à integração/runner, não a esta frente.
+- 2026-11-28: `truncamento` é tratado como baseline e `estruturado` como candidato porque esse é o par canônico do runner da spec. A comparação é descritiva e não afirma significância estatística.
+- 2026-11-28: quando a evidência não traz `visivelAoAgente`, declaração é considerada visível ao agente e fato físico/conhecimento de contraparte são tratados como conhecimento do simulador, conforme RF13. A inferência fica rotulada na interface.
+- 2026-11-28: a fixture pública é estrutural e sintética. Ela cobre comparação, custo desconhecido, abortamento por limite, critérios reprovados e as três classes de evidência, sem apresentar smoke estrutural como benchmark de modelo.

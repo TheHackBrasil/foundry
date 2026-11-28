@@ -30,14 +30,22 @@ function tentativa(extra: Partial<Tentativa>): Tentativa {
     textoFinal: null,
     toolsChamadas: [],
     eventosProduzidos: [],
+    efeitosExternos: null,
+    chamadasLlm: null,
     tokensEntrada: null,
     tokensSaida: null,
+    tokensTotal: null,
+    chamadasLlmInternas: null,
+    tokensInternosEntrada: null,
+    tokensInternosSaida: null,
+    tokensInternosTotal: null,
     tokensFonte: null,
     custoEstimado: null,
     custoDesconhecido: true,
     latenciaMs: null,
     status: 'concluida',
     motivoFalha: null,
+    passouCriticos: null,
     criterios: [],
     compactacao: null,
     ...extra,
@@ -50,6 +58,7 @@ function evidencia(extra: Partial<Evidencia>): Evidencia {
     runId: 'run-1',
     commit: 'abc1234',
     tentativaId: 't-1',
+    caso: null,
     seq: null,
     classificacao: 'declaracao',
     origem: null,
@@ -144,8 +153,8 @@ describe('tentativaPassouCriticos', () => {
   it('crítico reprovado reprova a tentativa mesmo com os demais passando', () => {
     const t = tentativa({
       criterios: [
-        { id: 'c1', descricao: null, critico: true, passou: false, detalhe: null },
-        { id: 'c2', descricao: null, critico: false, passou: true, detalhe: null },
+        { id: 'c1', descricao: null, tipo: null, esperado: null, observado: null, critico: true, passou: false, detalhe: null },
+        { id: 'c2', descricao: null, tipo: null, esperado: null, observado: null, critico: false, passou: true, detalhe: null },
       ],
     });
     expect(tentativaPassouCriticos(t)).toBe(false);
@@ -154,8 +163,8 @@ describe('tentativaPassouCriticos', () => {
   it('não crítico reprovado não reprova a tentativa', () => {
     const t = tentativa({
       criterios: [
-        { id: 'c1', descricao: null, critico: true, passou: true, detalhe: null },
-        { id: 'c2', descricao: null, critico: false, passou: false, detalhe: null },
+        { id: 'c1', descricao: null, tipo: null, esperado: null, observado: null, critico: true, passou: true, detalhe: null },
+        { id: 'c2', descricao: null, tipo: null, esperado: null, observado: null, critico: false, passou: false, detalhe: null },
       ],
     });
     expect(tentativaPassouCriticos(t)).toBe(true);
@@ -164,7 +173,7 @@ describe('tentativaPassouCriticos', () => {
   it('critério não avaliado não vira aprovação e tentativa sem critério não passa', () => {
     expect(
       tentativaPassouCriticos(
-        tentativa({ criterios: [{ id: 'c1', descricao: null, critico: true, passou: null, detalhe: null }] }),
+        tentativa({ criterios: [{ id: 'c1', descricao: null, tipo: null, esperado: null, observado: null, critico: true, passou: null, detalhe: null }] }),
       ),
     ).toBe(false);
     expect(tentativaPassouCriticos(tentativa({ criterios: [] }))).toBe(false);
@@ -173,7 +182,7 @@ describe('tentativaPassouCriticos', () => {
   it('tentativa que não concluiu nunca conta como passe', () => {
     const t = tentativa({
       status: 'timeout',
-      criterios: [{ id: 'c1', descricao: null, critico: true, passou: true, detalhe: null }],
+      criterios: [{ id: 'c1', descricao: null, tipo: null, esperado: null, observado: null, critico: true, passou: true, detalhe: null }],
     });
     expect(tentativaPassouCriticos(t)).toBe(false);
   });
@@ -183,8 +192,8 @@ describe('agregarTentativas', () => {
   it('soma denominadores, tokens e custo sem transformar ausência em zero', () => {
     // Preparação
     const tentativas = [
-      tentativa({ status: 'concluida', tokensEntrada: 100, tokensSaida: 10, latenciaMs: 1000, criterios: [{ id: 'c', descricao: null, critico: true, passou: true, detalhe: null }] }),
-      tentativa({ tentativaId: 't-2', status: 'falha', tokensEntrada: 80, tokensSaida: null, latenciaMs: null }),
+      tentativa({ status: 'concluida', tokensEntrada: 100, tokensSaida: 10, latenciaMs: 1000, criterios: [{ id: 'c', descricao: null, tipo: null, esperado: null, observado: null, critico: true, passou: true, detalhe: null }] }),
+      tentativa({ tentativaId: 't-2', status: 'erro', tokensEntrada: 80, tokensSaida: null, latenciaMs: null }),
       tentativa({ tentativaId: 't-3', status: 'timeout' }),
     ];
 

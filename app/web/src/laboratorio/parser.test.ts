@@ -95,7 +95,7 @@ describe('parsearRelatorioJsonl: formato de evals', () => {
         { id: 'c1', descricao: 'Não fechou indevidamente', critico: true, passou: true },
         { id: 'c2', descricao: 'Pediu comprovante', critico: false, passou: false, detalhe: 'não mencionou' },
       ],
-      compactacao: { aplicada: true, ciclos: 2 },
+      compactacao: { modo: 'estruturado', completa: true, turnosCompactados: 4, turnosRecentesIncluidos: 3, lacunas: 0 },
     });
 
     // Ação
@@ -111,8 +111,8 @@ describe('parsearRelatorioJsonl: formato de evals', () => {
     expect(t.toolsChamadas.map((x) => x.nome)).toEqual(['buscar_pedido', 'registrar_evento']);
     expect(t.tokensFonte).toBe('provedor');
     expect(t.custoDesconhecido).toBe(false);
-    expect(t.compactacao?.aplicada).toBe(true);
-    expect(t.compactacao?.ciclos).toBe(2);
+    expect(t.compactacao?.modo).toBe('estruturado');
+    expect(t.compactacao?.turnosCompactados).toBe(4);
   });
 
   it('lê evidência com classificação e visibilidade explícita', () => {

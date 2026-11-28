@@ -7,10 +7,20 @@ import type { ClassificacaoEvidencia, StatusTentativa } from './modelo.ts';
 
 const ROTULO_STATUS = new Map<StatusTentativa, string>([
   ['concluida', 'Concluída'],
-  ['falha', 'Falha'],
+  ['erro', 'Erro'],
+  ['abortada_limite', 'Abortada no limite'],
   ['timeout', 'Timeout'],
-  ['interrompida', 'Interrompida'],
+  ['falha_cenario', 'Falha de cenário'],
 ]);
+
+const ROTULO_RUN = new Map<string, string>([
+  ['benchmark_real', 'benchmark com LLM real'],
+  ['estrutural_mock', 'smoke estrutural com LLM simulada'],
+  ['indisponibilidade', 'indisponibilidade registrada'],
+]);
+
+export const rotuloClassificacaoRun = (c: string | null): string | null =>
+  c === null ? null : (ROTULO_RUN.get(c) ?? c);
 
 export const rotuloStatus = (s: StatusTentativa): string => ROTULO_STATUS.get(s) ?? s;
 

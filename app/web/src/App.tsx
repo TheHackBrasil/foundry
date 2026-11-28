@@ -21,6 +21,8 @@ import { PainelPedido } from './components/PainelPedido.tsx';
 import { PedidoLista } from './components/PedidoLista.tsx';
 import { IconeOperacao } from './operacao/icones.tsx';
 import { PaginaOperacao } from './operacao/PaginaOperacao.tsx';
+import { PaginaLaboratorio } from './laboratorio/pagina.tsx';
+import { IconeLaboratorio } from './laboratorio/iconesLab.tsx';
 import {
   ehRotaRevisao,
   itemIdRotaRevisao,
@@ -427,6 +429,15 @@ export function App() {
                 <IconeAssistente />
                 <span>Assistente IA</span>
               </a>
+              <a
+                href="#/laboratorio"
+                className="rail-nav-link"
+                aria-current={tarefaAtual === 'laboratorio' ? 'page' : undefined}
+                onClick={fecharMenuMobile}
+              >
+                <IconeLaboratorio />
+                <span>Laboratório</span>
+              </a>
             </nav>
 
             <PedidoLista
@@ -497,6 +508,8 @@ export function App() {
                 <PaginaPedidos pedidos={torre.pedidos} />
               ) : pagina === 'parceiros' ? (
                 <PaginaParceiros contatos={torre.contatos} pedidos={torre.pedidos} aoAbrirAgenda={() => abrirAgenda()} />
+              ) : pagina === 'laboratorio' ? (
+                <PaginaLaboratorio hash={hashAtual} />
               ) : torre.rota === 'ia' ? (
                 <PaginaAssistenteIA
                   pedidos={listaPedidos}

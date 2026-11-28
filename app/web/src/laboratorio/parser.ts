@@ -1,20 +1,23 @@
 // Parser puro dos relatórios do laboratório (spec 0021, T040). Sem IO: entra
-// texto, sai estrutura tipada. Tolerante a campos opcionais ausentes (viram
-// null e a UI expõe a lacuna) e estrito no mínimo estrutural: formato
-// reconhecido, `sintetico: true` (A7: dado sem rótulo nunca vira exibição),
-// runId/commit/tipo e a identidade rastreável da tentativa. Linha inválida é
-// descartada com motivo e número; o resto do arquivo segue legível.
+// texto, sai estrutura tipada. O caminho principal é o formato emitido pelo
+// runner integrado; campos aditivos entram quando existem, campos ausentes
+// viram null e a UI expõe a lacuna. Linha inválida é descartada com motivo e
+// número; o resto do arquivo segue legível.
 
 import {
   CLASSIFICACOES_EVIDENCIA,
+  CLASSIFICACOES_RUN,
   FORMATO_EVALS,
   FORMATO_INDEX,
   FORMATO_OPERACIONAL,
   STATUS_TENTATIVA,
   type ClassificacaoEvidencia,
+  type ClassificacaoRun,
   type EntradaIndice,
+  type EntradaPublica,
   type ErroEvals,
   type ErroLinha,
+  type EventoProduzido,
   type Evidencia,
   type EvidenciaRefOp,
   type LinhaRelatorio,
@@ -57,31 +60,50 @@ function trechoDe(linhaBruta: string): string {
 
 function lerRun(o: Obj, runId: string, commit: string): RunEvals {
   const limitesBrutos = ehObjeto(o['limites']) ? o['limites'] : null;
+  const provedorBruto = o['provedor'];
+  const provedorObj = ehObjeto(provedorBruto) ? provedorBruto : null;
+  const precoBruto = o['precoFonte'];
+  const precoObj = ehObjeto(precoBruto) ? precoBruto : null;
+  const precoFonte = textoOu(precoObj?.['descricao']) ?? textoOu(precoBruto);
+  const precoDataIso = textoOu(precoObj?.['data']) ?? textoOu(o['precoDataIso']);
+  const classificacaoBruta = o['classificacao'];
+  const classificacao = CLASSIFICACOES_RUN.find((c) => c === classificacaoBruta) as
+    | ClassificacaoRun
+    | undefined;
+
   return {
     tipo: 'run',
     runId,
     commit,
-    provedor: textoOu(o['provedor']),
-    modelo: textoOu(o['modelo']),
-    modeloSwe: textoOu(o['modeloSwe']),
+    provedor: textoOu(provedorObj?.['host']) ?? textoOu(provedorBruto),
+    modelo: textoOu(provedorObj?.['modeloProduto']) ?? textoOu(o['modelo']),
+    modeloSwe: textoOu(provedorObj?.['modeloSwe']) ?? textoOu(o['modeloSwe']),
+    llmReal: boolOu(o['llmReal']),
+    classificacao: classificacao ?? null,
     versaoCorpus: textoOu(o['versaoCorpus']),
+    hashCorpus: textoOu(o['hashCorpus']),
     versaoPrompt: textoOu(o['versaoPrompt']),
+    promptHash: textoOu(o['promptHash']),
     configuracoes: textoLista(o['configuracoes']),
     limites: limitesBrutos
       ? {
-          maxChamadas: numeroOu(limitesBrutos['maxChamadas']),
+          maxChamadas: numeroOu(limitesBrutos['maxChamadasLlm']) ?? numeroOu(limitesBrutos['maxChamadas']),
           maxTokensEntrada: numeroOu(limitesBrutos['maxTokensEntrada']),
           maxTokensSaida: numeroOu(limitesBrutos['maxTokensSaida']),
-          maxDuracaoMs: numeroOu(limitesBrutos['maxDuracaoMs']),
+          maxDuracaoMs:
+            numeroOu(limitesBrutos['maxDuracaoTentativaMs']) ?? numeroOu(limitesBrutos['maxDuracaoMs']),
+          maxDuracaoRunMs: numeroOu(limitesBrutos['maxDuracaoRunMs']),
           concorrencia: numeroOu(limitesBrutos['concorrencia']),
         }
       : null,
     repeticoes: numeroOu(o['repeticoes']),
-    inicioIso: textoOu(o['inicioIso']),
-    fimIso: textoOu(o['fimIso']),
-    precoFonte: textoOu(o['precoFonte']),
-    precoDataIso: textoOu(o['precoDataIso']),
-    custoDesconhecido: o['custoDesconhecido'] !== false,
+    casosPlanejados: numeroOu(o['casosPlanejados']),
+    inicioIso: textoOu(o['inicio']) ?? textoOu(o['inicioIso']),
+    fimIso: textoOu(o['fim']) ?? textoOu(o['fimIso']),
+    precoFonte,
+    precoDataIso,
+    custoDesconhecido: boolOu(o['custoDesconhecido']) ?? precoFonte === null,
+    motivoIndisponibilidade: textoOu(o['motivoIndisponibilidade']),
   };
 }
 
@@ -91,9 +113,12 @@ function lerCriterio(v: unknown): ResultadoCriterio | null {
   if (!id) return null;
   return {
     id,
+    tipo: textoOu(v['tipo']),
     descricao: textoOu(v['descricao']),
     critico: v['critico'] === true,
     passou: boolOu(v['passou']),
+    esperado: textoOu(v['esperado']),
+    observado: textoOu(v['observado']),
     detalhe: textoOu(v['detalhe']),
   };
 }
@@ -105,11 +130,34 @@ function lerTool(v: unknown): ToolChamada | null {
   return nome ? { nome, detalhe: textoOu(v['detalhe']) } : null;
 }
 
+function lerEvento(v: unknown): EventoProduzido | null {
+  if (typeof v === 'string' && v.trim() !== '') return { tipo: v, pedidoId: null, workspaceId: null };
+  if (!ehObjeto(v)) return null;
+  const tipo = textoOu(v['tipo']);
+  if (!tipo) return null;
+  return {
+    tipo,
+    pedidoId: textoOu(v['pedidoId']),
+    workspaceId: textoOu(v['workspaceId']),
+  };
+}
+
+function lerEntradaPublica(v: unknown): EntradaPublica | null {
+  if (typeof v === 'string' && v.trim() !== '') {
+    return { comandoFinal: v, turnosAnteriores: null };
+  }
+  if (!ehObjeto(v)) return null;
+  return {
+    comandoFinal: textoOu(v['comandoFinal']),
+    turnosAnteriores: numeroOu(v['turnosAnteriores']),
+  };
+}
+
 function lerTentativa(o: Obj, runId: string, commit: string): Tentativa | string {
   const tentativaId = textoOu(o['tentativaId']);
   if (!tentativaId) return 'tentativa sem "tentativaId" (identidade rastreável ausente)';
-  const caso = textoOu(o['caso']);
-  if (!caso) return `tentativa ${tentativaId} sem "caso"`;
+  const caso = textoOu(o['casoId']) ?? textoOu(o['caso']);
+  if (!caso) return `tentativa ${tentativaId} sem "casoId"`;
   const configuracao = textoOu(o['configuracao']);
   if (!configuracao) return `tentativa ${tentativaId} sem "configuracao"`;
   const statusBruto = o['status'];
@@ -120,6 +168,12 @@ function lerTentativa(o: Obj, runId: string, commit: string): Tentativa | string
   const splitBruto = o['split'];
   const compactacaoBruta = ehObjeto(o['compactacao']) ? o['compactacao'] : null;
   const tokensFonteBruto = o['tokensFonte'];
+  const tokensEntrada = numeroOu(o['tokensEntrada']);
+  const tokensSaida = numeroOu(o['tokensSaida']);
+  const tokensTotal = numeroOu(o['tokensTotal']);
+  const custoEstimado = numeroOu(o['custoEstimado']);
+  const efeitosBrutos = ehObjeto(o['efeitosExternos']) ? o['efeitosExternos'] : null;
+
   return {
     tipo: 'tentativa',
     runId,
@@ -130,29 +184,51 @@ function lerTentativa(o: Obj, runId: string, commit: string): Tentativa | string
     split: splitBruto === 'dev' || splitBruto === 'holdout' ? splitBruto : null,
     repeticao: numeroOu(o['repeticao']),
     configuracao,
-    entradaPublica: textoOu(o['entradaPublica']),
+    entradaPublica: lerEntradaPublica(o['entradaPublica']),
     esperadoPublico: textoOu(o['esperadoPublico']),
     textoFinal: typeof o['textoFinal'] === 'string' ? (o['textoFinal'] as string) : null,
     toolsChamadas: Array.isArray(o['toolsChamadas'])
       ? o['toolsChamadas'].map(lerTool).filter((t): t is ToolChamada => t !== null)
       : [],
-    eventosProduzidos: textoLista(o['eventosProduzidos']),
-    tokensEntrada: numeroOu(o['tokensEntrada']),
-    tokensSaida: numeroOu(o['tokensSaida']),
+    eventosProduzidos: Array.isArray(o['eventosProduzidos'])
+      ? o['eventosProduzidos'].map(lerEvento).filter((e): e is EventoProduzido => e !== null)
+      : [],
+    efeitosExternos: efeitosBrutos
+      ? {
+          nvoip: numeroOu(efeitosBrutos['nvoip']),
+          webhook: numeroOu(efeitosBrutos['webhook']),
+        }
+      : null,
+    chamadasLlm: numeroOu(o['chamadasLlm']),
+    tokensEntrada,
+    tokensSaida,
+    tokensTotal,
+    chamadasLlmInternas: numeroOu(o['chamadasLlmInternas']),
+    tokensInternosEntrada: numeroOu(o['tokensInternosEntrada']),
+    tokensInternosSaida: numeroOu(o['tokensInternosSaida']),
+    tokensInternosTotal: numeroOu(o['tokensInternosTotal']),
     tokensFonte:
-      tokensFonteBruto === 'provedor' || tokensFonteBruto === 'estimado' ? tokensFonteBruto : null,
-    custoEstimado: numeroOu(o['custoEstimado']),
-    custoDesconhecido: o['custoDesconhecido'] !== false,
+      tokensFonteBruto === 'provedor' || tokensFonteBruto === 'estimado'
+        ? tokensFonteBruto
+        : tokensEntrada !== null || tokensSaida !== null || tokensTotal !== null
+          ? 'provedor'
+          : null,
+    custoEstimado,
+    custoDesconhecido: boolOu(o['custoDesconhecido']) ?? custoEstimado === null,
     latenciaMs: numeroOu(o['latenciaMs']),
     status,
     motivoFalha: textoOu(o['motivoFalha']),
+    passouCriticos: boolOu(o['passouCriticos']),
     criterios: Array.isArray(o['criterios'])
       ? o['criterios'].map(lerCriterio).filter((c): c is ResultadoCriterio => c !== null)
       : [],
     compactacao: compactacaoBruta
       ? {
-          aplicada: compactacaoBruta['aplicada'] === true,
-          ciclos: numeroOu(compactacaoBruta['ciclos']),
+          modo: textoOu(compactacaoBruta['modo']),
+          completa: boolOu(compactacaoBruta['completa']),
+          turnosCompactados: numeroOu(compactacaoBruta['turnosCompactados']),
+          turnosRecentesIncluidos: numeroOu(compactacaoBruta['turnosRecentesIncluidos']),
+          lacunas: numeroOu(compactacaoBruta['lacunas']),
         }
       : null,
   };
@@ -168,41 +244,53 @@ function lerEvidencia(o: Obj, runId: string, commit: string): Evidencia | string
   if (!classificacao) {
     return `evidência da tentativa ${tentativaId} com "classificacao" desconhecida ou ausente`;
   }
-  if (typeof o['texto'] !== 'string') {
-    return `evidência da tentativa ${tentativaId} sem "texto"`;
+  const texto = typeof o['texto'] === 'string' ? (o['texto'] as string) : textoOu(o['resumo']);
+  if (texto === null) {
+    return `evidência da tentativa ${tentativaId} sem "resumo" replayável`;
   }
   return {
     tipo: 'evidencia',
     runId,
     commit,
     tentativaId,
+    caso: textoOu(o['casoId']) ?? textoOu(o['caso']),
     seq: numeroOu(o['seq']),
     classificacao,
     origem: textoOu(o['origem']),
     titulo: textoOu(o['titulo']),
-    texto: o['texto'] as string,
-    ref: textoOu(o['ref']),
+    texto,
+    ref: textoOu(o['referencia']) ?? textoOu(o['ref']),
     visivelAoAgente: boolOu(o['visivelAoAgente']),
   };
 }
 
 function lerResumoEvals(o: Obj, runId: string, commit: string): ResumoEvals {
+  const escopo = ehObjeto(o['escopo']) ? o['escopo'] : null;
+  const custoTotal = numeroOu(o['custoTotal']);
   return {
     tipo: 'resumo',
     runId,
     commit,
-    configuracao: textoOu(o['configuracao']),
-    tentativas: numeroOu(o['tentativas']),
-    concluidas: numeroOu(o['concluidas']),
+    configuracao: textoOu(escopo?.['configuracao']) ?? textoOu(o['configuracao']),
+    familia: textoOu(escopo?.['familia']),
+    split: textoOu(escopo?.['split']),
+    tentativas: numeroOu(o['tentativasTotal']) ?? numeroOu(o['tentativas']),
+    concluidas: numeroOu(o['tentativasConcluidas']) ?? numeroOu(o['concluidas']),
     passesCriticos: numeroOu(o['passesCriticos']),
-    taxaSucesso: numeroOu(o['taxaSucesso']),
+    taxaSucesso: numeroOu(o['taxaSucessoCritico']) ?? numeroOu(o['taxaSucesso']),
+    criteriosTotal: numeroOu(o['criteriosTotal']),
+    criteriosPassaram: numeroOu(o['criteriosPassaram']),
     tokensEntradaTotal: numeroOu(o['tokensEntradaTotal']),
     tokensSaidaTotal: numeroOu(o['tokensSaidaTotal']),
-    custoTotal: numeroOu(o['custoTotal']),
-    custoDesconhecido: o['custoDesconhecido'] !== false,
+    tokensInternosEntradaTotal: numeroOu(o['tokensInternosEntradaTotal']),
+    tokensInternosSaidaTotal: numeroOu(o['tokensInternosSaidaTotal']),
+    custoTotal,
+    custoDesconhecido: boolOu(o['custoDesconhecido']) ?? custoTotal === null,
     latenciaMediaMs: numeroOu(o['latenciaMediaMs']),
     falhas: numeroOu(o['falhas']),
     timeouts: numeroOu(o['timeouts']),
+    abortadasLimite: numeroOu(o['abortadasLimite']),
+    varianciaCriticos: numeroOu(o['varianciaCriticos']),
     motivoIndisponibilidade: textoOu(o['motivoIndisponibilidade']),
   };
 }
@@ -215,9 +303,12 @@ function lerErroEvals(o: Obj, runId: string, commit: string): ErroEvals | string
     runId,
     commit,
     motivo,
-    caso: textoOu(o['caso']),
+    detalhe: textoOu(o['detalhe']),
+    tentativaId: textoOu(o['tentativaId']),
+    caso: textoOu(o['casoId']) ?? textoOu(o['caso']),
     configuracao: textoOu(o['configuracao']),
     emIso: textoOu(o['emIso']),
+    estrutural: boolOu(o['estrutural']),
   };
 }
 

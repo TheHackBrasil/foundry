@@ -126,6 +126,9 @@ export function organizarOperacional(linhas: readonly LinhaRelatorio[]): Cenario
 // dúvida nunca vira aprovação). Critério não crítico alimenta qualidade, mas
 // não reprova (contratos.md, seção 1).
 export function tentativaPassouCriticos(t: Tentativa): boolean {
+  // O resultado emitido pelo runner manda; a derivação só cobre artefatos
+  // aditivos antigos que não gravaram o campo.
+  if (t.passouCriticos !== null) return t.passouCriticos;
   if (t.status !== 'concluida') return false;
   if (t.criterios.length === 0) return false;
   return t.criterios.filter((c) => c.critico).every((c) => c.passou === true);
@@ -136,10 +139,12 @@ export interface AgregadoTentativas {
   concluidas: number;
   falhas: number;
   timeouts: number;
-  interrompidas: number;
+  abortadasLimite: number;
   passesCriticos: number;
   tokensEntradaTotal: number | null;
   tokensSaidaTotal: number | null;
+  tokensInternosEntradaTotal: number | null;
+  tokensInternosSaidaTotal: number | null;
   custoTotal: number | null;
   custoDesconhecido: boolean;
   latenciaMediaMs: number | null;
@@ -151,7 +156,10 @@ export interface AgregadoTentativas {
 export function agregarTentativas(tentativas: readonly Tentativa[]): AgregadoTentativas {
   let tokensEntrada = 0;
   let tokensSaida = 0;
+  let tokensInternosEntrada = 0;
+  let tokensInternosSaida = 0;
   let algumToken = false;
+  let algumTokenInterno = false;
   let custo = 0;
   let algumCusto = false;
   let custoDesconhecido = false;
@@ -162,10 +170,12 @@ export function agregarTentativas(tentativas: readonly Tentativa[]): AgregadoTen
     concluidas: 0,
     falhas: 0,
     timeouts: 0,
-    interrompidas: 0,
+    abortadasLimite: 0,
     passesCriticos: 0,
     tokensEntradaTotal: null,
     tokensSaidaTotal: null,
+    tokensInternosEntradaTotal: null,
+    tokensInternosSaidaTotal: null,
     custoTotal: null,
     custoDesconhecido: false,
     latenciaMediaMs: null,
@@ -173,9 +183,9 @@ export function agregarTentativas(tentativas: readonly Tentativa[]): AgregadoTen
 
   for (const t of tentativas) {
     if (t.status === 'concluida') agregado.concluidas += 1;
-    if (t.status === 'falha') agregado.falhas += 1;
+    if (t.status === 'erro' || t.status === 'falha_cenario') agregado.falhas += 1;
     if (t.status === 'timeout') agregado.timeouts += 1;
-    if (t.status === 'interrompida') agregado.interrompidas += 1;
+    if (t.status === 'abortada_limite') agregado.abortadasLimite += 1;
     if (tentativaPassouCriticos(t)) agregado.passesCriticos += 1;
     if (t.tokensEntrada !== null) {
       tokensEntrada += t.tokensEntrada;
@@ -184,6 +194,14 @@ export function agregarTentativas(tentativas: readonly Tentativa[]): AgregadoTen
     if (t.tokensSaida !== null) {
       tokensSaida += t.tokensSaida;
       algumToken = true;
+    }
+    if (t.tokensInternosEntrada !== null) {
+      tokensInternosEntrada += t.tokensInternosEntrada;
+      algumTokenInterno = true;
+    }
+    if (t.tokensInternosSaida !== null) {
+      tokensInternosSaida += t.tokensInternosSaida;
+      algumTokenInterno = true;
     }
     if (t.custoDesconhecido) {
       custoDesconhecido = true;
@@ -200,6 +218,10 @@ export function agregarTentativas(tentativas: readonly Tentativa[]): AgregadoTen
   if (algumToken) {
     agregado.tokensEntradaTotal = tokensEntrada;
     agregado.tokensSaidaTotal = tokensSaida;
+  }
+  if (algumTokenInterno) {
+    agregado.tokensInternosEntradaTotal = tokensInternosEntrada;
+    agregado.tokensInternosSaidaTotal = tokensInternosSaida;
   }
   if (algumCusto) agregado.custoTotal = custo;
   agregado.custoDesconhecido = custoDesconhecido || !algumCusto;
