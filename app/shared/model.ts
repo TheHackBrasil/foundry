@@ -40,6 +40,7 @@ export type TipoEvento =
   | 'notificacao'
   | 'notificacao_intencao'
   | 'notificacao_revogada'
+  | 'revisao_corrigida'
   | 'caso_atribuido'
   | 'caso_resolvido'
   | 'caso_reaberto'

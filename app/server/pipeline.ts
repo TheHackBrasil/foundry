@@ -24,6 +24,7 @@ import {
   type PropostaMapeamento,
   type Sinal,
 } from '../shared/model.js';
+import type { CorrecaoExtracaoValidada } from '../shared/correcaoExtracao.js';
 import { avisarOperador } from './sinais-operador.js';
 import { camposPorFonte, docDataParaPayload } from '../shared/projection.js';
 import { cobrancaDaReferencia, solicitacaoDaReferencia } from './cobranca.js';
@@ -742,6 +743,7 @@ export async function aprovarRevisao(
   store: LedgerStore,
   canal: CanalSSE,
   id: number,
+  correcao?: CorrecaoExtracaoValidada,
 ): Promise<Evento[] | null> {
   const item = await store.buscarRevisao(id);
   if (!item || item['status'] !== 'pendente') return null;
@@ -772,12 +774,22 @@ export async function aprovarRevisao(
   const prometidoEm = tsItem instanceof Date ? tsItem.toISOString() : typeof tsItem === 'string' ? tsItem : null;
   const compromisso = baseCompromisso === null ? null : { ...baseCompromisso, prometidoEm };
   const confianca = (item['payload'] as { confianca?: unknown }).confianca;
+  const dadosCorrigidos = correcao
+    ? {
+        ...p.dados,
+        correcaoExtracao: {
+          originais: correcao.originais,
+          alterados: correcao.alterados,
+          baseadoEm: 'payload da fila de revisão',
+        },
+      }
+    : p.dados;
   const doc: DocData = {
     fonte: p.fonte,
     docTipo: p.docTipo,
     pedidoId: p.pedidoId,
-    campos: p.campos,
-    dados: p.dados,
+    campos: correcao?.campos ?? p.campos,
+    dados: dadosCorrigidos,
     // Declaracao do operador guarda a confianca da extracao (A7, RF26).
     ...(ehDeclaracao && typeof confianca === 'number' && Number.isFinite(confianca) ? { confianca } : {}),
   };
@@ -786,6 +798,19 @@ export async function aprovarRevisao(
     await tx.travarPedido(doc.pedidoId);
     if (!(await tx.resolverRevisao(id, 'aprovado'))) return null;
     let gravados: Evento[];
+    const correcaoEvento = correcao
+      ? await tx.append(doc.pedidoId, 'revisao_corrigida', {
+          revisaoId: id,
+          fonte: doc.fonte,
+          docTipo: doc.docTipo,
+          originais: correcao.originais,
+          corrigidos: correcao.alterados.reduce<Record<string, unknown>>((acc, campo) => {
+            acc[campo] = correcao.campos[campo];
+            return acc;
+          }, {}),
+          alterados: correcao.alterados,
+        })
+      : null;
     if (compromisso !== null) {
       // RF4: promessa aprovada nao vira doc — vira compromisso da
       // contraparte com o prazo validado na hora da aprovacao.
@@ -814,6 +839,7 @@ export async function aprovarRevisao(
         }
       }
     }
+    if (correcaoEvento) gravados.push(correcaoEvento);
     // RF18: aprovar a declaracao de canal sem assinatura sinaliza o
     // operador, na mesma tx do status_declarado. Compromisso aprovado nao
     // gera sinal: nao ha doc nem reinicio de prazo, so o compromisso vigente.

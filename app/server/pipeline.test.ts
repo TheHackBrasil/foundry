@@ -97,6 +97,33 @@ describe('aprovarRevisao', () => {
     await db.close();
   });
 
+  it('correção humana altera a declaração aprovada e grava antes/depois auditável', async () => {
+    const { db, store, canal } = await novo();
+    await ingerir(store, canal, 'nfe-ok.xml', ler('nfe-ok.xml'));
+    const id = await store.enfileirarRevisao('operador', 'extracao_ok', {
+      pedidoId: CHAVE,
+      docTipo: 'status_declarado',
+      fonte: 'whatsapp_transportadora',
+      campos: { previsaoEntrega: '2026-12-02', volumes: 10 },
+      dados: { canal: 'whatsapp', evidenciaHash: 'hash-evidencia' },
+      confianca: 0.42,
+    });
+
+    const eventos = await aprovarRevisao(store, canal, id, {
+      campos: { previsaoEntrega: '2026-12-04', volumes: 10 },
+      originais: { previsaoEntrega: '2026-12-02' },
+      alterados: ['previsaoEntrega'],
+    });
+    const declarado = eventos!.find((e) => e.tipo === 'status_declarado')!;
+    expect((declarado.payload as { campos: Record<string, unknown> }).campos['previsaoEntrega']).toBe('2026-12-04');
+    const corrigido = eventos!.find((e) => e.tipo === 'revisao_corrigida')!;
+    expect(corrigido.payload['originais']).toEqual({ previsaoEntrega: '2026-12-02' });
+    expect(corrigido.payload['corrigidos']).toEqual({ previsaoEntrega: '2026-12-04' });
+    expect(corrigido.payload['fonte']).toBe('whatsapp_transportadora');
+    expect((await store.auditar(CHAVE)).valida).toBe(true);
+    await db.close();
+  });
+
   it('promessa aprovada guarda o instante da resposta, nao o da aprovacao', async () => {
     const { db, store, canal } = await novo();
     await ingerir(store, canal, 'nfe-ok.xml', ler('nfe-ok.xml'));

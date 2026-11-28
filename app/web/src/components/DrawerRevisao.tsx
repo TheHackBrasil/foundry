@@ -241,6 +241,7 @@ export function DrawerRevisao({
   // Estado atual de cada pedido citado por uma declaração — lido na projeção
   // para a coluna "No pedido agora"; null quando a leitura falha.
   const [atuais, setAtuais] = useState<ReadonlyMap<string, CamposObservados | null>>(new Map());
+  const [correcoes, setCorrecoes] = useState<Record<number, Record<string, string>>>({});
   const presenca = usePresencaAnimada(aberto, 200);
   useFocoInicialDialogo(aberto && presenca.montado, painelRef, fecharBtnRef);
 
@@ -355,12 +356,38 @@ export function DrawerRevisao({
     el?.scrollIntoView({ block: 'nearest' });
   }, [aberto, contexto?.itemId, carregando, itens]);
 
-  async function decidir(item: ItemRevisao, status: 'aprovado' | 'descartado') {
+  function valorCorrigidoTexto(item: ItemRevisao, campo: CampoVigiado, original: unknown): string {
+    const editado = correcoes[item.id]?.[campo];
+    if (editado !== undefined) return editado;
+    if (campo === 'previsaoEntrega') {
+      const texto = String(original ?? '');
+      const br = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(texto);
+      return br ? `${br[3]}-${br[2]}-${br[1]}` : texto.slice(0, 10);
+    }
+    return String(original ?? '');
+  }
+
+  function correcaoDoItem(item: ItemRevisao, declarada: Declarada | null): Record<string, unknown> | undefined {
+    if (!declarada) return undefined;
+    const editados = correcoes[item.id];
+    if (!editados) return undefined;
+    const corrigidos: Record<string, unknown> = {};
+    for (const [campo, original] of declarada.campos) {
+      const texto = editados[campo];
+      if (texto === undefined) continue;
+      if (texto !== valorCorrigidoTexto({ ...item, id: -1 }, campo, original) && texto !== String(original ?? '')) {
+        corrigidos[campo] = texto;
+      }
+    }
+    return Object.keys(corrigidos).length > 0 ? corrigidos : undefined;
+  }
+
+  async function decidir(item: ItemRevisao, status: 'aprovado' | 'descartado', camposCorrigidos?: Record<string, unknown>) {
     setDecidindoId(item.id);
     setErroDecisao(null);
     setRecibo(null);
     try {
-      const r = await decidirRevisao(item.id, status);
+      const r = await decidirRevisao(item.id, status, camposCorrigidos);
       const eventos = typeof r['eventos'] === 'number' ? r['eventos'] : null;
       const msg =
         status === 'aprovado'
@@ -379,6 +406,11 @@ export function DrawerRevisao({
           return next;
         });
       }
+      setCorrecoes((prev) => {
+        const next = { ...prev };
+        delete next[item.id];
+        return next;
+      });
       await carregar();
       aoAtualizar?.();
     } catch (err) {
@@ -632,6 +664,56 @@ export function DrawerRevisao({
                 {pedidoId && atualPedido === null && (
                   <p className="meta">Não foi possível ler o estado atual do pedido para comparar.</p>
                 )}
+                {item.status === 'pendente' && declarada.campos.length > 0 && (
+                  <details className="revisao-correcao">
+                    <summary>Corrigir extração antes de aprovar</summary>
+                    <p className="meta">
+                      A correção não altera o arquivo nem a mensagem original. O valor aprovado entra
+                      no pedido com antes/depois, fonte e revisão registrados no ledger.
+                    </p>
+                    <div className="revisao-correcao-grade">
+                      {declarada.campos.map(([campo, original]) => {
+                        const valor = valorCorrigidoTexto(item, campo, original);
+                        const id = `corrige-${item.id}-${campo}`;
+                        return (
+                          <label key={campo} htmlFor={id} className="revisao-correcao-campo">
+                            <span className="meta">{rotuloCampo(campo)}</span>
+                            {campo === 'status' ? (
+                              <select
+                                id={id}
+                                value={valor}
+                                onChange={(e) =>
+                                  setCorrecoes((prev) => ({
+                                    ...prev,
+                                    [item.id]: { ...(prev[item.id] ?? {}), [campo]: e.target.value },
+                                  }))
+                                }
+                              >
+                                {['emitida', 'em_transito', 'atrasada', 'cancelada', 'entregue'].map((op) => (
+                                  <option key={op} value={op}>{op.replaceAll('_', ' ')}</option>
+                                ))}
+                              </select>
+                            ) : (
+                              <input
+                                id={id}
+                                type={campo === 'previsaoEntrega' ? 'date' : campo === 'volumes' || campo === 'pesoTotal' ? 'number' : 'text'}
+                                min={campo === 'volumes' || campo === 'pesoTotal' ? 0 : undefined}
+                                step={campo === 'pesoTotal' ? '0.001' : campo === 'volumes' ? 1 : undefined}
+                                value={valor}
+                                onChange={(e) =>
+                                  setCorrecoes((prev) => ({
+                                    ...prev,
+                                    [item.id]: { ...(prev[item.id] ?? {}), [campo]: e.target.value },
+                                  }))
+                                }
+                              />
+                            )}
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </details>
+                )}
                 {hashesEvidencia.length > 0 && contexto?.casoId && (
                   <div style={{ display: 'grid', gap: '0.3125rem' }}>
                     <span className="meta">Evidência da declaração</span>
@@ -699,7 +781,7 @@ export function DrawerRevisao({
                 type="button"
                 className="cmd-btn-enviar"
                 disabled={emDecisao}
-                onClick={() => void decidir(item, 'aprovado')}
+                onClick={() => void decidir(item, 'aprovado', correcaoDoItem(item, declarada))}
               >
                 {emDecisao ? (
                   <>

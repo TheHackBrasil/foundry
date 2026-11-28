@@ -31,6 +31,7 @@ import {
   type ViewSpecV2,
 } from '../shared/model.js';
 import { projetar } from '../shared/projection.js';
+import { validarCorrecaoExtracao } from '../shared/correcaoExtracao.js';
 import { metricasDosCasos, projetarCasos, tokenDoCaso } from '../shared/casos.js';
 import { projetarExcecoes } from '../shared/excecoes.js';
 import { estimarCusto } from '../shared/custo.js';
@@ -1106,7 +1107,7 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
   app.get('/api/revisao', async (req) => ({
     itens: await store.paraWorkspace(req.workspace).listarRevisao(),
   }));
-  app.post<{ Params: { id: string }; Body: { status?: string } }>(
+  app.post<{ Params: { id: string }; Body: { status?: string; camposCorrigidos?: unknown } }>(
     '/api/revisao/:id/decisao',
     { config: limiteEscrita },
     async (req, reply) => {
@@ -1124,7 +1125,17 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
       exigirGravavel(String(item['workspace_id']), 'decidir itens da fila de revisão de exemplo');
       if (status === 'aprovado') {
         await guarda.exigirEspaco();
-        const eventos = await aprovarRevisao(s, canal, id);
+        let correcaoValidada;
+        if (req.body?.camposCorrigidos !== undefined) {
+          const payload = item['payload'] as { campos?: unknown } | undefined;
+          const validada = validarCorrecaoExtracao(
+            req.body.camposCorrigidos,
+            (payload?.campos ?? {}) as CamposObservados,
+          );
+          if (!validada.ok) return reply.code(422).send({ erro: validada.erro, codigo: 'correcao_invalida' });
+          correcaoValidada = validada.correcao;
+        }
+        const eventos = await aprovarRevisao(s, canal, id, correcaoValidada);
         if (eventos === null) return reply.code(404).send({ erro: 'item não encontrado ou já decidido' });
         return { ok: true, eventos: eventos.length };
       }

@@ -402,13 +402,14 @@ export function listarRevisao(): Promise<{ itens: ItemRevisao[] }> {
 export function decidirRevisao(
   id: number,
   status: 'aprovado' | 'descartado',
+  camposCorrigidos?: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
   return pedirJsonOps<Record<string, unknown>>(
     `/api/revisao/${encodeURIComponent(String(id))}/decisao`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status }),
+      body: JSON.stringify({ status, ...(camposCorrigidos ? { camposCorrigidos } : {}) }),
     },
   );
 }
@@ -1033,6 +1034,37 @@ const OPS_BASE_CSS = `@layer forseti-ops {
     background: var(--surface2);
     color: var(--text2);
     font-weight: 600;
+  }
+  .revisao-correcao {
+    border: 1px solid var(--hairline);
+    border-radius: var(--r-sm, 6px);
+    padding: 0.5rem 0.625rem;
+    background: color-mix(in srgb, var(--surface2) 46%, transparent);
+  }
+  .revisao-correcao summary {
+    cursor: pointer;
+    font-weight: 650;
+    min-height: 2rem;
+  }
+  .revisao-correcao-grade {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+    gap: 0.625rem;
+    margin-top: 0.625rem;
+  }
+  .revisao-correcao-campo {
+    display: grid;
+    gap: 0.25rem;
+  }
+  .revisao-correcao-campo input,
+  .revisao-correcao-campo select {
+    min-height: 2.5rem;
+    border: 1px solid var(--hairline);
+    border-radius: var(--r-sm, 6px);
+    background: var(--surface);
+    color: var(--text);
+    padding: 0.375rem 0.5625rem;
+    font: inherit;
   }
   .drawer-pre {
     margin: 0;
