@@ -45,7 +45,7 @@ describe('vazio numérico na correção (P2 da revisão)', () => {
     }
   });
   it('rejeita string vazia em pesoTotal e aceita zero explícito digitado', () => {
-    const r = validarCorrecaoExtracao(base, { pesoTotal: '' });
+    const r = validarCorrecaoExtracao({ pesoTotal: '' }, base);
     expect(r.ok).toBe(false);
     const zero = validarCorrecaoExtracao({ pesoTotal: 0 }, base);
     expect(zero.ok).toBe(true);
