@@ -307,7 +307,7 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
       janelaFim: opEnv.politica.janela.fimHora,
       janelaTodosDias: false,
       nivelAutonomia: opEnv.politica.nivelAutonomia ?? 2,
-      horaResumo: Number(process.env['OPERADOR_HORA_RESUMO'] ?? 18) || 18,
+      horaResumo: ((h) => (Number.isInteger(h) && h >= 0 && h <= 23 ? h : 18))(Number(process.env['OPERADOR_HORA_RESUMO'] ?? 18)),
       emailAnalista: (process.env['OPERADOR_EMAIL_ANALISTA'] ?? '').trim().toLowerCase(),
     },
   );

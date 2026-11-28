@@ -908,3 +908,66 @@
   border-color: var(--change);
   background: var(--change-bg);
 }
+
+/* Painel do operador (spec 0020, RF5): o dia do operador num acordeão
+   abaixo das métricas. */
+.op-painel-op {
+  margin: 0;
+  padding: 0.25rem 1rem;
+  background: var(--surface);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-slab);
+}
+
+.op-painel-op > summary { font-weight: 650; }
+
+.op-painel-op-pilula { margin-inline-start: 0.5rem; vertical-align: middle; }
+
+.op-painel-op-corpo {
+  display: grid;
+  gap: 1rem;
+  padding: 0.25rem 0 1rem;
+}
+
+.op-painel-op-numeros {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+  gap: 1px;
+  margin: 0;
+  background: var(--hairline);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.op-painel-op-t {
+  margin: 0 0 0.375rem;
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+.op-painel-op-lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.25rem;
+}
+
+.op-painel-op-lista li {
+  display: grid;
+  grid-template-columns: 3.25rem 1fr auto;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.375rem 0;
+  border-top: 1px solid var(--hairline);
+}
+
+.op-painel-op-lista li:first-child { border-top: 0; }
+
+.op-painel-op-abrir { min-height: 44px; }
+
+.op-painel-op-erro { margin: 0; }
+
+@media (max-width: 40rem) {
+  .op-painel-op-lista li { grid-template-columns: 1fr; gap: 0.25rem; }
+}

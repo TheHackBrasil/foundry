@@ -6,6 +6,9 @@
 // registrou (já sem e-mail ou telefone, `racionalSeguro`).
 
 import type { Evento } from '../shared/model.js';
+import { rotuloMotivoEscalada } from '../shared/rotulos-operador.js';
+
+export { rotuloMotivoEscalada };
 
 export const TIPOS_RESUMO = [
   'operador_assumiu',
@@ -129,22 +132,6 @@ export function calcularResumo(eventos: readonly Evento[], desde: string): Resum
 export function inicioDoDiaSaoPaulo(agoraMs: number = Date.now()): string {
   const dia = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date(agoraMs));
   return new Date(`${dia}T00:00:00-03:00`).toISOString();
-}
-
-const ROTULO_MOTIVO: Record<string, string> = {
-  escalado_pelo_operador: 'o operador decidiu escalar',
-  escada_esgotada: 'acabaram os canais',
-  politica: 'a política barrou o contato',
-  contato_incerto: 'o fornecedor não confirmou o envio',
-  contato_falhou: 'o contato falhou',
-  sem_aprovacao: 'o plano não foi aprovado no prazo',
-  optout: 'a transportadora pediu para não ser contatada',
-  alerta: 'a transportadora relatou um alerta (avaria, sinistro, recusa ou retenção)',
-  pedido_de_compromisso: 'a transportadora pediu um compromisso (prazo, multa ou pagamento)',
-};
-
-export function rotuloMotivoEscalada(motivo: string): string {
-  return ROTULO_MOTIVO[motivo] ?? motivo.replace(/_/g, ' ');
 }
 
 const chaveCurta = (pedidoId: string): string => (pedidoId.length > 10 ? `${pedidoId.slice(0, 4)}…${pedidoId.slice(-6)}` : pedidoId);

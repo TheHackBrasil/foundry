@@ -38,6 +38,7 @@ import {
 } from './api.ts';
 import { LinhaTempoCaso, type CargaLinha } from './LinhaTempoCaso.tsx';
 import { PainelAprovacao } from './PainelAprovacao.tsx';
+import { PainelOperador } from './PainelOperador.tsx';
 import { motivoDoPlano, ordenarPlanos, planoPedeDecisao, rotuloItemLinha } from './operador.ts';
 import {
   cartoesMetricas,
@@ -418,6 +419,17 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, pul
           </div>
         )}
       </dl>
+
+      <PainelOperador
+        pulso={pulsoEventoSeq}
+        aoAbrirCaso={(id) => {
+          setSel(id);
+          requestAnimationFrame(() => {
+            const alvo = document.getElementById('op-detalhe-t');
+            alvo?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+          });
+        }}
+      />
 
       <div className="op-grade">
         <section className="op-col" aria-labelledby="op-fila-t">

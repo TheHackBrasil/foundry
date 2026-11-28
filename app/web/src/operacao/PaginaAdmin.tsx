@@ -7,7 +7,7 @@ import { useId, useState, type FormEvent } from 'react';
 import { ErroApi } from '../api.ts';
 import { lerConfigAdmin, salvarConfigAdmin, type AjustesAdmin, type ConfigAdmin } from './api.ts';
 
-type CampoNumero = Exclude<keyof AjustesAdmin, 'janelaTodosDias' | 'nivelAutonomia'>;
+type CampoNumero = Exclude<keyof AjustesAdmin, 'janelaTodosDias' | 'nivelAutonomia' | 'horaResumo' | 'emailAnalista'>;
 
 // Spec 0019: o quanto o operador faz sozinho. Compromisso, alerta e número
 // fora da lista vão ao analista em qualquer nível.
@@ -354,6 +354,66 @@ export function PaginaAdmin() {
                   Salvar prazos e limites
                 </button>
                 {ajustesMudaram && <span className="meta">Alterações não salvas.</span>}
+              </div>
+            </section>
+          )}
+
+          {ajustes && (
+            <section className="op-admin-cartao" aria-labelledby="admin-avisos-t">
+              <h2 id="admin-avisos-t" className="op-col-t">
+                Avisos ao analista
+              </h2>
+              <p className="meta">
+                Quando o operador devolve um caso, ele avisa por e-mail na hora. Uma vez por dia, manda o resumo do que
+                fez. Precisa do SMTP configurado no servidor.
+              </p>
+              <div className="op-admin-ajustes">
+                <div className="op-admin-ajuste">
+                  <label htmlFor="aj-emailAnalista" className="op-acao-t">
+                    E-mail do analista
+                  </label>
+                  <input
+                    id="aj-emailAnalista"
+                    type="email"
+                    autoComplete="email"
+                    className="op-busca"
+                    value={ajustes.emailAnalista}
+                    placeholder="analista@empresa.com.br"
+                    aria-describedby="aj-emailAnalista-ajuda"
+                    onChange={(e) => setAjustes({ ...ajustes, emailAnalista: e.target.value.trim() })}
+                  />
+                  <p id="aj-emailAnalista-ajuda" className="meta">
+                    Vazio, nenhum aviso sai. O e-mail leva o pedido e o motivo, nunca o texto da transportadora.
+                  </p>
+                </div>
+                <div className="op-admin-ajuste">
+                  <label htmlFor="aj-horaResumo" className="op-acao-t">
+                    Hora do resumo diário
+                  </label>
+                  <div className="op-admin-linha">
+                    <input
+                      id="aj-horaResumo"
+                      type="number"
+                      inputMode="numeric"
+                      className="op-busca op-admin-numero"
+                      min={0}
+                      max={23}
+                      step={1}
+                      value={ajustes.horaResumo}
+                      aria-describedby="aj-horaResumo-ajuda"
+                      onChange={(e) => setAjustes({ ...ajustes, horaResumo: Number(e.target.value) })}
+                    />
+                    <span className="meta">h</span>
+                  </div>
+                  <p id="aj-horaResumo-ajuda" className="meta">
+                    No fuso de Brasília. O resumo sai uma vez por dia, dentro desta hora (18 manda entre 18h e 18h59).
+                  </p>
+                </div>
+              </div>
+              <div className="op-admin-linha">
+                <button type="button" className="botao" disabled={ocupado || !ajustesMudaram} onClick={() => void salvarAjustes()}>
+                  Salvar avisos
+                </button>
               </div>
             </section>
           )}
