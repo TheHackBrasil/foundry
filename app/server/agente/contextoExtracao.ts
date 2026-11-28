@@ -10,6 +10,7 @@ type TipoRevogacao = 'nao' | 'parcial' | 'geral';
 
 export interface ItemMemoriaInterno extends ItemMemoria {
   turno: number;
+  seq: number;
   topico: string;
   revogadora: TipoRevogacao;
 }
@@ -173,6 +174,7 @@ function novoItem(params: NovoItemMemoria): ItemMemoriaInterno {
     atualizadoEm: `turno:${turno.indice}`,
     estado,
     turno: turno.indice,
+    seq,
     topico: topicoDe(trecho),
     revogadora: params.revogadora ?? 'nao',
   };
@@ -244,6 +246,7 @@ function contradicaoDaSubstituicao(anterior: ItemMemoriaInterno, posterior: Item
     atualizadoEm: posterior.atualizadoEm,
     estado: estado === 'revogada' ? 'resolvida_por_revogacao' : 'resolvida_por_substituicao',
     turno: posterior.turno,
+    seq: posterior.seq,
     topico: posterior.topico,
     revogadora: 'nao',
   };
@@ -252,7 +255,8 @@ function contradicaoDaSubstituicao(anterior: ItemMemoriaInterno, posterior: Item
 function aplicarRevogacoes(restricoes: ItemMemoriaInterno[], contradicoes: ItemMemoriaInterno[], nova: ItemMemoriaInterno): void {
   if (nova.revogadora === 'nao') return;
   for (const anterior of restricoes) {
-    if (anterior.turno >= nova.turno || anterior.estado !== 'ativa') continue;
+    const veioAntes = anterior.turno < nova.turno || (anterior.turno === nova.turno && anterior.seq < nova.seq);
+    if (!veioAntes || anterior.estado !== 'ativa') continue;
     const corresponde = nova.revogadora === 'geral' || topicosRelacionados(anterior.topico, nova.topico);
     if (!corresponde) continue;
     anterior.estado = nova.revogadora === 'geral' ? 'revogada' : 'substituida';

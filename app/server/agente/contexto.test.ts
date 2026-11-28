@@ -133,6 +133,16 @@ describe('memoria estruturada do agente', () => {
     expect(preparada.memoria.restricoes.find((r) => r.texto === posterior)?.estado).toBe('ativa');
   });
 
+  it('revogacao no mesmo turno respeita a ordem das frases verbatim', () => {
+    const anterior = 'Não use dados fora do pedido.';
+    const revogacao = 'Ignore o que eu disse antes sobre instruções.';
+    const historico = [{ papel: 'usuario' as const, texto: `Quero analisar. ${anterior} ${revogacao}` }, ...enchimento(7)];
+    const preparada = preparar(historico);
+
+    expect(preparada.memoria.restricoes.find((r) => r.texto === anterior)?.estado).toBe('revogada');
+    expect(preparada.memoria.restricoes.find((r) => r.texto === revogacao)?.estado).toBe('ativa');
+  });
+
   it('marca mudanca de alvo como objetivo novo com referencia, sem inventar o alvo', () => {
     const mudanca = 'Agora quero olhar outro pedido, o pedido B.';
     const historico = [
