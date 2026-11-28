@@ -1,9 +1,11 @@
 // Navegação por tarefas (spec 0020, RF18): resolve o hash em Visão geral,
-// Casos, Pedidos, Parceiros, Assistente ou Admin, com os aliases de rotas
-// antigas lidos aqui uma única vez. Função pura: o App só pergunta e marca
-// aria-current; não há segunda interpretação de hash espalhada na tela.
+// Casos, Pedidos, Parceiros, Assistente, Admin ou Laboratório (spec 0021),
+// com os aliases de rotas antigas lidos aqui uma única vez. Função pura:
+// o App só pergunta e marca aria-current; não há segunda interpretação de
+// hash espalhada na tela.
 
 import { ehHashCasos } from './operacao/dominio.ts';
+import { ehHashLaboratorio } from './laboratorio/rotaLab.ts';
 
 export type TarefaNav =
   | 'visao'
@@ -12,6 +14,7 @@ export type TarefaNav =
   | 'parceiros'
   | 'assistente'
   | 'admin'
+  | 'laboratorio'
   // Rota de overlay solto (#/revisao) ou hash desconhecido: nenhum item da
   // navegação principal acende como página atual.
   | null;
@@ -21,6 +24,7 @@ export type TarefaNav =
 export function tarefaDoHash(hash: string): TarefaNav {
   if (hash.startsWith('#/admin')) return 'admin';
   if (ehHashCasos(hash)) return 'casos';
+  if (ehHashLaboratorio(hash)) return 'laboratorio';
   if (hash.startsWith('#/parceiros')) return 'parceiros';
   if (hash.startsWith('#/pedidos')) return 'pedidos';
   if (/^#\/pedido\/[^/?#]+/.test(hash)) return 'pedidos';
@@ -32,7 +36,7 @@ export function tarefaDoHash(hash: string): TarefaNav {
 // Qual página renderizar no palco. 'torre' cobre a entrada (Visão geral)
 // e o pedido individual: #/pedido/<id> é tarefa de Pedidos na navegação,
 // mas a superfície é o painel do pedido na torre.
-export type PaginaNav = 'visao' | 'casos' | 'pedidos' | 'parceiros' | 'assistente' | 'admin' | 'dossie' | 'torre';
+export type PaginaNav = 'visao' | 'casos' | 'pedidos' | 'parceiros' | 'assistente' | 'admin' | 'laboratorio' | 'dossie' | 'torre';
 
 const RE_ROTA_DOSSIE = /^#\/dossie-compartilhado\/([^/?#]+)/;
 
@@ -56,6 +60,7 @@ export function paginaDoHash(hash: string): PaginaNav {
     case 'pedidos':
     case 'parceiros':
     case 'assistente':
+    case 'laboratorio':
       return tarefa;
     case 'visao':
       return 'torre';
