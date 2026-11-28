@@ -71,7 +71,7 @@ const CobrancaDocumento = createComponentImplementation(CobrancaApi, ({ props })
         <span className={aprovado ? 'pilula-ok' : 'pilula-sutil'}>{aprovado ? 'registrado' : 'revisão humana'}</span>
       </div>
       <div className="drawer-field">
-        <label htmlFor={textareaId}>Mensagem aprovada</label>
+        <label htmlFor={textareaId}>Revisar mensagem</label>
         <textarea
           id={textareaId}
           className="despacho-textarea"
@@ -112,7 +112,6 @@ const CobrancaDocumento = createComponentImplementation(CobrancaApi, ({ props })
         </div>
       )}
       <div className="despacho-acoes">
-        <span className="meta">A2UI 1.0 · catálogo Forseti</span>
         <button
           type="button"
           className="cmd-btn-enviar"
@@ -125,7 +124,7 @@ const CobrancaDocumento = createComponentImplementation(CobrancaApi, ({ props })
           }
           onClick={() => void props.onConfirm()}
         >
-          {props.status === 'enviando' ? 'Avisando…' : aprovado ? 'Aviso registrado' : `Avisar ${props.recipient}`}
+          {props.status === 'enviando' ? 'Enviando…' : aprovado ? 'Envio registrado' : 'Confirmar envio'}
         </button>
       </div>
       {props.receipt && (
