@@ -964,7 +964,9 @@
 
 .op-painel-op-lista li:first-child { border-top: 0; }
 
-.op-painel-op-abrir { min-height: 44px; }
+/* Sem o antecessor, .botao-sutil do styles.css ganha no empate de
+   especificidade (ele é importado depois deste arquivo). */
+.op-painel-op .op-painel-op-abrir { min-height: 44px; }
 
 .op-painel-op-erro { margin: 0; }
 
