@@ -24,7 +24,25 @@ import {
   type PropostaMapeamento,
   type Sinal,
 } from '../shared/model.js';
-import type { CorrecaoExtracaoValidada } from '../shared/correcaoExtracao.js';
+import type { CorrecaoExtracaoValidada, MetadadosCorrecaoRevisao, ReferenciaTrechoCorrecao } from '../shared/correcaoExtracao.js';
+
+// A fila guarda no máximo uma prévia, não offsets no arquivo original. A
+// referência auditável aponta esse escopo de forma explícita e carrega hash
+// do trecho disponível; nunca finge endereço linha/coluna que o domínio não tem.
+export function referenciaTrechoRevisao(payload: Record<string, unknown>): ReferenciaTrechoCorrecao {
+  const textoPreview = typeof payload['textoPreview'] === 'string' ? payload['textoPreview'] : null;
+  const amostraCsv = typeof payload['amostraCsv'] === 'string' ? payload['amostraCsv'] : null;
+  const [tipo, texto] = textoPreview ? (['textoPreview', textoPreview] as const) : amostraCsv ? (['amostraCsv', amostraCsv] as const) : [null, null] as const;
+  if (!tipo || texto === null || texto.length === 0) return { tipo: 'sem_trecho_enderecavel' };
+  return {
+    tipo,
+    escopo: 'preview_completo',
+    inicio: 0,
+    fim: texto.length,
+    totalCaracteres: texto.length,
+    hash: createHash('sha256').update(texto, 'utf8').digest('hex'),
+  };
+}
 import { avisarOperador } from './sinais-operador.js';
 import { camposPorFonte, docDataParaPayload } from '../shared/projection.js';
 import { cobrancaDaReferencia, solicitacaoDaReferencia } from './cobranca.js';
@@ -744,6 +762,7 @@ export async function aprovarRevisao(
   canal: CanalSSE,
   id: number,
   correcao?: CorrecaoExtracaoValidada,
+  metadadosCorrecao?: Omit<MetadadosCorrecaoRevisao, 'trecho'>,
 ): Promise<Evento[] | null> {
   const item = await store.buscarRevisao(id);
   if (!item || item['status'] !== 'pendente') return null;
@@ -774,6 +793,14 @@ export async function aprovarRevisao(
   const prometidoEm = tsItem instanceof Date ? tsItem.toISOString() : typeof tsItem === 'string' ? tsItem : null;
   const compromisso = baseCompromisso === null ? null : { ...baseCompromisso, prometidoEm };
   const confianca = (item['payload'] as { confianca?: unknown }).confianca;
+  const tsRevisao = item['ts'] instanceof Date ? item['ts'].toISOString() : String(item['ts'] ?? '');
+  const metadados = correcao
+    ? {
+        versaoRevisao: metadadosCorrecao?.versaoRevisao ?? tsRevisao,
+        ...(metadadosCorrecao?.justificativa ? { justificativa: metadadosCorrecao.justificativa } : {}),
+        trecho: referenciaTrechoRevisao(item['payload'] as Record<string, unknown>),
+      }
+    : null;
   const dadosCorrigidos = correcao
     ? {
         ...p.dados,
@@ -781,6 +808,7 @@ export async function aprovarRevisao(
           originais: correcao.originais,
           alterados: correcao.alterados,
           baseadoEm: 'payload da fila de revisão',
+          ...(metadados ? metadados : {}),
         },
       }
     : p.dados;
@@ -809,6 +837,7 @@ export async function aprovarRevisao(
             return acc;
           }, {}),
           alterados: correcao.alterados,
+          ...(metadados ? metadados : {}),
         })
       : null;
     if (compromisso !== null) {

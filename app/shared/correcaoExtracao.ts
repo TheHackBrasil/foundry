@@ -10,16 +10,43 @@ export interface CorrecaoExtracaoValidada {
   alterados: CampoVigiado[];
 }
 
+export interface ReferenciaTrechoCorrecao {
+  tipo: 'textoPreview' | 'amostraCsv' | 'sem_trecho_enderecavel';
+  escopo?: 'preview_completo';
+  inicio?: number;
+  fim?: number;
+  totalCaracteres?: number;
+  hash?: string;
+}
+
+export interface MetadadosCorrecaoRevisao {
+  versaoRevisao: string;
+  justificativa?: string;
+  trecho: ReferenciaTrechoCorrecao;
+}
+
 const CAMPOS_NUMERICOS = new Set<CampoVigiado>(['pesoTotal', 'volumes']);
 const CAMPOS_DATA = new Set<CampoVigiado>(['previsaoEntrega']);
 const STATUS_PERMITIDOS = new Set(['emitida', 'em_transito', 'atrasada', 'cancelada', 'entregue']);
 
+function dataIsoValida(texto: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(texto);
+  if (!m) return false;
+  const ano = Number(m[1]);
+  const mes = Number(m[2]);
+  const dia = Number(m[3]);
+  if (mes < 1 || mes > 12 || dia < 1 || dia > 31) return false;
+  const d = new Date(Date.UTC(ano, mes - 1, dia));
+  return d.getUTCFullYear() === ano && d.getUTCMonth() === mes - 1 && d.getUTCDate() === dia;
+}
+
 function normalizarData(v: string): string | null {
   const texto = v.trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(texto)) return texto;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(texto)) return dataIsoValida(texto) ? texto : null;
   const br = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(texto);
-  if (br) return `${br[3]}-${br[2]}-${br[1]}`;
-  return null;
+  if (!br) return null;
+  const iso = `${br[3]}-${br[2]}-${br[1]}`;
+  return dataIsoValida(iso) ? iso : null;
 }
 
 export function validarCorrecaoExtracao(
@@ -44,7 +71,10 @@ export function validarCorrecaoExtracao(
     if (CAMPOS_NUMERICOS.has(campo)) {
       const n = typeof valorBruto === 'number' ? valorBruto : Number(String(valorBruto).replace(',', '.'));
       if (!Number.isFinite(n) || n < 0) return { ok: false, erro: `valor numérico inválido para ${campo}` };
-      valor = campo === 'volumes' ? Math.round(n) : n;
+      if (campo === 'volumes' && !Number.isInteger(n)) {
+        return { ok: false, erro: 'volumes deve ser inteiro; fração não pode ser arredondada na correção' };
+      }
+      valor = n;
     } else if (CAMPOS_DATA.has(campo)) {
       if (typeof valorBruto !== 'string') return { ok: false, erro: `data inválida para ${campo}` };
       valor = normalizarData(valorBruto);

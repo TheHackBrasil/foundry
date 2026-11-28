@@ -1107,7 +1107,7 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
   app.get('/api/revisao', async (req) => ({
     itens: await store.paraWorkspace(req.workspace).listarRevisao(),
   }));
-  app.post<{ Params: { id: string }; Body: { status?: string; camposCorrigidos?: unknown } }>(
+  app.post<{ Params: { id: string }; Body: { status?: string; camposCorrigidos?: unknown; versaoRevisao?: unknown; justificativa?: unknown } }>(
     '/api/revisao/:id/decisao',
     { config: limiteEscrita },
     async (req, reply) => {
@@ -1126,7 +1126,22 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
       if (status === 'aprovado') {
         await guarda.exigirEspaco();
         let correcaoValidada;
+        let metadadosCorrecao: { versaoRevisao: string; justificativa?: string } | undefined;
         if (req.body?.camposCorrigidos !== undefined) {
+          const tsItem = item['ts'] instanceof Date ? item['ts'].toISOString() : typeof item['ts'] === 'string' ? item['ts'] : null;
+          if (typeof req.body.versaoRevisao !== 'string' || !req.body.versaoRevisao) {
+            return reply.code(400).send({ erro: 'versaoRevisao obrigatória para corrigir extração', codigo: 'versao_revisao_obrigatoria' });
+          }
+          if (!tsItem || req.body.versaoRevisao !== tsItem) {
+            return reply.code(409).send({ erro: 'item de revisão mudou; recarregue a fila antes de corrigir', codigo: 'versao_revisao_obsoleta' });
+          }
+          let justificativa: string | undefined;
+          if (req.body.justificativa !== undefined) {
+            if (typeof req.body.justificativa !== 'string' || req.body.justificativa.length > 500 || /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/u.test(req.body.justificativa)) {
+              return reply.code(422).send({ erro: 'justificativa inválida', codigo: 'justificativa_invalida' });
+            }
+            justificativa = req.body.justificativa.trim() || undefined;
+          }
           const payload = item['payload'] as { campos?: unknown } | undefined;
           const validada = validarCorrecaoExtracao(
             req.body.camposCorrigidos,
@@ -1134,8 +1149,9 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
           );
           if (!validada.ok) return reply.code(422).send({ erro: validada.erro, codigo: 'correcao_invalida' });
           correcaoValidada = validada.correcao;
+          metadadosCorrecao = { versaoRevisao: req.body.versaoRevisao, ...(justificativa ? { justificativa } : {}) };
         }
-        const eventos = await aprovarRevisao(s, canal, id, correcaoValidada);
+        const eventos = await aprovarRevisao(s, canal, id, correcaoValidada, metadadosCorrecao);
         if (eventos === null) return reply.code(404).send({ erro: 'item não encontrado ou já decidido' });
         return { ok: true, eventos: eventos.length };
       }

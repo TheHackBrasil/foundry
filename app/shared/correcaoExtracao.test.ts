@@ -21,4 +21,16 @@ describe('validação da correção de extração', () => {
     expect(validarCorrecaoExtracao({ volumes: -1 }, { volumes: 10 }).ok).toBe(false);
     expect(validarCorrecaoExtracao({ volumes: 10 }, { volumes: 10 }).ok).toBe(false);
   });
+
+  it('rejeita data de calendário impossível e volumes fracionários', () => {
+    const base = { previsaoEntrega: '2026-01-20', volumes: 10 };
+    const dataImpossivel = validarCorrecaoExtracao({ previsaoEntrega: '2026-99-99' }, base);
+    expect(dataImpossivel.ok).toBe(false);
+    const bissextoInvalido = validarCorrecaoExtracao({ previsaoEntrega: '29/02/2027' }, base);
+    expect(bissextoInvalido.ok).toBe(false);
+    const fracionario = validarCorrecaoExtracao({ volumes: 2.6 }, base);
+    expect(fracionario.ok).toBe(false);
+    if (fracionario.ok) expect.unreachable();
+    if (!fracionario.ok) expect(fracionario.erro).toContain('inteiro');
+  });
 });

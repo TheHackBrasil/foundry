@@ -403,13 +403,18 @@ export function decidirRevisao(
   id: number,
   status: 'aprovado' | 'descartado',
   camposCorrigidos?: Record<string, unknown>,
+  metadados?: { versaoRevisao: string; justificativa?: string },
 ): Promise<Record<string, unknown>> {
   return pedirJsonOps<Record<string, unknown>>(
     `/api/revisao/${encodeURIComponent(String(id))}/decisao`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status, ...(camposCorrigidos ? { camposCorrigidos } : {}) }),
+      body: JSON.stringify({
+        status,
+        ...(camposCorrigidos ? { camposCorrigidos, versaoRevisao: metadados?.versaoRevisao } : {}),
+        ...(metadados?.justificativa ? { justificativa: metadados.justificativa } : {}),
+      }),
     },
   );
 }

@@ -242,6 +242,7 @@ export function DrawerRevisao({
   // para a coluna "No pedido agora"; null quando a leitura falha.
   const [atuais, setAtuais] = useState<ReadonlyMap<string, CamposObservados | null>>(new Map());
   const [correcoes, setCorrecoes] = useState<Record<number, Record<string, string>>>({});
+  const [justificativas, setJustificativas] = useState<Record<number, string>>({});
   const presenca = usePresencaAnimada(aberto, 200);
   useFocoInicialDialogo(aberto && presenca.montado, painelRef, fecharBtnRef);
 
@@ -387,7 +388,15 @@ export function DrawerRevisao({
     setErroDecisao(null);
     setRecibo(null);
     try {
-      const r = await decidirRevisao(item.id, status, camposCorrigidos);
+      const justificativa = justificativas[item.id]?.trim();
+      const r = await decidirRevisao(
+        item.id,
+        status,
+        camposCorrigidos,
+        camposCorrigidos
+          ? { versaoRevisao: item.ts, ...(justificativa ? { justificativa } : {}) }
+          : undefined,
+      );
       const eventos = typeof r['eventos'] === 'number' ? r['eventos'] : null;
       const msg =
         status === 'aprovado'
@@ -407,6 +416,11 @@ export function DrawerRevisao({
         });
       }
       setCorrecoes((prev) => {
+        const next = { ...prev };
+        delete next[item.id];
+        return next;
+      });
+      setJustificativas((prev) => {
         const next = { ...prev };
         delete next[item.id];
         return next;
@@ -712,6 +726,20 @@ export function DrawerRevisao({
                         );
                       })}
                     </div>
+                    <label className="revisao-correcao-campo" htmlFor={`justificativa-${item.id}`}>
+                      <span className="meta">Justificativa da correção (opcional)</span>
+                      <textarea
+                        id={`justificativa-${item.id}`}
+                        rows={2}
+                        maxLength={500}
+                        value={justificativas[item.id] ?? ''}
+                        onChange={(e) => setJustificativas((prev) => ({ ...prev, [item.id]: e.target.value }))}
+                        placeholder="Ex.: conferido com a mensagem original da transportadora"
+                      />
+                    </label>
+                    <p className="meta">
+                      Versão do item {item.ts}; a auditoria referencia a prévia disponível por hash, sem inventar linha ou coluna do arquivo original.
+                    </p>
                   </details>
                 )}
                 {hashesEvidencia.length > 0 && contexto?.casoId && (
