@@ -265,12 +265,17 @@ export async function enviarCobranca(
     await store.atualizarCobranca(cobranca.id, { status: 'erro_envio', motivo });
     return { ok: false, status: 'erro_envio', motivo };
   }
-  await store.atualizarCobranca(cobranca.id, { status: 'enviada', messageId });
-  // Payload so com ids (spec 0017, RF25): nada de endereco de e-mail.
-  const evento = await store.append(cobranca.pedidoId, 'cobranca_enviada', {
-    cobrancaId: cobranca.id,
-    ...(cobranca.casoId ? { casoId: cobranca.casoId } : {}),
-    tentativa,
+  // Confirmacao e fato do ledger sao atomicos. Uma queda depois do SMTP nao
+  // pode deixar status terminal sem cobranca_enviada: o envio fica incerto e
+  // o retry conserva o mesmo Message-ID gravado antes da tentativa.
+  const evento = await store.transaction(async (txStore) => {
+    await txStore.atualizarCobranca(cobranca.id, { status: 'enviada', messageId });
+    // Payload so com ids (spec 0017, RF25): nada de endereco de e-mail.
+    return txStore.append(cobranca.pedidoId, 'cobranca_enviada', {
+      cobrancaId: cobranca.id,
+      ...(cobranca.casoId ? { casoId: cobranca.casoId } : {}),
+      tentativa,
+    });
   });
   return { ok: true, status: 'enviada', evento };
 }
