@@ -6,7 +6,7 @@ Formato: `- [ ] TNNN [P] [USn] descrição: path: verificação`
 
 - [x] T001 spec, plano, tasks, checklist e contratos congelados: `specs/0021-evals-contexto-laboratorio/`: guard e prose exit 0
 - [ ] T002 frentes, worktrees e briefs registrados com paths exclusivos: `speckit/frentes.json`, `specs/0021-evals-contexto-laboratorio/brief-*.md`: `node scripts/frente-check.mjs` exit 0 em cada branch
-- [ ] T003 telemetria opcional de uso e limites no cliente LLM sem quebrar API atual: `app/server/llm.ts`, `app/server/llm.test.ts`: testes verdes
+- [x] T003 telemetria opcional de uso e limites no cliente LLM sem quebrar API atual: `app/server/llm.ts`, `app/server/llm-usage.test.ts`: testes verdes
 
 ## Fase 1: runner, corpus e graders
 
@@ -42,7 +42,7 @@ Formato: `- [ ] TNNN [P] [USn] descrição: path: verificação`
 
 ## Fase 5: integração, benchmark e fechamento
 
-- [ ] T050 incorporar correções finais de `integra/forseti-valor` e resolver conflitos preservando escopos: branch integradora: diff lido e gates rápidos verdes
+- [x] T050 incorporar correções finais de `integra/forseti-valor` e resolver conflitos preservando escopos: branch integradora: diff lido e gates rápidos verdes
 - [ ] T051 benchmark real ou relatório preciso de credencial ausente, com smoke e matriz dentro dos limites: `app/harness/evals/`: JSONL e custo fonteado
 - [ ] T052 decidir ativação padrão do contexto com base na evidência: `app/server/agente/`, spec: decisão registrada
 - [ ] T053 revisão independente de corpus/graders, autorização/contexto e UI: diff final: relatório arquivo:linha
