@@ -730,7 +730,7 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
                 {aoAbrirAssistente && (
                   <button
                     type="button"
-                    className="botao-sutil"
+                    className="botao-sutil op-link-assistente"
                     onClick={() =>
                       aoAbrirAssistente(
                         `Estou no caso ${casoAtual.id} do pedido ${casoAtual.pedidoId}: ${tituloCaso(casoAtual)}. O que está acontecendo e qual o próximo passo?`,
@@ -866,6 +866,7 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
                 pedidoId={casoAtual.pedidoId}
                 autorInicial="operador"
                 somenteLeitura={!casoAtual.daSessao}
+                statusCaso={casoAtual.status}
                 aoMudar={() => {
                   void recarregar();
                   void carregarDetalhe(casoAtual.id, true);

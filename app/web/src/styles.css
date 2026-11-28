@@ -1123,6 +1123,24 @@ s { text-decoration-thickness: 1px; }
 .resultados li { display: grid; grid-template-columns: 1rem 1fr; gap: 0.5rem; align-items: start; }
 .resultados svg { width: 1rem; height: 1rem; margin-top: 0.125rem; }
 .resultado-corpo { display: grid; justify-items: start; gap: 0.375rem; min-width: 0; overflow-wrap: anywhere; }
+.envio-retido {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+  margin-top: 0.625rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface2);
+  font-size: var(--fs-ui);
+  line-height: 1.45;
+}
+.envio-retido-acao {
+  max-width: 100%;
+  padding-block: 0.375rem;
+  line-height: 1.25;
+  white-space: normal;
+}
 .lateral .aviso-erro { border-radius: var(--r-sm); background: color-mix(in srgb, var(--on-rail) 10%, transparent); padding: 0.75rem; display: grid; gap: 0.5rem; font-size: var(--fs-ui); color: var(--on-rail); }
 .lateral .botao { color: var(--rail); background: var(--on-rail); box-shadow: none; }
 

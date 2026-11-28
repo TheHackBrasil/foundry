@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CAMPOS_OPERACIONAIS, conclusaoExigeEvidencia, TIPOS_DECISAO, type AcaoSetor, type CampoOperacional, type DecisaoOperacional, type NovaDecisaoInput, type TipoDecisaoOperacional } from '../../../shared/decisao.ts';
-import type { Parte } from '../../../shared/model.ts';
+import type { Parte, StatusCaso } from '../../../shared/model.ts';
 import { formatarMomento, rotuloParte } from '../format.ts';
 import {
   concluirAcaoSetor,
@@ -19,6 +19,7 @@ import {
   rotuloDocumentoSelecionavel,
   type EstadoControlesCampo,
 } from '../valor/dadosOperacionais.ts';
+import { exibirVinculoComprovante } from './decisoesCasoRegras.ts';
 
 const SETORES: Parte[] = ['fornecedor', 'transportadora', 'cd', 'fiscal', 'financeiro'];
 const ROTULO_TIPO: Record<TipoDecisaoOperacional, string> = {
@@ -184,12 +185,14 @@ export function DecisoesCaso({
   pedidoId,
   autorInicial,
   somenteLeitura,
+  statusCaso,
   aoMudar,
 }: {
   casoId: string;
   pedidoId: string;
   autorInicial: string;
   somenteLeitura: boolean;
+  statusCaso: StatusCaso;
   aoMudar: () => void;
 }) {
   const [decisoes, setDecisoes] = useState<DecisaoOperacional[]>([]);
@@ -212,6 +215,7 @@ export function DecisoesCaso({
   const [docComprovante, setDocComprovante] = useState('');
   const [erroComprovante, setErroComprovante] = useState<string | null>(null);
   const [vinculando, setVinculando] = useState(false);
+  const [comprovanteVinculadoEm, setComprovanteVinculadoEm] = useState<string | null>(null);
 
   const carregar = useCallback(async () => {
     setEstadoCarga('carregando');
@@ -289,7 +293,8 @@ export function DecisoesCaso({
     setErroComprovante(null);
     setVinculando(true);
     try {
-      await vincularComprovanteCaso(casoId, autorLimpo, docComprovante);
+      const resposta = await vincularComprovanteCaso(casoId, autorLimpo, docComprovante);
+      if (!resposta.entrega.comprovantePendente) setComprovanteVinculadoEm(casoId);
       setDocComprovante('');
       await carregar();
       aoMudar();
@@ -486,32 +491,34 @@ export function DecisoesCaso({
             {enviando ? 'Registrando…' : 'Registrar decisão'}
           </button>
 
-          <div className="op-comprovante">
-            <h4>Vincular comprovante válido</h4>
-            <p className="meta">
-              A entrega declarada continua com comprovante pendente até que um documento de entrega recebido neste pedido seja validado por uma pessoa.
-              O servidor confere se o documento existe neste pedido e declara a entrega; a validação do conteúdo como prova é humana.
-            </p>
-            {haProvaEntrega ? (
-              <>
-                <label htmlFor={`comprovante-${casoId}`}>Documento de entrega recebido neste pedido</label>
-                <SeletorDocumento
-                  id={`comprovante-${casoId}`}
-                  documentos={documentos}
-                  valor={docComprovante}
-                  aoMudar={setDocComprovante}
-                  somenteProvaEntrega
-                  permitirVazio={false}
-                />
-                {erroComprovante && <p className="op-erro" role="alert">{erroComprovante}</p>}
-                <button type="button" className="botao-sutil" disabled={vinculando || !docComprovante} onClick={() => void vincularComprovante()}>
-                  {vinculando ? 'Vinculando…' : 'Validar e vincular comprovante'}
-                </button>
-              </>
-            ) : (
-              <p className="meta" role="status">Nenhum documento recebido neste pedido declara a entrega ainda. Quando o canhoto ou documento de entrega entrar pela entrada de arquivos, ele aparece aqui para validação.</p>
-            )}
-          </div>
+          {exibirVinculoComprovante(statusCaso, comprovanteVinculadoEm === casoId) && (
+            <div className="op-comprovante">
+              <h4>Vincular comprovante válido</h4>
+              <p className="meta">
+                A entrega declarada continua com comprovante pendente até que um documento de entrega recebido neste pedido seja validado por uma pessoa.
+                O servidor confere se o documento existe neste pedido e declara a entrega; a validação do conteúdo como prova é humana.
+              </p>
+              {haProvaEntrega ? (
+                <>
+                  <label htmlFor={`comprovante-${casoId}`}>Documento de entrega recebido neste pedido</label>
+                  <SeletorDocumento
+                    id={`comprovante-${casoId}`}
+                    documentos={documentos}
+                    valor={docComprovante}
+                    aoMudar={setDocComprovante}
+                    somenteProvaEntrega
+                    permitirVazio={false}
+                  />
+                  {erroComprovante && <p className="op-erro" role="alert">{erroComprovante}</p>}
+                  <button type="button" className="botao-sutil" disabled={vinculando || !docComprovante} onClick={() => void vincularComprovante()}>
+                    {vinculando ? 'Vinculando…' : 'Validar e vincular comprovante'}
+                  </button>
+                </>
+              ) : (
+                <p className="meta" role="status">Nenhum documento recebido neste pedido declara a entrega ainda. Quando o canhoto ou documento de entrega entrar pela entrada de arquivos, ele aparece aqui para validação.</p>
+              )}
+            </div>
+          )}
         </div>
       )}
     </section>

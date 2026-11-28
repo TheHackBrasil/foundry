@@ -57,7 +57,15 @@ function exigirNaoSeed(ctx: Ctx, workspace: string, acao: string): void {
 
 async function localizarCaso(ctx: Ctx, workspaceSessao: string, casoId: string): Promise<CasoLocalizado | null> {
   const sessao = ctx.store.paraWorkspace(workspaceSessao);
-  for (const p of await sessao.listarPedidos()) {
+  const pedidos = await sessao.listarPedidos();
+  // CasoId é determinístico e pode colidir entre seed e sessão. A cópia da
+  // sessão precisa vencer independentemente de qual workspace recebeu o
+  // evento mais recente; a seed fica como fallback quando não há cópia local.
+  const ordenados = [
+    ...pedidos.filter((p) => p.workspaceId === workspaceSessao),
+    ...pedidos.filter((p) => p.workspaceId !== workspaceSessao),
+  ];
+  for (const p of ordenados) {
     const ledger = ctx.store.paraWorkspace(p.workspaceId);
     const eventos = await ledger.eventosDoPedido(p.pedidoId);
     const caso = projetarCasos(eventos).find((c) => c.id === casoId);
@@ -139,9 +147,13 @@ export function registrarRotasValor(app: FastifyInstance, ctx: Ctx): void {
     const agora = Date.now();
     const entradas: EntradaPrioridade[] = [];
     const avisosBrutos: Array<{ codigo: string; detalhe: string; destinoCorrecao: string; pedidoId: string }> = [];
-    const cobrancas = await sessao.listarCobrancas();
-    const compromissos = await sessao.listarCompromissosAbertos();
+    // A fila é trabalho da sessão. Exemplos da seed seguem visíveis nas
+    // páginas de demonstração/casos, mas não viram ação operacional nem
+    // contaminam cobrança ou compromisso quando a chave do pedido se repete.
+    const cobrancas = (await sessao.listarCobrancas()).filter((c) => c.workspaceId === req.workspace);
+    const compromissos = (await sessao.listarCompromissosAbertos()).filter((c) => c.workspaceId === req.workspace);
     for (const p of await sessao.listarPedidos()) {
+      if (p.workspaceId !== req.workspace) continue;
       const ledger = ctx.store.paraWorkspace(p.workspaceId);
       const eventos = await ledger.eventosDoPedido(p.pedidoId);
       const proj = projetar(eventos);

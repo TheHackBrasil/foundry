@@ -3,6 +3,7 @@ import { ErroApi, enviarArquivo } from '../api.ts';
 import { enviarExemploPorNome } from '../apiOps.ts';
 import { chaveCurta } from '../format.ts';
 import { CamadaShader } from '../shaders/index.ts';
+import { decidirAcaoPosEnvio } from './envioResultado.ts';
 import { IconeEnvio, IconeErro, IconeOk } from './icones.tsx';
 
 interface Resultado {
@@ -90,6 +91,7 @@ export function EnvioArquivos({
   const [sobre, setSobre] = useState(false);
   const [origemDrop, setOrigemDrop] = useState<readonly [number, number]>([0.5, 0.5]);
   const [resultados, setResultados] = useState<Resultado[]>([]);
+  const [pedidoRetido, setPedidoRetido] = useState<string | null>(null);
   const ajuda = useId();
 
   const ocupado = enviando || exemploAtivo !== null;
@@ -98,7 +100,9 @@ export function EnvioArquivos({
     if (arquivos.length === 0 || ocupado) return;
     setEnviando(true);
     setResultados([]);
+    setPedidoRetido(null);
     let tocouRevisao = false;
+    let houveRejeicao = false;
     let primeiroPedidoId: string | null = null;
     let primeiraRevisao: { id: number; nome: string } | null = null;
 
@@ -107,12 +111,14 @@ export function EnvioArquivos({
         const r = await enviarArquivo(arquivo);
         const info = descrever(r);
         setResultados((lista) => [...lista, { nome: arquivo.name, ...info }]);
+        if (!info.ok) houveRejeicao = true;
         if (r.pedidoId && !primeiroPedidoId) primeiroPedidoId = r.pedidoId;
         if (r.revisaoId !== null || r.pedidoId === null) tocouRevisao = true;
         if (r.pedidoId === null && r.revisaoId !== null && !primeiraRevisao) {
           primeiraRevisao = { id: r.revisaoId, nome: arquivo.name };
         }
       } catch (e) {
+        houveRejeicao = true;
         const texto =
           e instanceof ErroApi && e.status === 422
             ? `arquivo recusado: ${e.message}`
@@ -126,10 +132,13 @@ export function EnvioArquivos({
     setEnviando(false);
     if (entrada.current) entrada.current.value = '';
 
-    if (primeiroPedidoId) {
-      aoEnviar(primeiroPedidoId);
-    } else if (primeiraRevisao && aoEncaminharRevisao) {
-      aoEncaminharRevisao(primeiraRevisao.id, primeiraRevisao.nome);
+    const acao = decidirAcaoPosEnvio({ primeiroPedidoId, primeiraRevisao, houveRejeicao });
+    if (acao.tipo === 'abrir-pedido') {
+      aoEnviar(acao.pedidoId);
+    } else if (acao.tipo === 'abrir-revisao' && aoEncaminharRevisao) {
+      aoEncaminharRevisao(acao.revisaoId, acao.nomeArquivo);
+    } else if (acao.tipo === 'reter-feedback' && acao.pedidoId) {
+      setPedidoRetido(acao.pedidoId);
     }
   }
 
@@ -137,6 +146,7 @@ export function EnvioArquivos({
     if (ocupado) return;
     setExemploAtivo(arquivo);
     setResultados([]);
+    setPedidoRetido(null);
     try {
       const r = await enviarExemploPorNome(arquivo);
       const info = descrever(r);
@@ -276,6 +286,24 @@ export function EnvioArquivos({
               </li>
             ))}
           </ul>
+        )}
+        {pedidoRetido && (
+          <div className="envio-retido">
+            <p>
+              <strong>Um ou mais arquivos foram recusados neste envio.</strong> Revise os resultados acima antes de abrir o pedido processado.
+            </p>
+            <button
+              type="button"
+              className="botao-sutil envio-retido-acao"
+              onClick={() => {
+                const pedidoId = pedidoRetido;
+                setPedidoRetido(null);
+                aoEnviar(pedidoId);
+              }}
+            >
+              Abrir pedido processado
+            </button>
+          </div>
         )}
       </div>
     </section>

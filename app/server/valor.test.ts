@@ -421,6 +421,63 @@ describe('api de decisoes, dossie, transportadoras e fila', () => {
     expect(avisosSmtp[0]!.destinoCorrecao).toContain('SMTP_HOST');
   });
 
+  it('fila operacional usa so a sessao quando a mesma chave existe na seed e na sessao', async () => {
+    // Preparação
+    const db = await createLiteDb();
+    const r = await buildServer(db, { workspacePadrao: WS });
+    const seed = r.store.paraWorkspace('seed');
+    const sessao = r.store.paraWorkspace(WS);
+    const abrirPendencia = async (alvo: LedgerStore, pedidoId: string, nome: string, detalhe: string) => {
+      await alvo.append(pedidoId, 'nfe', {
+        fonte: 'nfe',
+        campos: { status: 'emitida' },
+        dados: { emitente: { nome: 'Fornecedor' }, destinatario: { nome } },
+      });
+      await alvo.append(pedidoId, 'pendencia_aberta', { motivo: 'entrega_sem_confirmacao', detalhe });
+    };
+    await abrirPendencia(seed, PEDIDO, 'Cliente seed', 'caso da seed');
+    await abrirPendencia(sessao, PEDIDO, 'Cliente sessao', 'caso da sessao');
+    await abrirPendencia(seed, PEDIDO2, 'Cliente seed isolado', 'caso somente da seed');
+    // Se a seed recebe evento depois da sessão, a ordenação cronológica do
+    // ledger não pode fazer a cópia somente leitura vencer a cópia operacional.
+    await seed.append(PEDIDO, 'status_declarado', { fonte: 'email_transportadora', campos: { status: 'em_transito' }, dados: {} });
+
+    try {
+      // Ação
+      const resposta = await r.app.inject({ method: 'GET', url: '/api/fila-operacional' });
+
+      // Verificação
+      expect(resposta.statusCode).toBe(200);
+      const corpo = resposta.json() as { itens: Array<{ casoId: string; pedidoId: string; destino: string | null }> };
+      const repetidos = corpo.itens.filter((item) => item.pedidoId === PEDIDO);
+      expect(repetidos).toHaveLength(1);
+      expect(repetidos[0]!.casoId).toBe(`${PEDIDO}:2`);
+      expect(repetidos[0]!.destino).toBe('Cliente sessao');
+      expect(corpo.itens.some((item) => item.pedidoId === PEDIDO2)).toBe(false);
+
+      // A demonstracao continua visivel na pagina de casos, fora da fila de trabalho.
+      const listaCasos = await r.app.inject({ method: 'GET', url: '/api/casos' });
+      const casos = (listaCasos.json() as { casos: Array<{ id: string; pedidoId: string; daSessao: boolean }> }).casos;
+      expect(casos.filter((caso) => caso.id === `${PEDIDO}:2`)).toHaveLength(2);
+      expect(casos.some((caso) => caso.pedidoId === PEDIDO2 && !caso.daSessao)).toBe(true);
+
+      // O href da fila e deterministico pelo casoId; o detalhe precisa abrir
+      // a copia da sessao, nunca a copia somente leitura com o mesmo id.
+      const detalhe = await r.app.inject({ method: 'GET', url: `/api/casos/${encodeURIComponent(`${PEDIDO}:2`)}` });
+      expect(detalhe.statusCode).toBe(200);
+      const casoDetalhe = (detalhe.json() as { caso: { daSessao: boolean; pendencia?: { detalhe?: string } } }).caso;
+      expect(casoDetalhe.daSessao).toBe(true);
+      expect(casoDetalhe.pendencia?.detalhe).toBe('caso da sessao');
+
+      const decisao = await r.app.inject({ method: 'POST', url: `/api/casos/${encodeURIComponent(`${PEDIDO}:2`)}/decisoes`, payload: {
+        tipo: 'encaminhamento_responsavel', motivo: 'confirmar copia da sessao', autor: 'Ana', setor: 'cd',
+      }});
+      expect(decisao.statusCode).toBe(200);
+    } finally {
+      await r.app.close();
+    }
+  });
+
   it('janela operacional confirmada persiste normalizada e move a fila; texto arbitrario e recusado', async () => {
     const db = await createLiteDb();
     const r = await buildServer(db, { workspacePadrao: WS });

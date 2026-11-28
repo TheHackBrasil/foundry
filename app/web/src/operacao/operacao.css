@@ -208,6 +208,7 @@
   box-shadow: var(--shadow-slab);
   padding: 1rem 1.125rem 1.125rem;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.875rem;
   align-content: start;
   overflow: hidden;
@@ -959,6 +960,18 @@
   flex-wrap: wrap;
   gap: 0.5rem;
   align-items: center;
+  width: 100%;
+  min-width: 0;
+}
+
+/* Em 320px os rótulos são maiores que o cartão: eles quebram em linhas
+   dentro do próprio botão em vez de ficar cortados pelo overflow. */
+.op-caso-links > .botao-sutil {
+  min-width: 0;
+  max-width: 100%;
+  line-height: 1.25;
+  white-space: normal;
+  overflow-wrap: break-word;
 }
 
 /* métricas gerenciais recolhíveis: fora da hierarquia principal (RF8) */
