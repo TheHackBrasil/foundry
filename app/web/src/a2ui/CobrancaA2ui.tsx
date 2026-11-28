@@ -9,6 +9,7 @@ import {
 } from '../../../shared/a2uiOperacional.ts';
 import { CAMPOS_VIGIADOS, PARTES, type CampoVigiado, type Parte } from '../../../shared/model.ts';
 import { ErroNotificacaoNaoEntregue, motivoNaoEntregaSemEfeito, type OpcoesNotificarDireto } from '../apiOps.ts';
+import { ErroApi } from '../api.ts';
 
 const CobrancaApi = {
   name: 'CobrancaOperacional',
@@ -142,6 +143,19 @@ export function acaoCobrancaPermitida(acao: AcaoCobranca): boolean {
   return acao.name === ACAO_A2UI_CONFIRMAR_COBRANCA;
 }
 
+// Classifica a falha do envio para decidir se a próxima confirmação explícita
+// do operador deve cunhar operação nova (sufixo :rN). 'sem_efeito': o provedor
+// recusou antes de qualquer tentativa e a operação morreu sem efeito possível.
+// 'conflito': o operacaoId já representa outra decisão ou foi revogado —
+// reutilizá-lo é beco sem saída. 'outra': conservador, mesma operação.
+export function tipoFalhaNotificacao(erro: unknown): 'sem_efeito' | 'conflito' | 'outra' {
+  if (erro instanceof ErroNotificacaoNaoEntregue && motivoNaoEntregaSemEfeito(erro.motivo)) return 'sem_efeito';
+  if (erro instanceof ErroApi && (erro.codigo === 'operacao_conflitante' || erro.codigo === 'aprovacao_revogada')) {
+    return 'conflito';
+  }
+  return 'outra';
+}
+
 // Reconciliação de stream: depois da criação, fatos e componentes podem ser
 // atualizados; /draft, /form, /status e /receipt são estado local do formulário
 // e nunca são reescritos por uma reemissão externa do mesmo bloco.
@@ -193,9 +207,13 @@ export interface SuperficieCobrancaA2uiProps {
   // Edição explícita feita no cartão nativo antes de abrir a surface. É uma
   // ação local do usuário, não uma atualização externa de fatos.
   draftLocalEditado?: string;
+  // Aviso ao pai quando a surface não sobe (payload inválido, catálogo
+  // ausente): o pai passa a renderizar o editor nativo de verdade no lugar,
+  // em vez de uma nota apontando para um cartão que não existe.
+  aoFalhar?: () => void;
 }
 
-export function CobrancaA2ui({ superficie, aoNotificar, draftLocalEditado }: SuperficieCobrancaA2uiProps) {
+export function CobrancaA2ui({ superficie, aoNotificar, draftLocalEditado, aoFalhar }: SuperficieCobrancaA2uiProps) {
   const surfaceId = superficie?.surfaceId ?? 'surface-ausente';
   const aoNotificarRef = useRef(aoNotificar);
   aoNotificarRef.current = aoNotificar;
@@ -237,11 +255,21 @@ export function CobrancaA2ui({ superficie, aoNotificar, draftLocalEditado }: Sup
           ] as never);
         },
         (erro: unknown) => {
-          if (erro instanceof ErroNotificacaoNaoEntregue && motivoNaoEntregaSemEfeito(erro.motivo)) {
+          // Tanto a falha sem efeito quanto o conflito/revogação preparam o
+          // sufixo de nova operação — mas nada é reenviado aqui: quem cunha a
+          // operação nova é o clique explícito do operador em "Confirmar
+          // envio" depois de revisar o texto, uma decisão humana nova. Falha
+          // conservadora (falha_envio etc.) mantém a mesma operação.
+          const tipoFalha = tipoFalhaNotificacao(erro);
+          if (tipoFalha !== 'outra' && erro instanceof Error) {
             processador.processMessages([
               { version: '1.0', updateDataModel: { surfaceId, path: '/retry', value: tentativa + 1 } },
             ] as never);
-            falhar(`${erro.message} Uma nova tentativa usará uma nova operação.`);
+            const complemento =
+              tipoFalha === 'conflito'
+                ? ' Revise o texto e confirme de novo: esse clique explícito cria uma operação nova.'
+                : ' Uma nova tentativa usará uma nova operação.';
+            falhar(`${erro.message}${complemento}`);
             return;
           }
           falhar(erro instanceof Error ? erro.message : 'Não foi possível avisar.');
@@ -279,11 +307,21 @@ export function CobrancaA2ui({ superficie, aoNotificar, draftLocalEditado }: Sup
     if (!processador || draftLocalEditado === undefined) return;
     processador.processMessages([
       { version: '1.0', updateDataModel: { surfaceId, path: '/draft', value: draftLocalEditado } },
+      // Edição feita fora da surface (cartão nativo) é edição humana do mesmo
+      // jeito: sem este selo o reconciliador regravava o rascunho a cada
+      // reemissão de fatos e o texto digitado se perdia.
+      { version: '1.0', updateDataModel: { surfaceId, path: '/form/editado', value: 'sim' } },
     ] as never);
   }, [inicial.processor, surfaceId, draftLocalEditado]);
 
+  const aoFalharRef = useRef(aoFalhar);
+  aoFalharRef.current = aoFalhar;
+  useEffect(() => {
+    if (inicial.erro) aoFalharRef.current?.();
+  }, [inicial.erro]);
+
   if (inicial.erro) {
-    return <p className="dica">Surface A2UI indisponível; use o cartão operacional nativo. {inicial.erro}</p>;
+    return <p className="dica">Cartão interativo indisponível; o editor abaixo cobre o mesmo envio. {inicial.erro}</p>;
   }
   const surface = inicial.processor?.getSurfaces().get(surfaceId);
   if (!surface) return <p className="dica">Surface A2UI ainda não foi criada; use o cartão operacional nativo.</p>;

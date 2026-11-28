@@ -105,7 +105,8 @@ async function pedirJsonOps<T>(caminho: string, init?: RequestInit): Promise<T> 
       (typeof obj?.['erro'] === 'string' && obj['erro'].trim()) ||
       (typeof obj?.['motivo'] === 'string' && obj['motivo'].trim()) ||
       `O servidor respondeu ${resposta.status}.`;
-    throw new ErroApi(msg, resposta.status);
+    const codigo = typeof obj?.['codigo'] === 'string' ? (obj['codigo'] as string) : undefined;
+    throw new ErroApi(msg, resposta.status, codigo);
   }
   return (await resposta.json()) as T;
 }
@@ -783,39 +784,6 @@ const OPS_BASE_CSS = `@layer forseti-ops {
   .comparador-decisao[open] {
     display: grid;
     gap: 0.625rem;
-  }
-  .despacho-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(16.5rem, 1fr));
-    gap: 0.75rem;
-  }
-  .despacho-card {
-    display: grid;
-    gap: 0.625rem;
-    align-content: start;
-    padding: 0.875rem;
-    border-radius: var(--r-md, 8px);
-    background: var(--surface);
-    box-shadow: var(--elev-1);
-  }
-  .despacho-textarea {
-    width: 100%;
-    min-height: 4.75rem;
-    padding: 0.5rem 0.625rem;
-    border: 0;
-    border-radius: var(--r-sm, 6px);
-    background: var(--bg);
-    color: var(--text);
-    box-shadow: inset 0 0 0 1px var(--control-border);
-    font: 400 0.84375rem/1.45 var(--font-ui);
-    resize: vertical;
-  }
-  .despacho-acoes {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 0.5rem;
   }
   .execucao-lista {
     display: grid;

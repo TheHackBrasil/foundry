@@ -51,6 +51,9 @@ export function BlocoCartoesDespacho({
     Record<string, { tipo: 'ok' | 'erro'; texto: string }>
   >({});
   const operacoesRef = useRef<Record<string, string>>({});
+  // Surfaces que falharam ao subir (payload inválido, catálogo ausente): o pai
+  // derruba a surface e passa a renderizar o editor nativo de verdade.
+  const [surfacesFalhas, setSurfacesFalhas] = useState<Record<string, boolean>>({});
 
   function operacaoIdDa(chave: string): string {
     const atual = operacoesRef.current[chave];
@@ -148,7 +151,7 @@ export function BlocoCartoesDespacho({
             // ela e a implementacao principal da cobranca — um unico editor.
             // O formulario nativo so aparece como fallback (sem surface ou
             // canal bloqueado), nunca como segundo editor paralelo.
-            const surfacePrincipal = Boolean(superficie) && !bloqueadoCanal;
+            const surfacePrincipal = Boolean(superficie) && !bloqueadoCanal && !surfacesFalhas[chave];
 
             return (
               <div
@@ -192,6 +195,9 @@ export function BlocoCartoesDespacho({
                       superficie={superficie}
                       draftLocalEditado={rascunhosEditados[chave]}
                       aoNotificar={(p, c, opcoes) => aoNotificar(p, c, opcoes)}
+                      aoFalhar={() =>
+                        setSurfacesFalhas((prev) => (prev[chave] ? prev : { ...prev, [chave]: true }))
+                      }
                     />
                   </Suspense>
                 ) : (

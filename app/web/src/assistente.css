@@ -869,6 +869,7 @@ main[data-rota='ia'] {
   padding-top: 1.875rem;
   border-top: 1px solid color-mix(in srgb, var(--border) 78%, transparent);
   animation: ia-entrar-turno 320ms var(--ia-ease-enter) backwards;
+  min-width: 0;
 }
 
 .ia-thread > li:first-child .ia-turno {
@@ -887,6 +888,8 @@ main[data-rota='ia'] {
   align-items: baseline;
   justify-content: space-between;
   gap: 0.75rem 1.25rem;
+  min-width: 0;
+  flex-wrap: wrap;
 }
 
 .ia-turno-comando {
@@ -894,7 +897,12 @@ main[data-rota='ia'] {
   letter-spacing: -0.02em;
   color: var(--text);
   max-width: 60ch;
-  overflow-wrap: break-word;
+  /* O comando do operador carrega números de pedido com 44 dígitos sem espaço:
+     string inquebrável. Sem min-width:0 o item flex impõe min-content na linha
+     do título, a coluna inteira alarga para ~460px e o conteúdo some à direita
+     em 390px (achado da recaptura r3). anywhere quebra o número de verdade. */
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .ia-turno-hora {

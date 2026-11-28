@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { GENESIS_HASH, hashEvento } from '../shared/chain.js';
 import { raizMerkle } from '../shared/merkle.js';
 import { buildServer } from './index.js';
+import { ErroMandato, executarMandato } from './mandatos.js';
 import { createLiteDb } from './db.js';
 import { parseNFe } from './ingest/nfe.js';
 import { parseCTe } from './ingest/cte.js';
@@ -403,6 +404,25 @@ describe('ledger + api (PGlite)', () => {
     });
     expect(retomar.statusCode).toBe(409);
     expect((retomar.json() as { codigo?: string }).codigo).toBe('aprovacao_revogada');
+  });
+
+  it('mandato clássico notificar recusa efeito direto com erro estruturado e não grava intenção', async () => {
+    const antes = await store.eventosDoPedido(CHAVE);
+    const erro = await executarMandato(
+      store,
+      'avise a transportadora',
+      { acao: 'notificar', filtros: { parte: 'transportadora' } },
+      { maxAlvos: 5, pedidoIdPadrao: CHAVE },
+    ).then(
+      () => null,
+      (err: unknown) => err,
+    );
+    expect(erro).toBeInstanceOf(ErroMandato);
+    expect((erro as ErroMandato).motivo).toBe('efeito_direto_descontinuado');
+    expect((erro as ErroMandato).message).toContain('revisão humana');
+    const depois = await store.eventosDoPedido(CHAVE);
+    const novos = depois.slice(antes.length);
+    expect(novos.filter((ev) => ev.tipo === 'notificacao' || ev.tipo === 'notificacao_intencao')).toHaveLength(0);
   });
 
   it('POST /api/notificar exige operacaoId no fluxo editável e nova decisão usa nova operação', async () => {

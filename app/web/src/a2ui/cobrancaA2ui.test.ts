@@ -6,7 +6,9 @@ import {
   mensagensCobrancaOperacional,
   validarMensagensA2uiOperacional,
 } from '../../../shared/a2uiOperacional.ts';
-import { acaoCobrancaPermitida, catalogoCobrancaOperacional, mensagensA2uiParaProcessar, reconciliarRascunhoNaoEditado } from './CobrancaA2ui.tsx';
+import { acaoCobrancaPermitida, catalogoCobrancaOperacional, mensagensA2uiParaProcessar, reconciliarRascunhoNaoEditado, tipoFalhaNotificacao } from './CobrancaA2ui.tsx';
+import { ErroApi } from '../api.ts';
+import { ErroNotificacaoNaoEntregue } from '../apiOps.ts';
 
 const BASE = {
   surfaceId: 'cobranca-teste-transportadora',
@@ -132,5 +134,17 @@ describe('fronteira segura do renderer A2UI', () => {
     expect(componente['html']).toBeUndefined();
     expect(componente['url']).toBeUndefined();
     expect(componente['tool']).toBeUndefined();
+  });
+});
+
+describe('classificação de falha para nova operação explícita', () => {
+  it('conflito e revogação preparam nova operação; falha_envio conservadora não', () => {
+    expect(tipoFalhaNotificacao(new ErroApi('conflito', 409, 'operacao_conflitante'))).toBe('conflito');
+    expect(tipoFalhaNotificacao(new ErroApi('revogada', 409, 'aprovacao_revogada'))).toBe('conflito');
+    expect(tipoFalhaNotificacao(new ErroNotificacaoNaoEntregue('x', 'sem_contato'))).toBe('sem_efeito');
+    expect(tipoFalhaNotificacao(new ErroNotificacaoNaoEntregue('x', 'falha_envio'))).toBe('outra');
+    expect(tipoFalhaNotificacao(new ErroApi('versao', 409, 'versao_obsoleta'))).toBe('outra');
+    expect(tipoFalhaNotificacao(new ErroApi('rede', 0))).toBe('outra');
+    expect(tipoFalhaNotificacao(new Error('outro'))).toBe('outra');
   });
 });
