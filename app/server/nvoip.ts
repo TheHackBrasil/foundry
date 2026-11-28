@@ -161,13 +161,15 @@ export async function notificarTarefa(
     if (!tarefa) {
       return registrar({ parte, canal: 'webhook', destino: contato.destino, mensagem: tentativa, status: 'nao_entregue', motivo: 'sem_tarefa' });
     }
-    const payload = payloadWebhook(pedidoId, tarefa);
+    const payload = payloadWebhook(pedidoId, tarefa, opcoes.mensagem);
     const ok = await enviarWebhook(contato.destino, payload);
     return registrar({
       parte,
       canal: 'webhook',
       destino: contato.destino,
-      mensagem: JSON.stringify(payload).slice(0, 2_000),
+      // No fluxo editável o ledger audita o texto aprovado byte a byte, não
+      // uma serialização derivada. Sem texto humano, preserva o envelope antigo.
+      mensagem: opcoes.mensagem ?? JSON.stringify(payload).slice(0, 2_000),
       status: ok ? 'entregue' : 'nao_entregue',
       ...(ok ? {} : { motivo: 'falha_envio' }),
     });

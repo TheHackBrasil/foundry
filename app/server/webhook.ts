@@ -9,14 +9,18 @@ export interface PayloadWebhookTarefa {
   pedidoId: string;
   parte: Parte;
   tarefa: { titulo: string; detalhe: string };
+  // Texto final aprovado pelo humano no fluxo editável. Fica fora do objeto
+  // tarefa porque ele não é a tarefa projetada: é a decisão transportada.
+  mensagem?: string;
 }
 
-export function payloadWebhook(pedidoId: string, tarefa: Tarefa): PayloadWebhookTarefa {
+export function payloadWebhook(pedidoId: string, tarefa: Tarefa, mensagemAprovada?: string): PayloadWebhookTarefa {
   return {
     tipo: 'tarefa',
     pedidoId,
     parte: tarefa.parte,
     tarefa: { titulo: tarefa.titulo, detalhe: tarefa.detalhe },
+    ...(mensagemAprovada !== undefined ? { mensagem: mensagemAprovada } : {}),
   };
 }
 

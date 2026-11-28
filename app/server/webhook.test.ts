@@ -119,6 +119,24 @@ describe('notificarTarefa com contato webhook', () => {
     expect(corpo.tarefa.titulo).toContain('Verificar atraso');
   });
 
+  it('transporta e audita o texto editado byte a byte no canal webhook', async () => {
+    const texto = 'Aprovação exata: 12 volumes, 520 kg, acentos çãõ e quebra\nlinha.';
+    const chamadas: { url: string; corpo: string }[] = [];
+    vi.stubGlobal('fetch', async (url: string | URL | Request, init?: RequestInit) => {
+      chamadas.push({ url: String(url), corpo: String(init?.body ?? '') });
+      return new Response('ok', { status: 200 });
+    });
+    const s = await storeComContato('https://webhook.site/texto-exato');
+    const ev = await notificarTarefa(s, 'pedido-texto', tarefaFake(), { mensagem: texto, operacaoId: 'op-webhook-001' });
+    expect(chamadas).toHaveLength(1);
+    const corpo = JSON.parse(chamadas[0]!.corpo) as { mensagem?: string };
+    expect(corpo.mensagem).toBe(texto);
+    const n = ev!.payload as unknown as { mensagem: string; status: string; operacaoId?: string };
+    expect(n.status).toBe('entregue');
+    expect(n.mensagem).toBe(texto);
+    expect(n.operacaoId).toBe('op-webhook-001');
+  });
+
   it('falha de rede vira nao_entregue com falha_envio', async () => {
     vi.stubGlobal('fetch', async () => {
       throw new Error('rede caiu');
