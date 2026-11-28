@@ -6,6 +6,7 @@ import type {
   Parte,
   ProjecaoPedido,
 } from '../../../../shared/model.ts';
+import type { OpcoesNotificarDireto } from '../../apiOps.ts';
 import { BlocoCartoesDespacho } from './BlocoCartoesDespacho.tsx';
 import { BlocoChecklistPapel } from './BlocoChecklistPapel.tsx';
 import { BlocoComparadorConflito } from './BlocoComparadorConflito.tsx';
@@ -27,7 +28,7 @@ export interface ContextoBlocoPadrao {
   focoAtivo: AlvoFocoGenUI | null;
   aoAlternarFoco: AoAlternarFoco;
   aoSelecionarPapel: (papel: Parte) => void;
-  aoNotificar: (parte: Parte, campo?: CampoVigiado) => Promise<void>;
+  aoNotificar: (parte: Parte, campo?: CampoVigiado, opcoes?: OpcoesNotificarDireto) => Promise<void>;
   aoAbrirAgenda: (parte?: Parte) => void;
   aoAnunciar: (texto: string) => void;
 }

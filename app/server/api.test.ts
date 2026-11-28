@@ -269,6 +269,79 @@ describe('ledger + api (PGlite)', () => {
     expect((await store.eventosDoPedido(CHAVE)).length).toBe(antes);
   });
 
+
+  it('POST /api/notificar grava o texto editado exato e deduplica operacaoId', async () => {
+    const proj = (await app.inject({ method: 'GET', url: `/api/pedidos/${CHAVE}` })).json() as {
+      totalEventos: number;
+    };
+    const mensagem = 'Texto editado pelo analista: confirmar coleta com o CD hoje às 16h.';
+    const operacaoId = 'op-teste-texto-editado-01';
+    const payload = {
+      pedidoId: CHAVE,
+      parte: 'transportadora',
+      campo: 'previsaoEntrega',
+      mensagem,
+      versao: proj.totalEventos,
+      operacaoId,
+    };
+    const res = await app.inject({ method: 'POST', url: '/api/notificar', payload });
+    expect(res.statusCode).toBe(200);
+    const corpo = res.json() as { repetida: boolean; mensagem?: string; versao?: number };
+    expect(corpo.repetida).toBe(false);
+    expect(corpo.mensagem).toBe(mensagem);
+    expect(corpo.versao).toBe(proj.totalEventos);
+
+    const eventos = await store.eventosDoPedido(CHAVE);
+    const gravadas = eventos.filter((ev) => ev.tipo === 'notificacao' && (ev.payload as { operacaoId?: string }).operacaoId === operacaoId);
+    expect(gravadas).toHaveLength(1);
+    expect((gravadas[0]!.payload as { mensagem?: string }).mensagem).toBe(mensagem);
+
+    const repetida = await app.inject({ method: 'POST', url: '/api/notificar', payload });
+    expect(repetida.statusCode).toBe(200);
+    expect((repetida.json() as { repetida: boolean }).repetida).toBe(true);
+    const depois = await store.eventosDoPedido(CHAVE);
+    expect(
+      depois.filter((ev) => ev.tipo === 'notificacao' && (ev.payload as { operacaoId?: string }).operacaoId === operacaoId),
+    ).toHaveLength(1);
+
+    const projAtual = (await app.inject({ method: 'GET', url: `/api/pedidos/${CHAVE}` })).json() as {
+      totalEventos: number;
+    };
+    const novoAto = await app.inject({
+      method: 'POST',
+      url: '/api/notificar',
+      payload: { ...payload, versao: projAtual.totalEventos, operacaoId: 'op-teste-texto-editado-02' },
+    });
+    expect(novoAto.statusCode).toBe(200);
+    expect((novoAto.json() as { repetida: boolean }).repetida).toBe(false);
+  });
+
+  it('POST /api/notificar rejeita texto inválido e versão obsoleta', async () => {
+    const proj = (await app.inject({ method: 'GET', url: `/api/pedidos/${CHAVE}` })).json() as {
+      totalEventos: number;
+    };
+    for (const mensagem of ['', 'x'.repeat(301), 'com\u0001controle']) {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/notificar',
+        payload: { pedidoId: CHAVE, parte: 'transportadora', mensagem },
+      });
+      expect(res.statusCode).toBe(422);
+    }
+    const obsoleta = await app.inject({
+      method: 'POST',
+      url: '/api/notificar',
+      payload: {
+        pedidoId: CHAVE,
+        parte: 'transportadora',
+        mensagem: 'texto válido',
+        versao: Math.max(0, proj.totalEventos - 1),
+      },
+    });
+    expect(obsoleta.statusCode).toBe(409);
+    expect((obsoleta.json() as { codigo?: string }).codigo).toBe('versao_obsoleta');
+  });
+
   it('CT-e sem pedido vai para fila de revisao, nao 500', async () => {
     const cteOrfao = ler('cte-ok.xml').replaceAll(CHAVE, '35260100000000000100550010000099991000099991');
     const res = await app.inject({

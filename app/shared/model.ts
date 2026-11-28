@@ -471,6 +471,9 @@ export interface Notificacao {
   canal: CanalContato | null;
   destino: string | null;
   mensagem: string;
+  // Presente quando o disparo partiu de um card editavel; permite tratar
+  // reenvio do mesmo ato humano como repeticao idempotente.
+  operacaoId?: string;
   status: 'entregue' | 'nao_entregue';
   motivo?: 'desligado' | 'sem_parte' | 'sem_tarefa' | 'sem_contato' | 'canal_incompativel' | 'falha_envio';
 }

@@ -20,6 +20,7 @@ import {
   aplicarHipoteseComoPlanilha,
   garantirEstilosOps,
   transmitirMandatoStream,
+  type OpcoesNotificarDireto,
   type ResultadoStreamMandato,
 } from '../apiOps.ts';
 import type { PaginaAssistenteIAProps } from '../assistenteContrato.ts';
@@ -706,8 +707,8 @@ export function PaginaAssistenteIA({
   );
 
   const lidarNotificarDoPalco = useCallback(
-    async (idAlvo: string, parte: Parte, campo?: CampoVigiado) => {
-      await aoNotificar(idAlvo, parte, campo);
+    async (idAlvo: string, parte: Parte, campo?: CampoVigiado, opcoes?: OpcoesNotificarDireto) => {
+      await aoNotificar(idAlvo, parte, campo, opcoes);
     },
     [aoNotificar],
   );
@@ -1019,11 +1020,12 @@ export function PaginaAssistenteIA({
                                       void executarComando(cmd, false, null);
                                     }}
                                     aoSelecionarPapel={lidarSelecionarPapel}
-                                    aoNotificar={(parte, campo) =>
+                                    aoNotificar={(parte, campo, opcoes) =>
                                       lidarNotificarDoPalco(
                                         turno.pedidoId || (pedidoId ?? ''),
                                         parte,
                                         campo,
+                                        opcoes,
                                       )
                                     }
                                     aoAbrirAgenda={aoAbrirAgenda}

@@ -119,6 +119,12 @@ export interface OpcoesNotificacao {
   registrarSempre?: boolean;
   // Exigida quando tarefa e null (mandato sem tarefa na parte).
   parte?: Parte;
+  // Texto final aprovado pelo humano no card editavel. Quando presente,
+  // substitui o rascunho deterministico da tarefa no transporte e no ledger.
+  mensagem?: string;
+  // Identificador do ato humano no cliente. O endpoint varre o ledger dentro
+  // da trava do pedido e trata repeticao como a mesma operacao.
+  operacaoId?: string;
 }
 
 // Envia a notificacao da tarefa para a parte e grava o evento 'notificacao'
@@ -134,11 +140,16 @@ export async function notificarTarefa(
 ): Promise<Evento | null> {
   if (ehWorkspaceDemonstracao(store.workspace)) return null;
   const parte = tarefa?.parte ?? opcoes.parte ?? null;
-  const registrar = (n: Notificacao) => store.append(pedidoId, 'notificacao', eventoNotificacao(n));
+  const tentativa = opcoes.mensagem ?? '';
+  const registrar = (n: Notificacao) =>
+    store.append(pedidoId, 'notificacao', {
+      ...eventoNotificacao(n),
+      ...(opcoes.operacaoId ? { operacaoId: opcoes.operacaoId } : {}),
+    });
 
   if (!parte) {
     if (!opcoes.registrarSempre) return null;
-    return registrar({ parte: null, canal: null, destino: null, mensagem: '', status: 'nao_entregue', motivo: 'sem_parte' });
+    return registrar({ parte: null, canal: null, destino: null, mensagem: tentativa, status: 'nao_entregue', motivo: 'sem_parte' });
   }
 
   // Qualquer canal da agenda: vale o contato salvo por ultimo, o mesmo que a
@@ -148,7 +159,7 @@ export async function notificarTarefa(
   // (spec 0012): quem cadastrou a URL escolheu receber a tarefa ali.
   if (contato?.canal === 'webhook') {
     if (!tarefa) {
-      return registrar({ parte, canal: 'webhook', destino: contato.destino, mensagem: '', status: 'nao_entregue', motivo: 'sem_tarefa' });
+      return registrar({ parte, canal: 'webhook', destino: contato.destino, mensagem: tentativa, status: 'nao_entregue', motivo: 'sem_tarefa' });
     }
     const payload = payloadWebhook(pedidoId, tarefa);
     const ok = await enviarWebhook(contato.destino, payload);
@@ -164,25 +175,25 @@ export async function notificarTarefa(
   const cfg = nvoipConfigDoEnv();
   if (!cfg) {
     if (!opcoes.registrarSempre) return null;
-    return registrar({ parte, canal: null, destino: null, mensagem: '', status: 'nao_entregue', motivo: 'desligado' });
+    return registrar({ parte, canal: null, destino: null, mensagem: tentativa, status: 'nao_entregue', motivo: 'desligado' });
   }
   if (!tarefa) {
-    return registrar({ parte, canal: null, destino: null, mensagem: '', status: 'nao_entregue', motivo: 'sem_tarefa' });
+    return registrar({ parte, canal: null, destino: null, mensagem: tentativa, status: 'nao_entregue', motivo: 'sem_tarefa' });
   }
   if (!contato) {
-    return registrar({ parte, canal: null, destino: null, mensagem: '', status: 'nao_entregue', motivo: 'sem_contato' });
+    return registrar({ parte, canal: null, destino: null, mensagem: tentativa, status: 'nao_entregue', motivo: 'sem_contato' });
   }
   if (!canalCompativel(contato.canal)) {
     return registrar({
       parte,
       canal: contato.canal,
       destino: contato.destino,
-      mensagem: '',
+      mensagem: tentativa,
       status: 'nao_entregue',
       motivo: 'canal_incompativel',
     });
   }
-  const mensagem = await textoParaTarefa(tarefa, pedidoId);
+  const mensagem = opcoes.mensagem ?? (await textoParaTarefa(tarefa, pedidoId));
   const ok = await enviar(cfg, contato.canal, contato.destino, mensagem);
   return registrar({
     parte,

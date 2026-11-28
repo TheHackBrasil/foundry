@@ -10,6 +10,7 @@ import type {
   RespostaSimulacao,
   ViewSpecV2,
 } from '../../../../shared/model.ts';
+import type { OpcoesNotificarDireto } from '../../apiOps.ts';
 
 export interface EtapaStreamGenUI {
   id: string;
@@ -31,7 +32,7 @@ export interface PalcoGenUIProps {
   aoFocar: (alvo: AlvoFocoGenUI | null) => void;
   aoExecutarComando: (texto: string) => void;
   aoSelecionarPapel: (papel: Parte) => void;
-  aoNotificar: (parte: Parte, campo?: CampoVigiado) => Promise<void>;
+  aoNotificar: (parte: Parte, campo?: CampoVigiado, opcoes?: OpcoesNotificarDireto) => Promise<void>;
   aoAbrirAgenda: (parte?: Parte) => void;
   aoSimularResultado?: (
     res: { hipotese: CamposObservados; resultado: RespostaSimulacao } | null,

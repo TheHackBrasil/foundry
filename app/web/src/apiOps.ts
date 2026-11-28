@@ -23,10 +23,18 @@ import {
   extrairMensagemErroMandato,
 } from './api.ts';
 
+export interface OpcoesNotificarDireto {
+  mensagem?: string;
+  versao?: number;
+  operacaoId?: string;
+}
+
 export interface ResultadoNotificarDireto {
   pedidoId: string;
   parte: Parte;
   status: 'entregue' | 'nao_entregue';
+  versao?: number;
+  repetida?: boolean;
   motivo?: Notificacao['motivo'];
   canal?: CanalContato | null;
   destino?: string | null;
@@ -352,6 +360,7 @@ export function notificarDireto(
   pedidoId: string,
   parte: Parte,
   campo?: CampoVigiado,
+  opcoes: OpcoesNotificarDireto = {},
 ): Promise<ResultadoNotificarDireto> {
   return pedirJsonOps<ResultadoNotificarDireto>('/api/notificar', {
     method: 'POST',
@@ -360,6 +369,9 @@ export function notificarDireto(
       pedidoId,
       parte,
       ...(campo ? { campo } : {}),
+      ...(opcoes.mensagem !== undefined ? { mensagem: opcoes.mensagem } : {}),
+      ...(opcoes.versao !== undefined ? { versao: opcoes.versao } : {}),
+      ...(opcoes.operacaoId !== undefined ? { operacaoId: opcoes.operacaoId } : {}),
     }),
   });
 }

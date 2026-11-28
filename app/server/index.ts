@@ -726,52 +726,110 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
 
   // Notificacao deterministica direta (sem consumo de cota LLM): localiza a
   // tarefa mais recente da parte e dispara/registra pela Nvoip na sessao.
-  app.post<{ Body: { pedidoId?: unknown; parte?: unknown; campo?: unknown } }>(
-    '/api/notificar',
-    { config: limiteEscrita },
-    async (req, reply) => {
-      const pedidoIdBruto = req.body?.pedidoId;
-      const parteBruta = req.body?.parte;
-      const campoBruto = req.body?.campo;
-      if (typeof pedidoIdBruto !== 'string' || !pedidoIdBruto.trim()) {
-        return reply.code(400).send({ erro: 'pedidoId obrigatório' });
+  // O card editavel manda o texto final aprovado, a versao observada do
+  // pedido e um operacaoId; a trava serializa o envio e o ledger deduplica
+  // a repeticao do mesmo ato humano.
+  app.post<{
+    Body: {
+      pedidoId?: unknown;
+      parte?: unknown;
+      campo?: unknown;
+      mensagem?: unknown;
+      versao?: unknown;
+      operacaoId?: unknown;
+    };
+  }>('/api/notificar', { config: limiteEscrita }, async (req, reply) => {
+    const pedidoIdBruto = req.body?.pedidoId;
+    const parteBruta = req.body?.parte;
+    const campoBruto = req.body?.campo;
+    const mensagemBruta = req.body?.mensagem;
+    const versaoBruta = req.body?.versao;
+    const operacaoBruta = req.body?.operacaoId;
+    if (typeof pedidoIdBruto !== 'string' || !pedidoIdBruto.trim()) {
+      return reply.code(400).send({ erro: 'pedidoId obrigatório' });
+    }
+    if (typeof parteBruta !== 'string' || !(PARTES as readonly string[]).includes(parteBruta)) {
+      return reply.code(400).send({ erro: `parte inválida; use uma das partes: ${PARTES.join(', ')}` });
+    }
+    if (campoBruto !== undefined && (typeof campoBruto !== 'string' || !(CAMPOS_VIGIADOS as readonly string[]).includes(campoBruto))) {
+      return reply.code(400).send({ erro: `campo inválido; use um dos campos: ${CAMPOS_VIGIADOS.join(', ')}` });
+    }
+    let mensagem: string | undefined;
+    if (mensagemBruta !== undefined) {
+      if (typeof mensagemBruta !== 'string' || !mensagemBruta.trim()) {
+        return reply.code(422).send({ erro: 'mensagem editada não pode ser vazia', codigo: 'mensagem_vazia' });
       }
-      if (typeof parteBruta !== 'string' || !(PARTES as readonly string[]).includes(parteBruta)) {
-        return reply.code(400).send({ erro: `parte inválida; use uma das partes: ${PARTES.join(', ')}` });
+      if (mensagemBruta.length > 300) {
+        return reply.code(422).send({ erro: 'mensagem editada excede 300 caracteres', codigo: 'mensagem_longa' });
       }
-      if (campoBruto !== undefined && (typeof campoBruto !== 'string' || !(CAMPOS_VIGIADOS as readonly string[]).includes(campoBruto))) {
-        return reply.code(400).send({ erro: `campo inválido; use um dos campos: ${CAMPOS_VIGIADOS.join(', ')}` });
+      if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/u.test(mensagemBruta)) {
+        return reply.code(422).send({ erro: 'mensagem editada contém caractere de controle', codigo: 'mensagem_invalida' });
       }
-      const pedidoId = pedidoIdBruto.trim();
-      const parte = parteBruta as Parte;
-      const campo = campoBruto as CampoVigiado | undefined;
+      mensagem = mensagemBruta;
+    }
+    if (versaoBruta !== undefined && (!Number.isInteger(versaoBruta) || (versaoBruta as number) < 0)) {
+      return reply.code(400).send({ erro: 'versao deve ser inteiro não negativo' });
+    }
+    if (
+      operacaoBruta !== undefined &&
+      (typeof operacaoBruta !== 'string' || !/^[A-Za-z0-9:_-]{8,80}$/.test(operacaoBruta))
+    ) {
+      return reply.code(400).send({ erro: 'operacaoId inválido' });
+    }
+    const pedidoId = pedidoIdBruto.trim();
+    const parte = parteBruta as Parte;
+    const campo = campoBruto as CampoVigiado | undefined;
+    const versao = versaoBruta as number | undefined;
+    const operacaoId = operacaoBruta as string | undefined;
 
-      exigirGravavel(req.workspace, 'enviar notificações');
-      const s = await storeDoPedido(store.paraWorkspace(req.workspace), pedidoId);
-      if (!s) return reply.code(404).send({ erro: 'pedido não encontrado' });
-      exigirGravavel(s.workspace, 'notificar sobre um pedido de exemplo');
-      await guarda.exigirEspaco();
+    exigirGravavel(req.workspace, 'enviar notificações');
+    const s = await storeDoPedido(store.paraWorkspace(req.workspace), pedidoId);
+    if (!s) return reply.code(404).send({ erro: 'pedido não encontrado' });
+    exigirGravavel(s.workspace, 'notificar sobre um pedido de exemplo');
+    await guarda.exigirEspaco();
 
-      const ev = await s.transaction(async (tx) => {
-        await tx.travarPedido(pedidoId);
-        const proj = projetar(await tx.eventosDoPedido(pedidoId));
-        const tarefa =
-          [...proj.tarefas].reverse().find((t) => t.parte === parte && (!campo || t.divergencia.campo === campo)) ?? null;
-        return notificarTarefa(tx, pedidoId, tarefa, { registrarSempre: true, parte });
+    const resultado = await s.transaction(async (tx) => {
+      await tx.travarPedido(pedidoId);
+      const eventos = await tx.eventosDoPedido(pedidoId);
+      const proj = projetar(eventos);
+      if (operacaoId) {
+        const repetido = [...eventos].reverse().find((ev) => {
+          if (ev.tipo !== 'notificacao') return false;
+          const n = ev.payload as unknown as Notificacao;
+          return n.operacaoId === operacaoId;
+        });
+        if (repetido) return { ev: repetido, repetida: true as const, versaoAtual: proj.totalEventos };
+      }
+      if (versao !== undefined && versao !== proj.totalEventos) {
+        return { obsoleto: true as const, versaoAtual: proj.totalEventos };
+      }
+      const tarefa =
+        [...proj.tarefas].reverse().find((t) => t.parte === parte && (!campo || t.divergencia.campo === campo)) ??
+        null;
+      const ev = await notificarTarefa(tx, pedidoId, tarefa, { registrarSempre: true, parte, mensagem, operacaoId });
+      return { ev, repetida: false as const, versaoAtual: proj.totalEventos };
+    });
+    if ('obsoleto' in resultado) {
+      return reply.code(409).send({
+        erro: 'pedido mudou depois que o card foi aberto; recarregue antes de enviar',
+        codigo: 'versao_obsoleta',
+        versaoAtual: resultado.versaoAtual,
       });
-      if (ev) canal.evento(ev, s.workspace);
-      const n = ev?.payload as unknown as Notificacao | undefined;
-      return reply.send({
-        pedidoId,
-        parte,
-        status: n?.status ?? 'nao_entregue',
-        ...(n?.motivo !== undefined ? { motivo: n.motivo } : {}),
-        ...(n?.canal !== undefined && n.canal !== null ? { canal: n.canal } : {}),
-        ...(n?.destino !== undefined && n.destino !== null ? { destino: n.destino } : {}),
-        ...(n?.mensagem ? { mensagem: n.mensagem } : {}),
-      });
-    },
-  );
+    }
+    if (resultado.ev && !resultado.repetida) canal.evento(resultado.ev, s.workspace);
+    const n = resultado.ev?.payload as unknown as Notificacao | undefined;
+    return reply.send({
+      pedidoId,
+      parte,
+      status: n?.status ?? 'nao_entregue',
+      versao: resultado.versaoAtual,
+      repetida: resultado.repetida,
+      ...(n?.motivo !== undefined ? { motivo: n.motivo } : {}),
+      ...(n?.canal !== undefined && n.canal !== null ? { canal: n.canal } : {}),
+      ...(n?.destino !== undefined && n.destino !== null ? { destino: n.destino } : {}),
+      ...(n?.mensagem ? { mensagem: n.mensagem } : {}),
+    });
+  });
 
   // Agenda de contatos (RF7): a sessao le a sua com a seed como fallback.
   app.get('/api/contatos', async (req) => listarAgenda(store.paraWorkspace(req.workspace)));

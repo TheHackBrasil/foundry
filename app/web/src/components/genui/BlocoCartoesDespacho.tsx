@@ -1,6 +1,7 @@
 import {
   useId,
   useMemo,
+  useRef,
   useState,
   type ChangeEvent,
   type CSSProperties,
@@ -12,6 +13,7 @@ import type {
   Parte,
   ProjecaoPedido,
 } from '../../../../shared/model.ts';
+import type { OpcoesNotificarDireto } from '../../apiOps.ts';
 import {
   rotuloCampo,
   rotuloCanalContato,
@@ -26,7 +28,7 @@ export interface BlocoCartoesDespachoProps {
   indice: number;
   contatos: readonly Contato[];
   projecao: ProjecaoPedido;
-  aoNotificar: (parte: Parte, campo?: CampoVigiado) => Promise<void>;
+  aoNotificar: (parte: Parte, campo?: CampoVigiado, opcoes?: OpcoesNotificarDireto) => Promise<void>;
   aoAbrirAgenda: (parte?: Parte) => void;
   aoAnunciar: (texto: string) => void;
 }
@@ -46,6 +48,18 @@ export function BlocoCartoesDespacho({
   const [recibos, setRecibos] = useState<
     Record<string, { tipo: 'ok' | 'erro'; texto: string }>
   >({});
+  const operacoesRef = useRef<Record<string, string>>({});
+
+  function operacaoIdDa(chave: string): string {
+    const atual = operacoesRef.current[chave];
+    if (atual) return atual;
+    const gerado =
+      typeof crypto !== 'undefined' && 'randomUUID' in crypto
+        ? crypto.randomUUID().replaceAll('-', '').slice(0, 24)
+        : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
+    operacoesRef.current[chave] = gerado;
+    return gerado;
+  }
 
   const partesUnicas = useMemo(
     () => Array.from(new Set(bloco.partes)),
@@ -57,7 +71,7 @@ export function BlocoCartoesDespacho({
     [contatos],
   );
 
-  async function dispararAviso(parte: Parte, campo?: CampoVigiado) {
+  async function dispararAviso(parte: Parte, campo: CampoVigiado | undefined, chave: string, mensagem: string) {
     setEnviando((prev) => ({ ...prev, [parte]: true }));
     setRecibos((prev) => {
       const copia = { ...prev };
@@ -65,10 +79,17 @@ export function BlocoCartoesDespacho({
       return copia;
     });
     try {
-      await aoNotificar(parte, campo);
-      const msg = `Aviso disparado para ${rotuloParte(parte)}.`;
+      await aoNotificar(parte, campo, {
+        mensagem,
+        versao: projecao.totalEventos,
+        operacaoId: operacaoIdDa(chave),
+      });
+      const msg = `Aviso disparado para ${rotuloParte(parte)} com o texto aprovado.`;
       setRecibos((prev) => ({ ...prev, [parte]: { tipo: 'ok', texto: msg } }));
       aoAnunciar(msg);
+      // O proximo envio intencional e outro ato humano. A repeticao de rede
+      // deste ato, antes do recibo, continua usando o id anterior.
+      delete operacoesRef.current[chave];
     } catch (err) {
       const msg =
         err instanceof Error
@@ -108,6 +129,8 @@ export function BlocoCartoesDespacho({
                 : `Atualização do pedido para ${rotuloParte(parte)}.`;
             const chave = `${bloco.id}:${parte}`;
             const valorTexto = rascunhosEditados[chave] ?? rascunho?.mensagemSugerida ?? fallbackMsg;
+            const textoVazio = !valorTexto.trim();
+            const textoLongo = valorTexto.length > 300;
             const canalIncompativel = contato?.canal === 'email';
             const bloqueadoCanal = !contato || canalIncompativel;
             const emEnvio = Boolean(enviando[parte]);
@@ -161,10 +184,23 @@ export function BlocoCartoesDespacho({
                     id={textareaId}
                     className="despacho-textarea"
                     value={valorTexto}
+                    maxLength={320}
+                    aria-invalid={textoVazio || textoLongo || undefined}
+                    aria-describedby={`${textareaId}-contagem`}
                     onChange={(e: ChangeEvent<HTMLTextAreaElement>) =>
                       setRascunhosEditados((prev) => ({ ...prev, [chave]: e.target.value }))
                     }
                   />
+                  <div className="domino-no-topo">
+                    <span id={`${textareaId}-contagem`} className={textoLongo ? 'pilula-erro' : 'meta'}>
+                      {valorTexto.length}/300 caracteres
+                    </span>
+                    {rascunhosEditados[chave] !== undefined && (
+                      <span className="pilula-sutil">texto editado</span>
+                    )}
+                  </div>
+                  {textoVazio && <p className="erro-campo">Escreva a mensagem antes de avisar.</p>}
+                  {textoLongo && <p className="erro-campo">Reduza a mensagem para 300 caracteres.</p>}
                 </div>
 
                 {recibo && (
@@ -190,8 +226,8 @@ export function BlocoCartoesDespacho({
                   <button
                     type="button"
                     className="cmd-btn-enviar"
-                    disabled={bloqueadoCanal || emEnvio}
-                    onClick={() => void dispararAviso(parte, rascunho?.campo)}
+                    disabled={bloqueadoCanal || emEnvio || textoVazio || textoLongo}
+                    onClick={() => void dispararAviso(parte, rascunho?.campo, chave, valorTexto)}
                   >
                     {emEnvio ? (
                       <>

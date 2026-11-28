@@ -21,7 +21,7 @@ describe('leitura do contrato da demonstração', () => {
 
   it('declara as cinco etapas reais do contrato, na ordem do harness', () => {
     expect(ORDEM_ETAPAS_DEMO).toEqual(['cobranca', 'resposta_insuficiente', 'retorno_prometido', 'revisao', 'conclusao']);
-    expect(ROTULO_ETAPA_DEMO.cobranca).toBe('Enviar cobrança sintética pelo SMTP local');
+    expect(ROTULO_ETAPA_DEMO.cobranca).toBe('Enviar cobrança sintética');
     expect(ROTULO_ETAPA_DEMO.resposta_insuficiente).toBe('Receber promessa sem posição e abrir revisão');
     expect(ROTULO_ETAPA_DEMO.retorno_prometido).toBe('Avançar o relógio da demo e receber o retorno');
     expect(ROTULO_ETAPA_DEMO.revisao).toBe('Descartar a promessa superada e aprovar a posição recebida');

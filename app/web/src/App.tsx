@@ -1,7 +1,7 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react';
 import type { AlvoFocoGenUI, CampoVigiado, Parte } from '../../shared/model.ts';
 import { ErroApi } from './api.ts';
-import { ancorarPedido, notificarDireto } from './apiOps.ts';
+import { ancorarPedido, notificarDireto, type OpcoesNotificarDireto } from './apiOps.ts';
 import { Cabecalho } from './components/Cabecalho.tsx';
 import { DrawerAgenda } from './components/DrawerAgenda.tsx';
 import { DrawerAuditoria } from './components/DrawerAuditoria.tsx';
@@ -296,7 +296,12 @@ export function App() {
   );
 
   const notificarComAutoFork = useCallback(
-    async (pedidoId: string, parte: Parte, campo?: CampoVigiado): Promise<void> => {
+    async (
+      pedidoId: string,
+      parte: Parte,
+      campo?: CampoVigiado,
+      opcoes: OpcoesNotificarDireto = {},
+    ): Promise<void> => {
       let alvo = pedidoId;
       const resumo = listaPedidos.find((p) => p.pedidoId === pedidoId);
       if (!resumo?.daSessao) {
@@ -306,12 +311,12 @@ export function App() {
 
       let res;
       try {
-        res = await notificarDireto(alvo, parte, campo);
+        res = await notificarDireto(alvo, parte, campo, opcoes);
       } catch (err) {
         if (err instanceof ErroApi && err.status === 403) {
           const clonado = await torre.garantirPedidoNaSessao(pedidoId);
           if (!clonado) throw err;
-          res = await notificarDireto(clonado, parte, campo);
+          res = await notificarDireto(clonado, parte, campo, opcoes);
         } else {
           throw err;
         }
@@ -615,8 +620,8 @@ export function App() {
                   aoAbrirAgenda={abrirAgenda}
                   aoAbrirAssistente={abrirAssistente}
                   aoGarantirSessao={torre.garantirPedidoNaSessao}
-                  aoNotificar={(parte, campo) =>
-                    notificarComAutoFork(torre.selecionado!, parte, campo)
+                  aoNotificar={(parte, campo, opcoes) =>
+                    notificarComAutoFork(torre.selecionado!, parte, campo, opcoes)
                   }
                   aoRecarregarPedido={torre.recarregarPedidoAtual}
                   aoAnunciar={torre.anunciar}
