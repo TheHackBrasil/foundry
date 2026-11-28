@@ -173,9 +173,22 @@ export async function estadoCasoDoStore(raiz: LedgerStore, workspace: string, pe
   else {
     const sinais = await s.sinaisOperadorPendentes(pedidoId);
     for (const sinal of sinais) await s.marcarSinalLido(sinal.id);
-    if (sinais.length > 0) declaracao = 'aceita';
+    // Só conta declaração feita depois que o operador assumiu este caso: um
+    // aviso antigo do mesmo pedido (outro caso, outro fluxo) não encerra a
+    // coleta de agora.
+    const desde = seqAssumido(eventos, casoId);
+    if (sinais.some((sinal) => sinal.seqDeclaracao === null || sinal.seqDeclaracao > desde)) declaracao = 'aceita';
   }
   return { casoFechado, optout, declaracao, ...fimDaLigacao(eventos, casoId) };
+}
+
+// Seq do operador_assumiu mais recente do caso; 0 sem fluxo.
+export function seqAssumido(eventos: readonly Evento[], casoId: string): number {
+  let seq = 0;
+  for (const e of eventos) {
+    if (e.tipo === 'operador_assumiu' && (e.payload as { casoId?: unknown }).casoId === casoId) seq = Math.max(seq, e.seq ?? 0);
+  }
+  return seq;
 }
 
 // Ligacao (RF17): o contato so termina quando a ligacao_concluida chega pelo

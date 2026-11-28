@@ -30,6 +30,7 @@ import {
   portasWebhookDoStore,
   ESPERA_MAX_LIGACAO_MS,
   fimDaLigacao,
+  seqAssumido,
 } from './portas-operador.js';
 import { configDoEnv } from './config.js';
 import { CAMINHO_CONTROLE } from './controle.js';
@@ -342,5 +343,13 @@ describe('fim da ligacao no estado do caso', () => {
     const email = ev(1, 'contato_aceito', { casoId: CASO, canal: 'email', chave: 'k0' }, '2026-11-27T03:00:00.000Z');
     expect(fimDaLigacao([email], CASO)).toEqual({});
     expect(fimDaLigacao([aceito], 'outro:1')).toEqual({});
+  });
+});
+
+describe('aviso de declaração antigo não encerra o fluxo novo (0019)', () => {
+  it('seqAssumido devolve o operador_assumiu mais recente do caso', () => {
+    const ev = (seq: number, casoId: string) => ({ seq, pedidoId: 'p', tipo: 'operador_assumiu', payload: { casoId }, ts: '' }) as never;
+    expect(seqAssumido([ev(10, 'p:1'), ev(50, 'p:2'), ev(80, 'p:1')], 'p:1')).toBe(80);
+    expect(seqAssumido([ev(10, 'p:1')], 'p:9')).toBe(0);
   });
 });
