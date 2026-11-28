@@ -1112,3 +1112,43 @@
 }
 .op-dados-operacionais { margin: 8px 0; }
 .op-somente-leitura { font-style: italic; }
+
+/* Simulação persistente do caso: capacidade real, recolhida até uso. */
+.op-simulacao {
+  border: 1px solid color-mix(in srgb, var(--warn) 34%, var(--hairline));
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--surface2) 54%, transparent);
+  padding: 0.625rem 0.75rem;
+}
+.op-simulacao > summary {
+  min-height: 2.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  cursor: pointer;
+  font-weight: 680;
+}
+.op-simulacao > summary:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.op-simulacao > summary .meta {
+  font-weight: 500;
+  text-align: end;
+}
+.op-simulacao[open] > summary {
+  border-bottom: 1px solid var(--hairline);
+  margin-bottom: 0.625rem;
+  padding-bottom: 0.5rem;
+}
+@media (max-width: 640px) {
+  .op-simulacao > summary {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 0.125rem;
+  }
+  .op-simulacao > summary .meta {
+    text-align: start;
+  }
+}

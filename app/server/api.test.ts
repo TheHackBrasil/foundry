@@ -521,8 +521,18 @@ describe('ledger + api (PGlite)', () => {
       payload: { pedidoId: CHAVE, campos: { previsaoEntrega: '2026-02-01' } },
     });
     expect(res.statusCode).toBe(200);
-    const body = res.json() as { simulacao: boolean; tarefas: unknown[] };
+    const body = res.json() as {
+      simulacao: boolean;
+      tarefas: unknown[];
+      divergencias: Array<{ campo: string; valorA: unknown; valorB: unknown; fonteB: string }>;
+    };
     expect(body.simulacao).toBe(true);
+    expect(body.divergencias[0]).toMatchObject({
+      campo: 'previsaoEntrega',
+      valorA: '2026-01-20',
+      valorB: '2026-02-01',
+      fonteB: 'manual',
+    });
     expect(body.tarefas.length).toBe(5);
     expect((await store.eventosDoPedido(CHAVE)).length).toBe(antes);
   });

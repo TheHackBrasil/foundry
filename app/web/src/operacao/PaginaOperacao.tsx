@@ -38,6 +38,7 @@ import {
 } from './api.ts';
 import { LinhaTempoCaso, type CargaLinha } from './LinhaTempoCaso.tsx';
 import { PainelAprovacao } from './PainelAprovacao.tsx';
+import { SimulacaoCaso } from './SimulacaoCaso.tsx';
 import { DecisoesCaso } from '../components/DecisoesCaso.tsx';
 import { DossieCaso } from '../components/DossieCaso.tsx';
 import { motivoDoPlano, ordenarPlanos, planoPedeDecisao, rotuloItemLinha } from './operador.ts';
@@ -869,6 +870,16 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
                   )}
                 </section>
               )}
+
+              <SimulacaoCaso
+                pedidoId={casoAtual.pedidoId}
+                daSessao={ehDadoRealDaSessao(casoAtual)}
+                aoAnunciar={aoAnunciar}
+                aoAplicada={() => {
+                  void recarregar();
+                  return carregarDetalhe(casoAtual.id, true);
+                }}
+              />
 
               <section className="op-operador" aria-labelledby="op-operador-t">
                 <h3 id="op-operador-t" className="op-aprovacao-t">
