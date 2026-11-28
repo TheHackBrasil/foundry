@@ -38,6 +38,8 @@ export type TipoEvento =
   | 'mandato'
   | 'sinal'
   | 'notificacao'
+  | 'notificacao_intencao'
+  | 'notificacao_revogada'
   | 'caso_atribuido'
   | 'caso_resolvido'
   | 'caso_reaberto'
@@ -481,6 +483,27 @@ export interface Notificacao {
   motivo?: 'desligado' | 'sem_parte' | 'sem_tarefa' | 'sem_contato' | 'canal_incompativel' | 'falha_envio';
 }
 
+// Ato humano duravel que autorizou o aviso editavel. Fica separado do
+// resultado porque o transporte externo nao oferece exactly-once universal:
+// uma queda entre intencao e recibo precisa ser visivel como pendente/incerta,
+// nao sumir nem virar sucesso.
+export interface IntencaoNotificacao {
+  operacaoId: string;
+  parte: Parte;
+  campo?: CampoVigiado;
+  mensagem: string;
+  versaoObservada: number;
+  estado: 'pendente' | 'executada' | 'revogada';
+  em?: string;
+}
+
+export interface RevogacaoNotificacao {
+  operacaoId: string;
+  parte?: Parte;
+  motivo?: string;
+  em?: string;
+}
+
 // Contrato de interface generativa (RF9): o servidor valida contra o schema
 // e os enums antes de devolver; o front renderiza com componentes existentes.
 export interface ViewSpec {
@@ -688,6 +711,8 @@ export interface ProjecaoPedido {
   // calculo de divergencias nem de tarefas.
   sinais: Sinal[];
   notificacoes: Notificacao[];
+  intencoesNotificacao: IntencaoNotificacao[];
+  revogacoesNotificacao: RevogacaoNotificacao[];
   totalEventos: number;
 }
 

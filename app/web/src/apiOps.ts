@@ -1,19 +1,24 @@
-import type {
-  CampoVigiado,
-  CamposObservados,
-  CanalContato,
-  Contato,
-  EventoStreamMandato,
-  ItemRevisao,
-  Notificacao,
-  Parte,
-  RespostaMandato,
-  RespostaSimulacao,
-  ResultadoAgente,
-  ResultadoAncora,
-  ResultadoIngest,
-  TurnoConversa,
-  ViewSpecV2,
+import {
+  CAMPOS_VIGIADOS,
+  FONTES_DOCUMENTO,
+  PARTES,
+  TIPOS_BLOCO_GENUI,
+  type BlocoGenUI,
+  type CampoVigiado,
+  type CamposObservados,
+  type CanalContato,
+  type Contato,
+  type EventoStreamMandato,
+  type ItemRevisao,
+  type Notificacao,
+  type Parte,
+  type RespostaMandato,
+  type RespostaSimulacao,
+  type ResultadoAgente,
+  type ResultadoAncora,
+  type ResultadoIngest,
+  type TurnoConversa,
+  type ViewSpecV2,
 } from '../../shared/model.ts';
 import {
   ErroApi,
@@ -99,9 +104,76 @@ export function obterViewSpecV2(
 
 const STATUS_TOOL_STREAM = new Set(['executando', 'concluida', 'erro']);
 
+const TIPOS_BLOCO_STREAM = new Set<string>(TIPOS_BLOCO_GENUI);
+const PARTES_STREAM = new Set<string>(PARTES);
+const CAMPOS_STREAM = new Set<string>(CAMPOS_VIGIADOS);
+const FONTES_STREAM = new Set<string>(FONTES_DOCUMENTO);
+
+const listaDe = (v: unknown, valida: (x: unknown) => boolean): boolean =>
+  Array.isArray(v) && v.every(valida);
+const ehParteStream = (v: unknown): boolean => typeof v === 'string' && PARTES_STREAM.has(v);
+const ehCampoStream = (v: unknown): boolean => typeof v === 'string' && CAMPOS_STREAM.has(v);
+const ehFonteStream = (v: unknown): boolean => typeof v === 'string' && FONTES_STREAM.has(v);
+
+// Validação de bordo do SSE: aceita todo tipo de bloco do contrato, não só
+// cartoes_despacho. Checa os campos que o renderer realmente dereferencia;
+// shape desconhecido é descartado sem derrubar o restante do stream.
+function blocoStreamValido(bloco: unknown): bloco is BlocoGenUI {
+  if (!ehObjeto(bloco)) return false;
+  const tipo = bloco['tipo'];
+  if (
+    typeof bloco['id'] !== 'string' ||
+    !bloco['id'].trim() ||
+    typeof tipo !== 'string' ||
+    !TIPOS_BLOCO_STREAM.has(tipo) ||
+    typeof bloco['titulo'] !== 'string'
+  ) {
+    return false;
+  }
+  switch (tipo) {
+    case 'resumo_citado':
+      return (
+        typeof bloco['corpo'] === 'string' &&
+        Array.isArray(bloco['citacoes']) &&
+        (bloco['severidade'] === 'info' || bloco['severidade'] === 'atencao' || bloco['severidade'] === 'critico') &&
+        (bloco['via'] === 'llm' || bloco['via'] === 'deterministico')
+      );
+    case 'domino_impacto':
+      return (
+        listaDe(bloco['camposFoco'], ehCampoStream) &&
+        listaDe(bloco['partesFoco'], ehParteStream) &&
+        (bloco['modo'] === 'atual' || bloco['modo'] === 'simulacao')
+      );
+    case 'comparador_conflito':
+      return ehCampoStream(bloco['campo']) && ehFonteStream(bloco['fonteA']) && ehFonteStream(bloco['fonteB']);
+    case 'linha_tempo_causal':
+      return (
+        typeof bloco['incluirSinais'] === 'boolean' &&
+        (bloco['campoFoco'] === undefined || ehCampoStream(bloco['campoFoco']))
+      );
+    case 'simulador_interativo':
+      return ehCampoStream(bloco['campoInicial']);
+    case 'cartoes_despacho':
+      return listaDe(bloco['partes'], ehParteStream) && Array.isArray(bloco['rascunhos']);
+    case 'execucao_resultado':
+      return bloco['parte'] === undefined || ehParteStream(bloco['parte']);
+    case 'matriz_focada':
+      return (
+        listaDe(bloco['fontesVisiveis'], ehFonteStream) &&
+        listaDe(bloco['colunas'], ehCampoStream) &&
+        Array.isArray(bloco['celulasDestacadas']) &&
+        typeof bloco['destacarDivergencias'] === 'boolean'
+      );
+    case 'checklist_papel':
+      return ehParteStream(bloco['parte']) && listaDe(bloco['camposPrioritarios'], ehCampoStream);
+    default:
+      return false;
+  }
+}
+
 // Aceita os eventos do fluxo classico e os do agente (spec 0009). Evento
 // desconhecido ou malformado e descartado em silencio, como ja ocorria.
-function parseEventoStream(bruto: string): EventoStreamMandato | null {
+export function parseEventoStream(bruto: string): EventoStreamMandato | null {
   let parsed: unknown;
   try {
     parsed = JSON.parse(bruto);
@@ -111,11 +183,8 @@ function parseEventoStream(bruto: string): EventoStreamMandato | null {
   if (!ehObjeto(parsed) || typeof parsed['tipo'] !== 'string') return null;
   const tipo = parsed['tipo'];
   if (tipo === 'bloco') {
-    // O bloco vai direto para o render do Palco: shape minimo exigido
-    // (tipo conhecido + partes em lista) para um evento malformado nao
-    // derrubar a trilha inteira.
     const bloco = parsed['bloco'];
-    if (!ehObjeto(bloco) || typeof bloco['tipo'] !== 'string' || !Array.isArray(bloco['partes'])) return null;
+    if (!blocoStreamValido(bloco)) return null;
     return parsed as unknown as EventoStreamMandato;
   }
   if (tipo === 'etapa' || tipo === 'concluido' || tipo === 'erro') {

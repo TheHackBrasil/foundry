@@ -724,11 +724,11 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
     },
   );
 
-  // Notificacao deterministica direta (sem consumo de cota LLM): localiza a
-  // tarefa mais recente da parte e dispara/registra pela Nvoip na sessao.
-  // O card editavel manda o texto final aprovado, a versao observada do
-  // pedido e um operacaoId; a trava serializa o envio e o ledger deduplica
-  // a repeticao do mesmo ato humano.
+  // Notificacao deterministica direta (sem consumo de cota LLM). O ato
+  // humano vira primeiro um evento duravel de intencao; o efeito externo e o
+  // recibo acontecem depois do commit. Se o processo cair entre os dois, a
+  // repeticao conservadora responde pendencia incerta em vez de duplicar um
+  // transporte que nao oferece exactly-once universal.
   app.post<{
     Body: {
       pedidoId?: unknown;
@@ -780,7 +780,7 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
     const parte = parteBruta as Parte;
     const campo = campoBruto as CampoVigiado | undefined;
     const versao = versaoBruta as number | undefined;
-    const operacaoId = operacaoBruta as string | undefined;
+    const operacaoIdInformado = operacaoBruta as string | undefined;
 
     exigirGravavel(req.workspace, 'enviar notificações');
     const s = await storeDoPedido(store.paraWorkspace(req.workspace), pedidoId);
@@ -788,48 +788,139 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
     exigirGravavel(s.workspace, 'notificar sobre um pedido de exemplo');
     await guarda.exigirEspaco();
 
-    const resultado = await s.transaction(async (tx) => {
+    const preparado = await s.transaction(async (tx) => {
       await tx.travarPedido(pedidoId);
       const eventos = await tx.eventosDoPedido(pedidoId);
       const proj = projetar(eventos);
-      if (operacaoId) {
-        const repetido = [...eventos].reverse().find((ev) => {
-          if (ev.tipo !== 'notificacao') return false;
-          const n = ev.payload as unknown as Notificacao;
-          return n.operacaoId === operacaoId;
-        });
-        if (repetido) return { ev: repetido, repetida: true as const, versaoAtual: proj.totalEventos };
+      const operacaoId =
+        operacaoIdInformado ?? `srv-${randomUUID().replaceAll('-', '').slice(0, 24)}`;
+      const resultadoExistente = operacaoIdInformado
+        ? [...eventos].reverse().find((ev) => {
+            if (ev.tipo !== 'notificacao') return false;
+            const n = ev.payload as unknown as Notificacao;
+            return n.operacaoId === operacaoId;
+          })
+        : undefined;
+      if (resultadoExistente) {
+        return { tipo: 'repetida' as const, ev: resultadoExistente, versaoAtual: proj.totalEventos, operacaoId };
       }
+      const revogada = operacaoIdInformado
+        ? eventos.some((ev) => ev.tipo === 'notificacao_revogada' && ev.payload['operacaoId'] === operacaoId)
+        : false;
+      if (revogada) return { tipo: 'revogada' as const, versaoAtual: proj.totalEventos, operacaoId };
       if (versao !== undefined && versao !== proj.totalEventos) {
-        return { obsoleto: true as const, versaoAtual: proj.totalEventos };
+        return { tipo: 'obsoleto' as const, versaoAtual: proj.totalEventos, operacaoId };
+      }
+      const intencaoExistente = operacaoIdInformado
+        ? eventos.find((ev) => ev.tipo === 'notificacao_intencao' && ev.payload['operacaoId'] === operacaoId)
+        : undefined;
+      if (intencaoExistente) {
+        return { tipo: 'pendente_incerta' as const, versaoAtual: proj.totalEventos, operacaoId };
       }
       const tarefa =
         [...proj.tarefas].reverse().find((t) => t.parte === parte && (!campo || t.divergencia.campo === campo)) ??
         null;
-      const ev = await notificarTarefa(tx, pedidoId, tarefa, { registrarSempre: true, parte, mensagem, operacaoId });
-      return { ev, repetida: false as const, versaoAtual: proj.totalEventos };
+      const intencao = await tx.append(pedidoId, 'notificacao_intencao', {
+        operacaoId,
+        parte,
+        ...(campo ? { campo } : {}),
+        mensagem: mensagem ?? '',
+        versaoObservada: versao ?? proj.totalEventos,
+        estado: 'pendente',
+      });
+      return { tipo: 'pronta' as const, intencao, tarefa, versaoAtual: proj.totalEventos, operacaoId };
     });
-    if ('obsoleto' in resultado) {
+
+    if (preparado.tipo === 'obsoleto') {
       return reply.code(409).send({
         erro: 'pedido mudou depois que o card foi aberto; recarregue antes de enviar',
         codigo: 'versao_obsoleta',
-        versaoAtual: resultado.versaoAtual,
+        versaoAtual: preparado.versaoAtual,
       });
     }
-    if (resultado.ev && !resultado.repetida) canal.evento(resultado.ev, s.workspace);
-    const n = resultado.ev?.payload as unknown as Notificacao | undefined;
+    if (preparado.tipo === 'revogada') {
+      return reply.code(409).send({
+        erro: 'aprovação revogada; crie uma nova operação depois de revisar o texto',
+        codigo: 'aprovacao_revogada',
+        operacaoId: preparado.operacaoId,
+      });
+    }
+    if (preparado.tipo === 'pendente_incerta') {
+      return reply.code(409).send({
+        erro: 'execução anterior ficou pendente ou incerta; verifique o recibo no caso antes de qualquer nova tentativa',
+        codigo: 'execucao_pendente_incerta',
+        operacaoId: preparado.operacaoId,
+      });
+    }
+
+    let ev = preparado.tipo === 'repetida' ? preparado.ev : null;
+    if (preparado.tipo === 'pronta') {
+      canal.evento(preparado.intencao, s.workspace);
+      ev = await notificarTarefa(s, pedidoId, preparado.tarefa, {
+        registrarSempre: true,
+        parte,
+        mensagem,
+        operacaoId: preparado.operacaoId,
+      });
+      if (ev) canal.evento(ev, s.workspace);
+    }
+    const n = ev?.payload as unknown as Notificacao | undefined;
     return reply.send({
       pedidoId,
       parte,
+      operacaoId: preparado.operacaoId,
       status: n?.status ?? 'nao_entregue',
-      versao: resultado.versaoAtual,
-      repetida: resultado.repetida,
+      versao: preparado.versaoAtual,
+      repetida: preparado.tipo === 'repetida',
       ...(n?.motivo !== undefined ? { motivo: n.motivo } : {}),
       ...(n?.canal !== undefined && n.canal !== null ? { canal: n.canal } : {}),
       ...(n?.destino !== undefined && n.destino !== null ? { destino: n.destino } : {}),
       ...(n?.mensagem ? { mensagem: n.mensagem } : {}),
     });
   });
+
+  // Revoga uma intenção que ainda não produziu recibo. O caso normal e
+  // síncrono executa rápido demais para cancelamento posterior; este endpoint
+  // cobre falha entre intenção e recibo e impede retomada acidental.
+  app.post<{ Body: { pedidoId?: unknown; operacaoId?: unknown; motivo?: unknown } }>(
+    '/api/notificar/revogar',
+    { config: limiteEscrita },
+    async (req, reply) => {
+      const pedidoId = typeof req.body?.pedidoId === 'string' ? req.body.pedidoId.trim() : '';
+      const operacaoId = req.body?.operacaoId;
+      const motivo = typeof req.body?.motivo === 'string' ? req.body.motivo.slice(0, 300) : undefined;
+      if (!pedidoId) return reply.code(400).send({ erro: 'pedidoId obrigatório' });
+      if (typeof operacaoId !== 'string' || !/^[A-Za-z0-9:_-]{8,80}$/.test(operacaoId)) {
+        return reply.code(400).send({ erro: 'operacaoId inválido' });
+      }
+      exigirGravavel(req.workspace, 'revogar notificações');
+      const s = await storeDoPedido(store.paraWorkspace(req.workspace), pedidoId);
+      if (!s) return reply.code(404).send({ erro: 'pedido não encontrado' });
+      exigirGravavel(s.workspace, 'revogar notificação de exemplo');
+      const r = await s.transaction(async (tx) => {
+        await tx.travarPedido(pedidoId);
+        const eventos = await tx.eventosDoPedido(pedidoId);
+        const intencao = eventos.find((ev) => ev.tipo === 'notificacao_intencao' && ev.payload['operacaoId'] === operacaoId);
+        if (!intencao) return { tipo: 'ausente' as const };
+        const resultado = eventos.find((ev) => ev.tipo === 'notificacao' && (ev.payload as unknown as Notificacao).operacaoId === operacaoId);
+        if (resultado) return { tipo: 'executada' as const };
+        const anterior = eventos.find((ev) => ev.tipo === 'notificacao_revogada' && ev.payload['operacaoId'] === operacaoId);
+        if (anterior) return { tipo: 'repetida' as const, ev: anterior };
+        const ev = await tx.append(pedidoId, 'notificacao_revogada', {
+          operacaoId,
+          parte: intencao.payload['parte'],
+          ...(motivo ? { motivo } : {}),
+        });
+        return { tipo: 'revogada' as const, ev };
+      });
+      if (r.tipo === 'ausente') return reply.code(404).send({ erro: 'intenção não encontrada' });
+      if (r.tipo === 'executada') {
+        return reply.code(409).send({ erro: 'execução já possui recibo; revogação não altera efeito externo', codigo: 'execucao_ja_registrada' });
+      }
+      if (r.tipo === 'revogada') canal.evento(r.ev, s.workspace);
+      return reply.send({ ok: true, operacaoId, repetida: r.tipo === 'repetida' });
+    },
+  );
 
   // Agenda de contatos (RF7): a sessao le a sua com a seed como fallback.
   app.get('/api/contatos', async (req) => listarAgenda(store.paraWorkspace(req.workspace)));

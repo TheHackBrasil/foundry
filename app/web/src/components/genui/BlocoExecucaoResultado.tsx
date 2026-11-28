@@ -1,4 +1,4 @@
-import type { BlocoGenUI, Notificacao, ProjecaoPedido } from '../../../../shared/model.ts';
+import type { BlocoGenUI, IntencaoNotificacao, Notificacao, ProjecaoPedido } from '../../../../shared/model.ts';
 import { formatarMomento, rotuloCanalContato, rotuloMotivoNotificacao, rotuloParte } from '../../format.ts';
 import { IconeAviso, IconeErro, IconeOk } from '../icones.tsx';
 import { estiloEntradaBloco } from './helpers.ts';
@@ -22,6 +22,16 @@ export function BlocoExecucaoResultado({ bloco, indice, projecao }: BlocoExecuca
     .filter((n) => !bloco.parte || n.parte === bloco.parte)
     .slice(-4)
     .reverse();
+  const comRecibo = new Set(notificacoes.map((n) => n.operacaoId).filter(Boolean));
+  const intencoesPendentes = projecao.intencoesNotificacao
+    .filter((i) => (!bloco.parte || i.parte === bloco.parte) && !comRecibo.has(i.operacaoId))
+    .slice(-3)
+    .reverse();
+
+  function estadoIntencao(i: IntencaoNotificacao): { rotulo: string; classe: string } {
+    if (i.estado === 'revogada') return { rotulo: 'aprovação revogada', classe: 'pilula-erro' };
+    return { rotulo: 'execução pendente ou incerta', classe: 'pilula-warn' };
+  }
 
   return (
     <article
@@ -37,9 +47,33 @@ export function BlocoExecucaoResultado({ bloco, indice, projecao }: BlocoExecuca
         <span className="pilula-sutil">persistido no ledger</span>
       </div>
 
-      {notificacoes.length === 0 ? (
+      {intencoesPendentes.length > 0 && (
+        <ul className="execucao-lista" aria-label="Execuções pendentes">
+          {intencoesPendentes.map((i) => {
+            const estado = estadoIntencao(i);
+            return (
+              <li key={`intencao-${i.operacaoId}`} className="execucao-item">
+                <div className="domino-no-topo">
+                  <strong>{rotuloParte(i.parte)}</strong>
+                  <span className={estado.classe}><IconeAviso />{estado.rotulo}</span>
+                </div>
+                <p className="meta">
+                  intenção aprovada registrada{i.em ? ` · ${formatarMomento(i.em)}` : ''}
+                </p>
+                <details className="execucao-texto">
+                  <summary>Texto aprovado na intenção</summary>
+                  <p>{i.mensagem}</p>
+                </details>
+                <p className="meta mono">operação {i.operacaoId}</p>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {notificacoes.length === 0 && intencoesPendentes.length === 0 ? (
         <p className="dica">Nenhuma execução registrada neste pedido ainda.</p>
-      ) : (
+      ) : notificacoes.length === 0 ? null : (
         <ul className="execucao-lista">
           {notificacoes.map((n, idx) => {
             const estado = estadoDa(n);

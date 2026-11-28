@@ -295,6 +295,10 @@ describe('ledger + api (PGlite)', () => {
     const gravadas = eventos.filter((ev) => ev.tipo === 'notificacao' && (ev.payload as { operacaoId?: string }).operacaoId === operacaoId);
     expect(gravadas).toHaveLength(1);
     expect((gravadas[0]!.payload as { mensagem?: string }).mensagem).toBe(mensagem);
+    const intencoes = eventos.filter((ev) => ev.tipo === 'notificacao_intencao' && ev.payload['operacaoId'] === operacaoId);
+    expect(intencoes).toHaveLength(1);
+    expect(intencoes[0]!.payload['mensagem']).toBe(mensagem);
+    expect(intencoes[0]!.payload['estado']).toBe('pendente');
 
     const repetida = await app.inject({ method: 'POST', url: '/api/notificar', payload });
     expect(repetida.statusCode).toBe(200);
@@ -314,6 +318,38 @@ describe('ledger + api (PGlite)', () => {
     });
     expect(novoAto.statusCode).toBe(200);
     expect((novoAto.json() as { repetida: boolean }).repetida).toBe(false);
+  });
+
+  it('revogação de intenção pendente impede retomada da mesma operação', async () => {
+    const operacaoId = 'op-teste-revogada-0001';
+    await store.append(CHAVE, 'notificacao_intencao', {
+      operacaoId,
+      parte: 'transportadora',
+      campo: 'previsaoEntrega',
+      mensagem: 'texto pendente de execução',
+      versaoObservada: 1,
+      estado: 'pendente',
+    });
+    const rev = await app.inject({
+      method: 'POST',
+      url: '/api/notificar/revogar',
+      payload: { pedidoId: CHAVE, operacaoId, motivo: 'analista desistiu antes do efeito' },
+    });
+    expect(rev.statusCode).toBe(200);
+    const repetirRevogacao = await app.inject({
+      method: 'POST',
+      url: '/api/notificar/revogar',
+      payload: { pedidoId: CHAVE, operacaoId },
+    });
+    expect(repetirRevogacao.statusCode).toBe(200);
+    expect((repetirRevogacao.json() as { repetida?: boolean }).repetida).toBe(true);
+    const retomar = await app.inject({
+      method: 'POST',
+      url: '/api/notificar',
+      payload: { pedidoId: CHAVE, parte: 'transportadora', mensagem: 'texto pendente de execução', operacaoId },
+    });
+    expect(retomar.statusCode).toBe(409);
+    expect((retomar.json() as { codigo?: string }).codigo).toBe('aprovacao_revogada');
   });
 
   it('POST /api/notificar rejeita texto inválido e versão obsoleta', async () => {
