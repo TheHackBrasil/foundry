@@ -1,0 +1,149 @@
+/* Superfície pública do dossiê: não herda layout, navegação nem ações da
+   operação. As regras de conteúdo compartilhado ficam em dossie-conteudo.css. */
+.dossie-publico-shell {
+  min-height: 100vh;
+  background:
+    radial-gradient(ellipse 78% 42% at 70% -10%, color-mix(in srgb, var(--surface) 82%, transparent), transparent 66%),
+    var(--bg);
+  color: var(--text);
+}
+
+.dossie-publico-topo,
+.dossie-publico-main {
+  width: min(920px, calc(100% - 2rem));
+  margin-inline: auto;
+}
+
+.dossie-publico-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-block: 1.25rem 0.875rem;
+}
+
+.dossie-publico-marca {
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.dossie-publico-escopo {
+  margin: 0;
+  color: var(--text2);
+  font-size: var(--fs-meta);
+}
+
+.dossie-publico-main {
+  padding-block-end: 4rem;
+}
+
+.dossie-publico {
+  margin: 0;
+  padding: clamp(1rem, 3vw, 2rem);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-slab);
+}
+
+.dossie-publico-cab {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-block-end: 1rem;
+  border-bottom: 1px solid var(--hairline);
+  margin-block-end: 0.25rem;
+}
+
+.dossie-publico-cab h1 {
+  margin-block: 0.25rem 0.375rem;
+  font-size: clamp(1.65rem, 4vw, 2.25rem);
+  line-height: 1.12;
+}
+
+.dossie-publico-cab .meta {
+  max-width: 58ch;
+}
+
+.dossie-publico-acoes {
+  flex: none;
+  padding-block-start: 0.25rem;
+}
+
+.dossie-publico-fatos {
+  display: grid;
+  gap: 0.375rem;
+  margin-block: 0.5rem 0;
+}
+
+.dossie-publico-fatos div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.dossie-publico-fatos dt {
+  font-weight: 650;
+}
+
+.dossie-publico-fatos dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.dossie-publico-erro {
+  color: var(--error);
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .dossie-publico-topo {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+
+  .dossie-publico-cab {
+    flex-direction: column;
+  }
+
+  .dossie-publico-acoes {
+    padding-block-start: 0;
+  }
+}
+
+@media print {
+  .dossie-publico-shell {
+    min-height: auto;
+    background: #fff;
+    color: #163c38;
+  }
+
+  .dossie-publico-topo {
+    display: none !important;
+  }
+
+  .dossie-publico-main {
+    width: 100%;
+    padding: 0;
+  }
+
+  .dossie-publico {
+    position: static !important;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: #fff;
+    box-shadow: none;
+    color: #163c38;
+  }
+
+  .dossie-publico-cab {
+    border-bottom-color: #cfc9bb;
+  }
+
+  .dossie-publico-acoes {
+    display: none !important;
+  }
+}

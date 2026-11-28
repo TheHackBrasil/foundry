@@ -177,6 +177,27 @@ describe('dossie compartilhado nao vaza sentinela em nenhum campo', () => {
     expect(dossie.pendencias.length).toBeGreaterThan(0);
     expect(dossie.pendencias.join(' ')).not.toContain(FONE);
   });
+
+  it('nao trata documento probatorio do pedido como ausente quando ele ainda nao foi vinculado ao caso', () => {
+    // Preparação
+    const eventos = eventosSentinela();
+    eventos.push(ev('pdf', { fonte: 'pdf', campos: { status: 'entregue' }, dados: {} }));
+
+    // Ação
+    const dossie = montarDossie({
+      caso: casoSentinela(),
+      eventos,
+      decisoes: [],
+      acoes: [],
+      compartilhado: true,
+    });
+
+    // Verificação
+    expect(dossie.entrega.documentoProbatorioPedido).toBe(true);
+    expect(dossie.entrega.documentoProbatorioPendenteVinculo).toBe(true);
+    expect(dossie.pendencias.join(' ')).toContain('existe documento no pedido, ainda não vinculado/validado neste caso');
+    expect(dossie.pendencias.join(' ')).not.toContain('ainda não há documento recebido');
+  });
 });
 
 describe('resolucao probatoria de evidencia', () => {

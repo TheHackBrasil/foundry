@@ -34,8 +34,20 @@ export function tarefaDoHash(hash: string): TarefaNav {
 // mas a superfície é o painel do pedido na torre.
 export type PaginaNav = 'visao' | 'casos' | 'pedidos' | 'parceiros' | 'assistente' | 'admin' | 'dossie' | 'torre';
 
+const RE_ROTA_DOSSIE = /^#\/dossie-compartilhado\/([^/?#]+)/;
+
+export function tokenDossieDoHash(hash: string): string | null {
+  const bruto = RE_ROTA_DOSSIE.exec(hash)?.[1];
+  if (!bruto) return null;
+  try {
+    return decodeURIComponent(bruto);
+  } catch {
+    return bruto;
+  }
+}
+
 export function paginaDoHash(hash: string): PaginaNav {
-  if (/^#\/dossie-compartilhado\/[^/?#]+/.test(hash)) return 'dossie';
+  if (tokenDossieDoHash(hash) !== null) return 'dossie';
   if (/^#\/pedido\/[^/?#]+/.test(hash)) return 'torre';
   const tarefa = tarefaDoHash(hash);
   switch (tarefa) {

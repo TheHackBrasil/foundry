@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { DossieCaso } from '../../../shared/dossie.ts';
 import { ErroApi } from '../api.ts';
 import { DossieLegivel } from './DossieLegivel.tsx';
+import './dossie-publico.css';
 
 const mensagemDe = (e: unknown): string => (e instanceof Error ? e.message : 'Erro inesperado.');
 
@@ -26,6 +27,14 @@ export function PaginaDossieCompartilhado({ token }: { token: string }) {
   const [carregando, setCarregando] = useState(true);
 
   useEffect(() => {
+    const tituloAnterior = document.title;
+    document.title = 'Dossiê compartilhado | Forseti';
+    return () => {
+      document.title = tituloAnterior;
+    };
+  }, []);
+
+  useEffect(() => {
     let vivo = true;
     setCarregando(true);
     carregarDossie(token)
@@ -47,32 +56,53 @@ export function PaginaDossieCompartilhado({ token }: { token: string }) {
   }, [token]);
 
   return (
-    <article className="op-dossie dossie-publico" aria-labelledby="dossie-publico-t">
-      <header className="dossie-publico-cab">
-        <div>
-          <p className="pilula-sutil">compartilhamento somente leitura</p>
-          <h1 id="dossie-publico-t">Dossiê do caso</h1>
-          <p className="meta">Esta versão é redigida para leitura. Ela não autoriza decisão, contestação, conclusão ou acesso ao restante da operação.</p>
-        </div>
-        <button type="button" className="botao-sutil" onClick={() => window.print()}>Imprimir ou salvar em PDF</button>
+    <div className="dossie-publico-shell">
+      <a
+        className="pular"
+        href="#conteudo-dossie"
+        onClick={(e) => {
+          e.preventDefault();
+          document.getElementById('conteudo-dossie')?.focus();
+        }}
+      >
+        Ir para o conteúdo
+      </a>
+      <header className="dossie-publico-topo">
+        <span className="dossie-publico-marca">Forseti</span>
+        <p className="dossie-publico-escopo">dossiê compartilhado · leitura pública</p>
       </header>
 
-      {carregando && <p className="meta" role="status"><span className="cmd-spinner" aria-hidden="true" /> Abrindo dossiê compartilhado…</p>}
-      {erro && <p className="op-erro" role="alert">Não foi possível abrir o dossiê compartilhado. {erro}</p>}
-      {dossie && (
-        <div className="dossie-corpo">
-          <section aria-label="Resumo do caso">
-            <h2>Resumo</h2>
-            <dl className="op-fatos">
-              <div><dt>Pedido</dt><dd><code>{dossie.caso.pedidoId}</code></dd></div>
-              <div><dt>Status do caso</dt><dd>{dossie.caso.status}</dd></div>
-              {dossie.caso.donoPapel && <div><dt>Setor responsável</dt><dd>{dossie.caso.donoPapel}</dd></div>}
-            </dl>
-          </section>
+      <main id="conteudo-dossie" tabIndex={-1} className="dossie-publico-main">
+        <article className="dossie-publico" aria-labelledby="dossie-publico-t">
+          <header className="dossie-publico-cab">
+            <div>
+              <p className="pilula-sutil">compartilhamento somente leitura</p>
+              <h1 id="dossie-publico-t">Dossiê do caso</h1>
+              <p className="meta">Esta versão é redigida para leitura. Ela não autoriza decisão, contestação, conclusão ou acesso ao restante da operação.</p>
+            </div>
+            <div className="dossie-publico-acoes">
+              <button type="button" className="botao-sutil" onClick={() => window.print()}>Imprimir ou salvar em PDF</button>
+            </div>
+          </header>
 
-          <DossieLegivel dossie={dossie} nivelTitulo="h2" />
-        </div>
-      )}
-    </article>
+          {carregando && <p className="meta" role="status"><span className="cmd-spinner" aria-hidden="true" /> Abrindo dossiê compartilhado…</p>}
+          {erro && <p className="dossie-publico-erro" role="alert">Não foi possível abrir o dossiê compartilhado. {erro}</p>}
+          {dossie && (
+            <div className="dossie-corpo">
+              <section aria-label="Resumo do caso">
+                <h2>Resumo</h2>
+                <dl className="dossie-publico-fatos">
+                  <div><dt>Pedido</dt><dd><code>{dossie.caso.pedidoId}</code></dd></div>
+                  <div><dt>Status do caso</dt><dd>{dossie.caso.status}</dd></div>
+                  {dossie.caso.donoPapel && <div><dt>Setor responsável</dt><dd>{dossie.caso.donoPapel}</dd></div>}
+                </dl>
+              </section>
+
+              <DossieLegivel dossie={dossie} nivelTitulo="h2" />
+            </div>
+          )}
+        </article>
+      </main>
+    </div>
   );
 }

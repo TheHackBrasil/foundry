@@ -256,7 +256,13 @@ export function registrarRotasValor(app: FastifyInstance, ctx: Ctx): void {
     const alvo = await localizarCaso(ctx, req.workspace, req.params.id);
     if (!alvo) throw new ErroRequisicao(404, 'caso não encontrado');
     const valor = ctx.valorStore.paraWorkspace(alvo.workspaceId);
-    return { decisoes: await valor.decisoesDoCaso(alvo.caso.id), acoes: await valor.acoesDoCaso(alvo.caso.id) };
+    return {
+      decisoes: await valor.decisoesDoCaso(alvo.caso.id),
+      acoes: await valor.acoesDoCaso(alvo.caso.id),
+      // A UI precisa distinguir "nao existe documento" de "existe no pedido,
+      // mas ainda nao foi vinculado/validado neste caso" sem reimplementar a projecao.
+      entrega: estadoEntrega(alvo.eventos, alvo.caso.id),
+    };
   });
 
   app.post<{ Params: { id: string }; Body: Record<string, unknown> }>('/api/casos/:id/decisoes', { config: ctx.limiteEscrita }, async (req) => {

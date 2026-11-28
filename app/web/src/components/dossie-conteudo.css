@@ -1,0 +1,54 @@
+/* Leitura de dossiê usada tanto no caso operacional quanto na superfície
+   pública. Fica fora do CSS da operação para a rota compartilhada não depender
+   do shell operacional. */
+.dossie-corpo { display: grid; gap: 14px; padding-top: 12px; }
+.dossie-acoes { display: flex; flex-wrap: wrap; gap: 8px; }
+.dossie-integridade {
+  border-radius: 12px;
+  padding: 10px;
+  border: 1px solid var(--hairline);
+}
+.dossie-integridade.ok { border-color: var(--accent); }
+.dossie-integridade.falha { border-color: var(--warn); }
+.dossie-entrega ul {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 8px;
+}
+.dossie-entrega li {
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid var(--hairline);
+  display: grid;
+  gap: 4px;
+}
+.dossie-entrega li[data-ativo="true"] { border-color: var(--accent); }
+.dossie-alerta { color: var(--warn); font-weight: 650; }
+.dossie-narrativa,
+.dossie-trilha { display: grid; gap: 8px; padding-left: 20px; }
+.dossie-ev-topo { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.dossie-compartilhar {
+  border-top: 1px solid var(--hairline);
+  padding-top: 10px;
+}
+.dossie-link { overflow-wrap: anywhere; }
+.dossie-legivel { display: grid; gap: 16px; }
+.dossie-legivel h2,
+.dossie-legivel h4 { margin-bottom: 4px; }
+.dossie-problema { font-size: 1.02rem; margin: 4px 0; }
+.dossie-pendencias { padding-left: 20px; display: grid; gap: 6px; }
+.dossie-pendencias li::marker { color: var(--warn); }
+
+@media print {
+  body * { visibility: hidden; }
+  .op-dossie, .op-dossie *,
+  .dossie-publico, .dossie-publico * { visibility: visible; }
+  .op-dossie, .dossie-publico { position: absolute; inset: 0 auto auto 0; width: 100%; border: 0; }
+  .op-dossie details, .dossie-publico details { display: block; }
+  .op-dossie details:not([open]) .dossie-corpo,
+  .dossie-publico details:not([open]) .dossie-corpo { display: grid !important; }
+  .dossie-acoes, .dossie-compartilhar form, .dossie-compartilhar button, .dossie-publico-acoes { display: none !important; }
+  .dossie-trilha, .dossie-narrativa { break-inside: avoid; }
+}

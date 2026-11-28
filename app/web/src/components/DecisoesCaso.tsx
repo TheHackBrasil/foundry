@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CAMPOS_OPERACIONAIS, conclusaoExigeEvidencia, TIPOS_DECISAO, type AcaoSetor, type CampoOperacional, type DecisaoOperacional, type NovaDecisaoInput, type TipoDecisaoOperacional } from '../../../shared/decisao.ts';
+import type { EstadoEntrega } from '../../../shared/entrega.ts';
 import type { Parte, StatusCaso } from '../../../shared/model.ts';
 import { formatarMomento, rotuloParte } from '../format.ts';
 import {
   concluirAcaoSetor,
+  finalizarDecisaoOperacional,
   listarDecisoesCaso,
   listarDocumentosPedido,
   obterDadosOperacionais,
@@ -20,6 +22,7 @@ import {
   type EstadoControlesCampo,
 } from '../valor/dadosOperacionais.ts';
 import { exibirVinculoComprovante } from './decisoesCasoRegras.ts';
+import { textoSituacaoDocumentoProbatorio } from './comprovantePendente.ts';
 
 const SETORES: Parte[] = ['fornecedor', 'transportadora', 'cd', 'fiscal', 'financeiro'];
 const ROTULO_TIPO: Record<TipoDecisaoOperacional, string> = {
@@ -197,6 +200,7 @@ export function DecisoesCaso({
 }) {
   const [decisoes, setDecisoes] = useState<DecisaoOperacional[]>([]);
   const [acoes, setAcoes] = useState<AcaoSetor[]>([]);
+  const [entrega, setEntrega] = useState<EstadoEntrega | null>(null);
   const [dados, setDados] = useState<Array<{ campo: CampoOperacional; valor: unknown; fonte: string; autor: string | null; confirmadoEm: string | null }>>([]);
   const [documentos, setDocumentos] = useState<DocumentoProbatorioApi[]>([]);
   const [estadoCarga, setEstadoCarga] = useState<'carregando' | 'erro' | 'ok'>('carregando');
@@ -212,6 +216,7 @@ export function DecisoesCaso({
   const [criarAcao, setCriarAcao] = useState(true);
   const [erroForm, setErroForm] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
+  const [fechandoDecisao, setFechandoDecisao] = useState<string | null>(null);
   const [docComprovante, setDocComprovante] = useState('');
   const [erroComprovante, setErroComprovante] = useState<string | null>(null);
   const [vinculando, setVinculando] = useState(false);
@@ -224,6 +229,7 @@ export function DecisoesCaso({
     if (rDecisoes.status === 'fulfilled') {
       setDecisoes(rDecisoes.value.decisoes);
       setAcoes(rDecisoes.value.acoes);
+      setEntrega(rDecisoes.value.entrega);
       setEstadoCarga('ok');
     } else {
       setErroCarga(mensagemDe(rDecisoes.reason));
@@ -238,6 +244,25 @@ export function DecisoesCaso({
   }, [carregar]);
 
   const decisaoPorId = new Map(decisoes.map((d) => [d.id, d]));
+
+  const fecharDecisao = useCallback(async (decisaoId: string, destino: 'concluir' | 'cancelar') => {
+    const autorLimpo = autor.trim();
+    if (!autorLimpo) {
+      setErroForm('Informe quem fecha a decisão.');
+      return;
+    }
+    setErroForm(null);
+    setFechandoDecisao(decisaoId);
+    try {
+      await finalizarDecisaoOperacional(decisaoId, destino, autorLimpo);
+      await carregar();
+      aoMudar();
+    } catch (e) {
+      setErroForm(mensagemDe(e));
+    } finally {
+      setFechandoDecisao(null);
+    }
+  }, [autor, carregar, aoMudar]);
 
   const enviarDecisao = useCallback(async () => {
     const autorLimpo = autor.trim();
@@ -294,6 +319,7 @@ export function DecisoesCaso({
     setVinculando(true);
     try {
       const resposta = await vincularComprovanteCaso(casoId, autorLimpo, docComprovante);
+      setEntrega(resposta.entrega);
       if (!resposta.entrega.comprovantePendente) setComprovanteVinculadoEm(casoId);
       setDocComprovante('');
       await carregar();
@@ -306,6 +332,7 @@ export function DecisoesCaso({
   }, [autor, docComprovante, casoId, carregar, aoMudar]);
 
   const haProvaEntrega = documentos.some((d) => d.serveComprovanteEntrega);
+  const documentoProbatorioPendenteVinculo = entrega?.documentoProbatorioPendenteVinculo ?? false;
 
   return (
     <section className="op-decisoes" aria-labelledby={`decisoes-${casoId}`}>
@@ -353,6 +380,18 @@ export function DecisoesCaso({
                     {d.prazo ? ` · prazo ${formatarMomento(d.prazo)}` : ''}
                   </p>
                   {d.campoConfirmado && <p className="meta">Campo confirmado: {ROTULO_CAMPO_OP[d.campoConfirmado]} = {descreverDadoOperacional(d.campoConfirmado, d.valorConfirmado)}</p>}
+                  {!somenteLeitura && (d.estado === 'registrada' || d.estado === 'em_andamento') && !acoes.some((a) => a.decisaoId === d.id && (a.estado === 'pendente' || a.estado === 'ciente')) && (
+                    <div className="op-acao-controles">
+                      <button type="button" className="botao-sutil" disabled={fechandoDecisao !== null} onClick={() => void fecharDecisao(d.id, 'concluir')}>
+                        {fechandoDecisao === d.id ? 'Fechando…' : 'Concluir decisão'}
+                      </button>
+                      {!acoes.some((a) => a.decisaoId === d.id) && (
+                        <button type="button" className="botao-sutil" disabled={fechandoDecisao !== null} onClick={() => void fecharDecisao(d.id, 'cancelar')}>
+                          Cancelar decisão
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </li>
               ))}
             </ol>
@@ -491,11 +530,11 @@ export function DecisoesCaso({
             {enviando ? 'Registrando…' : 'Registrar decisão'}
           </button>
 
-          {exibirVinculoComprovante(statusCaso, comprovanteVinculadoEm === casoId) && (
+          {exibirVinculoComprovante(statusCaso, comprovanteVinculadoEm === casoId, entrega?.comprovada === true) && (
             <div className="op-comprovante">
               <h4>Vincular comprovante válido</h4>
               <p className="meta">
-                A entrega declarada continua com comprovante pendente até que um documento de entrega recebido neste pedido seja validado por uma pessoa.
+                {textoSituacaoDocumentoProbatorio(documentoProbatorioPendenteVinculo)}{' '}
                 O servidor confere se o documento existe neste pedido e declara a entrega; a validação do conteúdo como prova é humana.
               </p>
               {haProvaEntrega ? (

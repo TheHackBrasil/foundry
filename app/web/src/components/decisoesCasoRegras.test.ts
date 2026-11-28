@@ -35,4 +35,16 @@ describe('exibirVinculoComprovante', () => {
     // Verificação
     expect(visivel).toBe(false);
   });
+
+  it('oculta o vínculo quando a projeção já reconhece comprovação neste caso', () => {
+    // Preparação
+    const status = 'atribuido' as const;
+    const entregaComprovada = true;
+
+    // Ação
+    const visivel = exibirVinculoComprovante(status, false, entregaComprovada);
+
+    // Verificação
+    expect(visivel).toBe(false);
+  });
 });

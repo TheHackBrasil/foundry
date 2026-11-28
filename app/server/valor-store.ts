@@ -310,14 +310,17 @@ export class ValorStore {
   }
 
   async cienciaAcao(id: string, autor: string): Promise<AcaoSetor | null> {
-    const rows = await this.db.query<Record<string, unknown>>(
-      `UPDATE acoes_setor SET estado='ciente',ciente_em=COALESCE(ciente_em,now()),ciente_por=COALESCE(ciente_por,$3),atualizado_em=now()
-       WHERE workspace_id=$1 AND id=$2 AND estado IN ('pendente','ciente') RETURNING *`,
-      [this.workspace, id, autor],
-    );
-    const acao = rows[0] ? paraAcao(rows[0]) : null;
-    if (acao) await this.sincronizarEstadoDaDecisao(acao.decisaoId);
-    return acao;
+    return this.db.transaction(async (tx) => {
+      const txv = new ValorStore(tx, this.workspace);
+      const rows = await tx.query<Record<string, unknown>>(
+        `UPDATE acoes_setor SET estado='ciente',ciente_em=COALESCE(ciente_em,now()),ciente_por=COALESCE(ciente_por,$3),atualizado_em=now()
+         WHERE workspace_id=$1 AND id=$2 AND estado IN ('pendente','ciente') RETURNING *`,
+        [this.workspace, id, autor],
+      );
+      const acao = rows[0] ? paraAcao(rows[0]) : null;
+      if (acao) await txv.sincronizarEstadoDaDecisao(acao.decisaoId);
+      return acao;
+    });
   }
 
   private async contagemAcoesDaDecisao(decisaoId: string): Promise<{ total: number; abertas: number; movidas: number }> {
@@ -356,22 +359,25 @@ export class ValorStore {
   }
 
   async concluirAcao(id: string, autor: string, evidenciaHash: string | null): Promise<{ acao: AcaoSetor | null; erro?: string; decisaoConcluida?: DecisaoOperacional }> {
-    const atual = await this.acao(id);
-    if (!atual) return { acao: null };
-    const dec = await this.decisao(atual.decisaoId);
-    if (dec && conclusaoExigeEvidencia(dec.tipo) && !(evidenciaHash && /^[0-9a-f]{64}$/.test(evidenciaHash))) return { acao: null, erro: 'conclusao exige evidencia valida' };
-    const rows = await this.db.query<Record<string, unknown>>(
-      `UPDATE acoes_setor SET estado='concluida',concluida_em=now(),concluido_por=$3,evidencia_hash=$4,atualizado_em=now()
-       WHERE workspace_id=$1 AND id=$2 AND estado <> 'concluida' RETURNING *`,
-      [this.workspace, id, autor, evidenciaHash],
-    );
-    const acao = rows[0] ? paraAcao(rows[0]) : null;
-    if (!acao) return { acao: null };
-    const sincronizada = await this.sincronizarEstadoDaDecisao(acao.decisaoId);
-    return {
-      acao,
-      ...(sincronizada.transicao === 'concluida' && sincronizada.decisao ? { decisaoConcluida: sincronizada.decisao } : {}),
-    };
+    return this.db.transaction(async (tx) => {
+      const txv = new ValorStore(tx, this.workspace);
+      const atual = await txv.acao(id);
+      if (!atual) return { acao: null };
+      const dec = await txv.decisao(atual.decisaoId);
+      if (dec && conclusaoExigeEvidencia(dec.tipo) && !(evidenciaHash && /^[0-9a-f]{64}$/.test(evidenciaHash))) return { acao: null, erro: 'conclusao exige evidencia valida' };
+      const rows = await tx.query<Record<string, unknown>>(
+        `UPDATE acoes_setor SET estado='concluida',concluida_em=now(),concluido_por=$3,evidencia_hash=$4,atualizado_em=now()
+         WHERE workspace_id=$1 AND id=$2 AND estado <> 'concluida' RETURNING *`,
+        [this.workspace, id, autor, evidenciaHash],
+      );
+      const acao = rows[0] ? paraAcao(rows[0]) : null;
+      if (!acao) return { acao: null };
+      const sincronizada = await txv.sincronizarEstadoDaDecisao(acao.decisaoId);
+      return {
+        acao,
+        ...(sincronizada.transicao === 'concluida' && sincronizada.decisao ? { decisaoConcluida: sincronizada.decisao } : {}),
+      };
+    });
   }
 
   // Fechamento humano explicito. Sem acoes, concluir e cancelar sao validos;

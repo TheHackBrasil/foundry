@@ -6,6 +6,8 @@
 import type { DossieCaso } from '../../../shared/dossie.ts';
 import type { FonteDocumento } from '../../../shared/model.ts';
 import { formatarMomento, formatarMomentoCompleto, rotuloFonte, rotuloParte } from '../format.ts';
+import { DOCUMENTO_PROBATORIO_PENDENTE_VINCULO, situacaoComprovante, textoAlertaComprovantePendente } from './comprovantePendente.ts';
+import './dossie-conteudo.css';
 
 const hashValido = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{64}$/.test(v);
 
@@ -32,11 +34,11 @@ const ROTULO_CAMPO_DECLARADO: Record<string, string> = {
   volumes: 'volumes',
 };
 
-function linhaEntrega(rotulo: string, ativo: boolean, em: string | null, nota: string) {
+function linhaEntrega(rotulo: string, ativo: boolean, em: string | null, nota: string, rotuloInativo = 'não registrado') {
   return (
     <li key={rotulo} data-ativo={ativo ? 'true' : 'false'}>
       <strong>{rotulo}</strong>
-      <span>{ativo ? (em ? formatarMomentoCompleto(em) : 'registrado') : 'não registrado'}</span>
+      <span>{ativo ? (em ? formatarMomentoCompleto(em) : 'registrado') : rotuloInativo}</span>
       <small>{nota}</small>
     </li>
   );
@@ -50,6 +52,8 @@ const ROTULO_TIPO_DECISAO: Record<string, string> = {
 };
 
 export function DossieLegivel({ dossie, nivelTitulo: Nivel = 'h4' }: { dossie: DossieCaso; nivelTitulo?: 'h2' | 'h4' }) {
+  const situacaoComprovacao = situacaoComprovante(dossie.entrega);
+  const alertaComprovante = textoAlertaComprovantePendente(dossie.entrega);
   return (
     <div className="dossie-legivel">
       <section aria-label="Problema e pendências do caso">
@@ -69,9 +73,15 @@ export function DossieLegivel({ dossie, nivelTitulo: Nivel = 'h4' }: { dossie: D
         <ul>
           {linhaEntrega('Entrega declarada', dossie.entrega.declarada, dossie.entrega.declaradaEm, 'Declaração de status não é prova documental.')}
           {linhaEntrega('Ciência registrada', dossie.entrega.ciencia, dossie.entrega.cienciaEm, 'Ciência nunca conclui a entrega.')}
-          {linhaEntrega('Entrega comprovada', dossie.entrega.comprovada, dossie.entrega.comprovadaEm, 'Só um comprovante válido comprova.')}
+          {linhaEntrega(
+            'Entrega comprovada',
+            dossie.entrega.comprovada,
+            dossie.entrega.comprovadaEm,
+            'Só um comprovante válido comprova.',
+            situacaoComprovacao === 'documento_pendente_vinculo' ? DOCUMENTO_PROBATORIO_PENDENTE_VINCULO : 'não registrado',
+          )}
         </ul>
-        {dossie.entrega.comprovantePendente && <p className="dossie-alerta" role="status">Entrega declarada com comprovante pendente.</p>}
+        {alertaComprovante && <p className="dossie-alerta" role="status">{alertaComprovante}</p>}
       </section>
 
       <section aria-label="Fontes e valores declarados">

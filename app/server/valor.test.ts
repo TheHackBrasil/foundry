@@ -273,6 +273,49 @@ describe('api de decisoes, dossie, transportadoras e fila', () => {
     expect(corpo.documentos.find((d) => d.tipo === 'nfe')?.serveComprovanteEntrega).toBe(false);
   });
 
+  it('documento probatório do pedido não fecha outro caso nem é apresentado como ausente nele', async () => {
+    // Preparação
+    const db = await createLiteDb();
+    const r = await buildServer(db, { workspacePadrao: WS });
+    const s = r.store.paraWorkspace(WS);
+    await s.append(PEDIDO, 'nfe', { fonte: 'nfe', campos: { status: 'emitida' }, dados: {} });
+    await s.append(PEDIDO, 'pendencia_aberta', { motivo: 'entrega_sem_confirmacao', detalhe: 'primeiro caso' });
+    await s.append(PEDIDO, 'pendencia_aberta', { motivo: 'entrega_sem_confirmacao', detalhe: 'segundo caso' });
+    const casoA = `${PEDIDO}:2`;
+    const casoB = `${PEDIDO}:3`;
+    const canhoto = await s.append(PEDIDO, 'pdf', { fonte: 'pdf', campos: { status: 'entregue' }, dados: {} });
+
+    // Ação
+    const antes = await r.app.inject({ method: 'GET', url: `/api/casos/${encodeURIComponent(casoB)}/decisoes` });
+    const vinculo = await r.app.inject({ method: 'POST', url: `/api/casos/${encodeURIComponent(casoA)}/comprovante`, payload: { autor: 'Ana', evidenciaHash: canhoto.hash, valido: true } });
+    const depois = await r.app.inject({ method: 'GET', url: `/api/casos/${encodeURIComponent(casoB)}/decisoes` });
+    const dossieB = await r.app.inject({ method: 'GET', url: `/api/casos/${encodeURIComponent(casoB)}/dossie` });
+    const eventos = await s.eventosDoPedido(PEDIDO);
+    const casos = projetarCasos(eventos);
+
+    // Verificação
+    type RespostaDecisoes = { entrega: { comprovada: boolean; documentoProbatorioPedido: boolean; documentoProbatorioPendenteVinculo: boolean } };
+    expect(antes.statusCode).toBe(200);
+    expect((antes.json() as RespostaDecisoes).entrega).toMatchObject({
+      comprovada: false,
+      documentoProbatorioPedido: true,
+      documentoProbatorioPendenteVinculo: true,
+    });
+    expect(vinculo.statusCode).toBe(200);
+    expect(casos.find((c) => c.id === casoA)?.status).toBe('resolvido');
+    expect(casos.find((c) => c.id === casoB)?.status).not.toBe('resolvido');
+    expect(eventos.filter((e) => e.tipo === 'comprovante_vinculado')).toHaveLength(1);
+    expect((depois.json() as RespostaDecisoes).entrega).toMatchObject({
+      comprovada: false,
+      documentoProbatorioPedido: true,
+      documentoProbatorioPendenteVinculo: true,
+    });
+    const corpoDossie = dossieB.json() as { dossie: { pendencias: string[] } };
+    expect(corpoDossie.dossie.pendencias.join(' ')).toContain('existe documento no pedido, ainda não vinculado/validado neste caso');
+    expect(corpoDossie.dossie.pendencias.join(' ')).not.toContain('ainda não há documento recebido');
+    await r.app.close();
+  });
+
   it('compartilha dossie somente leitura, filtra segredo e contato e nao atravessa workspace', async () => {
     const casoId = `${PEDIDO}:2`;
     // Sentinelas em todos os lugares auditados: payload de documento,

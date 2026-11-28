@@ -226,7 +226,13 @@ function pendenciasDoDossie(
 ): string[] {
   if (caso.status === 'resolvido') return [];
   const out: string[] = [];
-  if (entrega.comprovantePendente) out.push('Comprovante de entrega pendente: a declaração de entrega ainda não tem prova documental validada.');
+  if (entrega.comprovantePendente) {
+    out.push(
+      entrega.documentoProbatorioPendenteVinculo
+        ? 'Comprovante de entrega pendente neste caso: existe documento no pedido, ainda não vinculado/validado neste caso.'
+        : 'Comprovante de entrega pendente: ainda não há documento recebido neste pedido apto a ser validado como prova.',
+    );
+  }
   const pendentes = decisoes.filter((d) => d.estado === 'registrada' || d.estado === 'em_andamento');
   if (pendentes.length > 0) out.push(pendentes.length === 1 ? 'Há uma decisão humana pendente.' : `Há ${pendentes.length} decisões humanas pendentes.`);
   for (const a of acoes.filter((x) => x.estado === 'pendente' || x.estado === 'ciente')) {

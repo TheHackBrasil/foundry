@@ -4,6 +4,7 @@
 
 import type { AcaoSetor, DadoOperacional, DecisaoOperacional, NovaDecisaoInput } from '../../../shared/decisao.ts';
 import type { DossieCaso } from '../../../shared/dossie.ts';
+import type { EstadoEntrega } from '../../../shared/entrega.ts';
 import type { ResultadoMetricasOperacionais } from '../../../shared/metricas-operacionais.ts';
 import type { AvisoConfiguracaoConsolidado, ItemFilaOperacional } from '../../../shared/prioridade.ts';
 import type { ContatoTransportadora, Transportadora, Viagem } from '../../../shared/transportadoras.ts';
@@ -47,6 +48,7 @@ export const listarFilaOperacional = (): Promise<FilaOperacionalResposta> => ped
 export interface DecisoesAcoesResposta {
   decisoes: DecisaoOperacional[];
   acoes: AcaoSetor[];
+  entrega: EstadoEntrega;
 }
 
 const rotaCaso = (id: string): string => `/api/casos/${encodeURIComponent(id)}`;
@@ -59,6 +61,13 @@ export const registrarDecisaoCaso = (
   input: NovaDecisaoInput,
 ): Promise<{ decisao: DecisaoOperacional; acoes: AcaoSetor[] }> =>
   post(`${rotaCaso(casoId)}/decisoes`, input);
+
+export const finalizarDecisaoOperacional = (
+  decisaoId: string,
+  destino: 'concluir' | 'cancelar',
+  autor: string,
+): Promise<{ decisao: DecisaoOperacional }> =>
+  post(`/api/decisoes/${encodeURIComponent(decisaoId)}/${destino}`, { autor });
 
 export const registrarCienciaAcao = (acaoId: string, autor: string): Promise<{ acao: AcaoSetor }> =>
   post(`/api/acoes/${encodeURIComponent(acaoId)}/ciencia`, { autor });

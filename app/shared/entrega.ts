@@ -2,6 +2,7 @@
 // fatos distintos. Nenhum deles e reescrito; a projecao le a trilha.
 
 import type { CamposObservados, Evento } from './model.js';
+import { documentoComprovaEntrega } from './evidencia.js';
 
 export interface EstadoEntrega {
   declarada: boolean;
@@ -12,6 +13,10 @@ export interface EstadoEntrega {
   comprovadaEm: string | null;
   evidenciaHash: string | null;
   comprovantePendente: boolean;
+  // O documento pertence ao pedido; a validacao probatoria pertence ao caso.
+  // Um candidato documental existente nunca fecha nem comprova outro caso.
+  documentoProbatorioPedido: boolean;
+  documentoProbatorioPendenteVinculo: boolean;
 }
 
 function campos(ev: Evento): CamposObservados {
@@ -49,6 +54,7 @@ export function estadoEntrega(eventos: readonly Evento[], casoId: string): Estad
       evidenciaHash ??= typeof p.evidenciaHash === 'string' ? p.evidenciaHash : null;
     }
   }
+  const documentoProbatorioPedido = eventos.some(documentoComprovaEntrega);
   return {
     declarada: declaradaEm !== null,
     declaradaEm,
@@ -58,6 +64,8 @@ export function estadoEntrega(eventos: readonly Evento[], casoId: string): Estad
     comprovadaEm,
     evidenciaHash,
     comprovantePendente: declaradaEm !== null && comprovadaEm === null,
+    documentoProbatorioPedido,
+    documentoProbatorioPendenteVinculo: documentoProbatorioPedido && comprovadaEm === null,
   };
 }
 

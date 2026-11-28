@@ -31,7 +31,6 @@ import {
 import { paginaDoHash, tarefaDoHash } from './rotas.ts';
 import { PaginaPedidos } from './components/PaginaPedidos.tsx';
 import { PaginaParceiros } from './components/PaginaParceiros.tsx';
-import { PaginaDossieCompartilhado } from './components/PaginaDossieCompartilhado.tsx';
 import { rotuloMotivoNotificacao, rotuloParte } from './format.ts';
 import { aplicarTema, temaInicial, type Tema } from './tema.ts';
 import { useIndicadorDeslizante } from './useIndicadorDeslizante.ts';
@@ -483,9 +482,7 @@ export function App() {
 
           <main id="conteudo" tabIndex={-1} data-rota={rotaEfetiva}>
             <div key={rotaEfetiva} className="rota-palco" data-rota={rotaEfetiva}>
-              {pagina === 'dossie' ? (
-                <PaginaDossieCompartilhado token={decodeURIComponent(hashAtual.replace(/^#\/dossie-compartilhado\//, '').split(/[?#]/)[0] ?? '')} />
-              ) : pagina === 'admin' ? (
+              {pagina === 'admin' ? (
                 <PaginaAdmin />
               ) : pagina === 'casos' ? (
                 <PaginaOperacao
