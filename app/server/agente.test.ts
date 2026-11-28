@@ -677,17 +677,23 @@ describe('motor do agente com LLM sequenciada (T313)', () => {
     // respostas do fetch stub, mas sem tocar na rede nem em stubGlobal.
     type RespostaStub = {
       texto?: string;
+      streamarTexto?: boolean;
       toolCalls?: Array<{ nome: string; argumentos?: Record<string, unknown> }>;
     };
 
     const llmDeTeste = (...resps: RespostaStub[]): ClienteLlmAgente => {
       const q = [...resps];
       return {
-        chatComTools: async () => {
+        chatComTools: async (_mensagens, _tools, opcoes) => {
           const r = q.shift();
           if (!r) throw new Error('fila de respostas da LLM esgotada');
+          const texto = r.texto ?? '';
+          if (r.streamarTexto && texto !== '') {
+            for (const delta of texto.split(/(?<=\s)/u).filter(Boolean)) opcoes?.onDelta?.(delta);
+          }
           return {
-            texto: r.texto ?? '',
+            texto,
+            streamouTexto: Boolean(r.streamarTexto),
             toolCalls: (r.toolCalls ?? []).map((t, i) => ({
               id: `call_${i}`,
               nome: t.nome,
@@ -728,6 +734,25 @@ describe('motor do agente com LLM sequenciada (T313)', () => {
       ]);
       expect(saida.viewSpec?.layout).toBe('investigacao');
       expect(saida.resultado?.['consulta']).toBeDefined();
+    });
+
+    it('com texto streamado pelo provedor, o primeiro bloco sai antes do primeiro delta', async () => {
+      const eventos: EventoStreamMandato[] = [];
+      await executarAgente({
+        ...base(),
+        pergunta: 'como esta o pedido?',
+        llm: llmDeTeste(
+          { toolCalls: [{ nome: 'consultar_pedido', argumentos: { pedido: CHAVE } }] },
+          { texto: 'O pedido tem divergência de prazo e tarefas abertas.', streamarTexto: true },
+        ),
+        onEvento: (e) => eventos.push(e),
+      });
+      const tipos = eventos.map((e) => e.tipo);
+      expect(tipos.indexOf('bloco')).toBeGreaterThanOrEqual(0);
+      expect(tipos.indexOf('texto_delta')).toBeGreaterThanOrEqual(0);
+      expect(tipos.indexOf('bloco')).toBeLessThan(tipos.indexOf('texto_delta'));
+      // Segunda composicao com o mesmo conteudo nao duplica o evento do card.
+      expect(tipos.filter((t) => t === 'bloco')).toHaveLength(new Set(eventos.filter((e) => e.tipo === 'bloco').map((e) => (e as { bloco: { id: string } }).bloco.id)).size);
     });
 
     it('comparar_fontes garante comparador_conflito e matriz_focada com o campo pedido', async () => {
