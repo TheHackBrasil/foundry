@@ -28,7 +28,15 @@ export interface ContextoTools {
   // pedidoId -> workspaceId de cada resolucao bem sucedida: evita o
   // roundtrip wsDoPedido no compositor GenUI do fim do turno.
   wsDePedidos?: Map<string, string>;
+  // Spec 0020 (RF6): aciona o operador num caso pela mesma regra e política
+  // da rota /api/casos/:id/acionar. Ausente, a ferramenta responde que o
+  // operador não está disponível.
+  acionarOperador?: (casoId: string) => Promise<ResultadoAcionarOperador>;
 }
+
+export type ResultadoAcionarOperador =
+  | { ok: true; fluxoId: string; parte: string }
+  | { ok: false; status: number; erro: string; motivo?: string };
 
 export interface ResultadoTool {
   ok: boolean;

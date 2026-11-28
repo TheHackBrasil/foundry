@@ -86,6 +86,56 @@ function tipoDeConteudo(tipo: string, conteudo: Buffer): string {
   return 'text/plain; charset=utf-8'; // eml e o resto
 }
 
+export type ResultadoAcionar =
+  | { ok: true; fluxoId: string; parte: Parte }
+  | { ok: false; status: number; erro: string; motivo?: string };
+
+// Acionar o operador num caso (T741). A rota e a ferramenta do Assistente
+// IA (spec 0020, RF6) passam por aqui: mesma regra, mesma política.
+export async function acionarCaso(
+  o: Pick<OpcoesRotasOperador, 'store' | 'seedWs' | 'operador'>,
+  workspace: string,
+  casoId: string,
+): Promise<ResultadoAcionar> {
+  const nao = (status: number, erro: string, motivo?: string): ResultadoAcionar => ({ ok: false, status, erro, ...(motivo ? { motivo } : {}) });
+  const pedidoId = pedidoDoCaso(casoId);
+  if (!pedidoId) return nao(404, 'caso não encontrado');
+  const dono = await o.store.paraWorkspace(workspace).wsDoPedido(pedidoId);
+  if (dono === null) return nao(404, 'caso não encontrado');
+  const s = o.store.paraWorkspace(dono);
+  if (s.workspace === o.seedWs) return nao(403, 'Pedidos de exemplo são somente leitura: não dá para acionar o operador neles.');
+  const eventos = await s.eventosDoPedido(pedidoId);
+  const caso = projetarCasos(eventos).find((c) => c.id === casoId);
+  if (!caso) return nao(404, 'caso não encontrado');
+  if (caso.origem !== 'divergencia' || !caso.divergencia) {
+    return nao(409, 'Só um caso de divergência aciona o operador.', 'caso_nao_divergencia');
+  }
+  const d = caso.divergencia;
+  if (FONTES_DO_OPERADOR.has(d.fonteA) || FONTES_DO_OPERADOR.has(d.fonteB)) {
+    return nao(409, 'Divergência nascida de resposta a um canal do operador não abre escada nova.', 'caso_de_canal_do_operador');
+  }
+  if (caso.status === 'resolvido') return nao(409, 'Caso resolvido: reabra antes de acionar o operador.', 'caso_fechado');
+  if (!o.operador.habilitado(s.workspace)) {
+    return nao(403, 'O operador não está habilitado para este workspace.', 'workspace_nao_habilitado');
+  }
+  const assumido = eventos.some((e) => e.tipo === 'operador_assumiu' && (e.payload as { casoId?: unknown }).casoId === caso.id);
+  if (assumido) return nao(409, 'O operador já foi acionado nesta divergência.', 'ja_acionado');
+  const fluxo = o.operador.fluxo();
+  if (!fluxo) return nao(503, 'O operador não está no ar nesta instância. Tente de novo em instantes.', 'operador_indisponivel');
+  const parte: Parte = propagar(d)[0]?.parte ?? 'transportadora';
+  const r = await fluxo.abrir(o.operador.entradaDoCaso(s.workspace, caso, 'acionar_operador', parte));
+  if (!r.aberto) {
+    return nao(
+      409,
+      r.motivo === 'fluxo_ativo'
+        ? 'Já há um operador trabalhando outro caso deste pedido com a mesma parte. Aguarde ele terminar ou resolva aquele caso.'
+        : 'O operador já foi acionado nesta divergência.',
+      r.motivo,
+    );
+  }
+  return { ok: true, fluxoId: r.fluxoId, parte };
+}
+
 export function registrarRotasOperador(app: FastifyInstance, o: OpcoesRotasOperador): void {
   const agora = (): number => (o.agora ? o.agora() : Date.now());
 
@@ -124,40 +174,9 @@ export function registrarRotasOperador(app: FastifyInstance, o: OpcoesRotasOpera
     '/api/casos/:id/acionar',
     { config: o.limiteEscrita ?? {} },
     tratar(async (req) => {
-      const { s, pedidoId } = await donoDoCaso(req, req.params.id);
-      if (s.workspace === o.seedWs) throw new Recusa(403, 'Pedidos de exemplo são somente leitura: não dá para acionar o operador neles.');
-      const eventos = await s.eventosDoPedido(pedidoId);
-      const caso = projetarCasos(eventos).find((c) => c.id === req.params.id);
-      if (!caso) throw new Recusa(404, 'caso não encontrado');
-      if (caso.origem !== 'divergencia' || !caso.divergencia) {
-        throw new Recusa(409, 'Só um caso de divergência aciona o operador.', 'caso_nao_divergencia');
-      }
-      const d = caso.divergencia;
-      if (FONTES_DO_OPERADOR.has(d.fonteA) || FONTES_DO_OPERADOR.has(d.fonteB)) {
-        throw new Recusa(409, 'Divergência nascida de resposta a um canal do operador não abre escada nova.', 'caso_de_canal_do_operador');
-      }
-      if (caso.status === 'resolvido') throw new Recusa(409, 'Caso resolvido: reabra antes de acionar o operador.', 'caso_fechado');
-      if (!o.operador.habilitado(s.workspace)) {
-        throw new Recusa(403, 'O operador não está habilitado para este workspace.', 'workspace_nao_habilitado');
-      }
-      const assumido = eventos.some(
-        (e) => e.tipo === 'operador_assumiu' && (e.payload as { casoId?: unknown }).casoId === caso.id,
-      );
-      if (assumido) throw new Recusa(409, 'O operador já foi acionado nesta divergência.', 'ja_acionado');
-      const fluxo = o.operador.fluxo();
-      if (!fluxo) throw new Recusa(503, 'O operador não está no ar nesta instância. Tente de novo em instantes.', 'operador_indisponivel');
-      const parte: Parte = propagar(d)[0]?.parte ?? 'transportadora';
-      const r = await fluxo.abrir(o.operador.entradaDoCaso(s.workspace, caso, 'acionar_operador', parte));
-      if (!r.aberto) {
-        throw new Recusa(
-          409,
-          r.motivo === 'fluxo_ativo'
-            ? 'Já há um operador trabalhando outro caso deste pedido com a mesma parte. Aguarde ele terminar ou resolva aquele caso.'
-            : 'O operador já foi acionado nesta divergência.',
-          r.motivo,
-        );
-      }
-      return { ok: true, fluxoId: r.fluxoId, parte };
+      const r = await acionarCaso(o, req.workspace, req.params.id);
+      if (!r.ok) throw new Recusa(r.status, r.erro, r.motivo);
+      return r;
     }),
   );
 

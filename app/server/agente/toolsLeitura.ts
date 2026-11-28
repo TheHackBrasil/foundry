@@ -3,6 +3,7 @@
 // Cada uma sinaliza em blocosSugeridos quais blocos GenUI a resposta pede —
 // o compositorGenUI transforma a trilha na visao composta ao fim do loop.
 
+import { linhaDoTempoCaso, projetarCasos } from '../../shared/casos.js';
 import { simularHipotese } from '../../shared/divergence.js';
 import { raizMerkle } from '../../shared/merkle.js';
 import {
@@ -288,6 +289,52 @@ export const TOOLS_LEITURA: ToolAgente[] = [
           ultimoAncora: ancora,
         },
         resumo: `Cadeia ${verificacao.valida ? 'íntegra' : 'com falha'}: ${verificacao.total} evento(s)`,
+        pedidoIdResolvido: pedidoId,
+        blocosSugeridos: ['linha_tempo_causal'],
+      };
+    },
+  }),
+
+  // Spec 0020 (RF6): o que o operador fez nos casos do pedido, com o motivo
+  // curto de cada decisão. Sem hash de evidência, telefone ou e-mail.
+  definirTool<{ pedido?: string }>({
+    nome: 'consultar_operador',
+    descricao:
+      'Conta o que o operador autonomo fez nos casos de um pedido: decisoes com o motivo, contatos por canal, respostas lidas e como o caso terminou.',
+    schema: { type: 'object', properties: { ...PROP_PEDIDO } },
+    validar: (args) => ({ pedido: textoOpcional(exigirObjeto(args), 'pedido') }),
+    executar: async (ctx, args) => {
+      const r = await pedidoDaTool(ctx, args.pedido);
+      if ('falha' in r) return r.falha;
+      const { pedidoId, workspaceId } = r.resolvido;
+      const eventos = await ctx.sessao.paraWorkspace(workspaceId).eventosDoPedido(pedidoId);
+      const casos = [];
+      for (const caso of projetarCasos(eventos)) {
+        const itens = linhaDoTempoCaso(eventos, caso.id).filter((i) => i.categoria !== 'caso');
+        if (itens.length === 0) continue;
+        casos.push({
+          casoId: caso.id,
+          origem: caso.origem,
+          status: caso.status,
+          ...(caso.pendencia?.motivo ? { motivoPendencia: caso.pendencia.motivo } : {}),
+          passos: itens.slice(-15).map((i) => ({
+            ts: i.ts,
+            tipo: i.tipo,
+            ...(i.canal ? { canal: i.canal } : {}),
+            ...(i.acao ? { acao: i.acao } : {}),
+            ...(i.racional ? { motivo: i.racional } : i.motivo ? { motivo: i.motivo } : {}),
+            ...(i.resultado ? { resultado: i.resultado } : {}),
+            ...(i.classe ? { classe: i.classe } : {}),
+          })),
+        });
+      }
+      return {
+        ok: true,
+        dados: { pedidoId, casos },
+        resumo:
+          casos.length === 0
+            ? `O operador ainda não trabalhou no pedido ${pedidoId.slice(-6)}`
+            : `Operador em ${casos.length} caso(s) do pedido ${pedidoId.slice(-6)}`,
         pedidoIdResolvido: pedidoId,
         blocosSugeridos: ['linha_tempo_causal'],
       };

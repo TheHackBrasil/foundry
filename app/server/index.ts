@@ -84,7 +84,7 @@ import {
 } from '../operador/canais/voz/retell.js';
 import { lerRoteiroGuardado } from '../operador/roteiro.js';
 import { registrarRotaWebhook } from '../operador/webhooks.js';
-import { registrarRotasOperador } from './rotas-operador.js';
+import { acionarCaso, registrarRotasOperador } from './rotas-operador.js';
 import { ehProcessoPrincipal } from './processo.js';
 import { ErroRequisicao, GuardaEspaco, JanelaFixa, mensagens } from './protecao.js';
 import { carregarSeed } from './seed.js';
@@ -688,6 +688,7 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
           seedWs,
           onEvento: emitir,
           signal: ctrl.signal,
+          acionarOperador: (casoId) => acionarCaso({ store, seedWs, operador }, sessao.workspace, casoId),
         });
         for (const e of saida.eventos) canal.evento(e, sessao.workspace);
         const resultado: ResultadoAgente = {
