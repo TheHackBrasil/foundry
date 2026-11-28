@@ -487,6 +487,32 @@
         "app/shared/model.ts",
         "specs/0020-valor-operacional/brief-viagem.md"
       ]
+    },
+    "evals-runner": {
+      "brief": "specs/0021-evals-contexto-laboratorio/brief-evals-runner.md",
+      "paths": [
+        "app/harness/evals/",
+        "app/server/llm.ts",
+        "app/server/llm-usage.test.ts",
+        "specs/0021-evals-contexto-laboratorio/brief-evals-runner.md"
+      ]
+    },
+    "evals-contexto": {
+      "brief": "specs/0021-evals-contexto-laboratorio/brief-evals-contexto.md",
+      "paths": [
+        "app/server/agente/",
+        "specs/0021-evals-contexto-laboratorio/brief-evals-contexto.md"
+      ]
+    },
+    "evals-web": {
+      "brief": "specs/0021-evals-contexto-laboratorio/brief-evals-web.md",
+      "paths": [
+        "app/web/src/laboratorio/",
+        "app/web/src/rotas.ts",
+        "app/web/src/App.tsx",
+        "app/web/public/laboratorio/",
+        "specs/0021-evals-contexto-laboratorio/brief-evals-web.md"
+      ]
     }
   }
 }
