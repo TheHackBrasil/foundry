@@ -219,6 +219,65 @@ describe('spec 0020 RF33: envio agrupado por viagem', () => {
     expect((await c.valor.solicitacoesDaViagem(c.viagem.id))).toHaveLength(1);
   });
 
+  it('carga nova durante SMTP em voo nao duplica envio nem quebra a confirmacao', async () => {
+    const c = await cenario('ws-viagem-carga-durante-smtp');
+    const enviadas: Array<{ para: string; assunto: string; corpo: string; messageId?: string }> = [];
+    let liberarSmtp!: () => void;
+    let marcarSmtp!: () => void;
+    const portao = new Promise<void>((resolve) => { liberarSmtp = resolve; });
+    const smtpEntrou = new Promise<void>((resolve) => { marcarSmtp = resolve; });
+    const remetenteTravado: Remetente = {
+      async enviar(m) {
+        marcarSmtp();
+        await portao;
+        enviadas.push(m);
+      },
+    };
+
+    const primeiro = solicitarPosicaoViagem(c.store, c.viagem.id, { remetente: remetenteTravado, smtp: smtpTeste });
+    await smtpEntrou;
+    await c.store.append(CHAVE_C, 'nfe', { fonte: 'nfe', campos: { status: 'emitida' }, dados: {} });
+    await c.valor.associarCarga(c.viagem.id, CHAVE_C, CHAVE_C);
+    const durante = await solicitarPosicaoViagem(c.store, c.viagem.id, { remetente: remetenteTravado, smtp: smtpTeste });
+    expect(durante.status).toBe('erro');
+    if (durante.status !== 'erro') throw new Error('corrida durante SMTP nao foi rejeitada');
+    expect(durante.motivo).toBe('envio_em_andamento');
+
+    liberarSmtp();
+    const r1 = await primeiro;
+    expect(r1.status).toBe('executada');
+    if (r1.status !== 'executada') throw new Error('primeiro envio nao confirmou');
+    expect(r1.ok).toBe(true);
+    expect(enviadas).toHaveLength(1);
+    expect(enviadas[0]!.corpo).not.toContain(`chave:${CHAVE_C}`);
+    expect((await c.valor.solicitacoesDaViagem(c.viagem.id))).toHaveLength(1);
+
+    const depois = await solicitarPosicaoViagem(c.store, c.viagem.id, { remetente: remetenteFalso(enviadas), smtp: smtpTeste, intervaloHoras: 0 });
+    expect(depois.status).toBe('executada');
+    if (depois.status !== 'executada') throw new Error('nova solicitacao apos confirmacao falhou');
+    expect(depois.ok).toBe(true);
+    expect(enviadas).toHaveLength(2);
+    expect(enviadas[1]!.corpo).toContain(`chave:${CHAVE_C}`);
+    expect(enviadas[1]!.messageId).not.toBe(enviadas[0]!.messageId);
+    const sols = await c.valor.solicitacoesDaViagem(c.viagem.id);
+    expect(sols).toHaveLength(2);
+    expect(sols.filter((s) => s.status === 'enviada')).toHaveLength(1);
+    expect(sols.filter((s) => s.status === 'encerrada')).toHaveLength(1);
+  });
+
+  it('carga sem chave NF-e valida nao vira pseudo referencia forte', async () => {
+    const c = await cenario('ws-viagem-chave-ausente');
+    await c.store.append('BR-7731', 'nfe', { fonte: 'nfe', campos: { status: 'emitida' }, dados: {} });
+    await c.valor.associarCarga(c.viagem.id, 'BR-7731', null);
+    const enviadas: Array<{ para: string; assunto: string; corpo: string; messageId?: string }> = [];
+
+    const r = await solicitarPosicaoViagem(c.store, c.viagem.id, { remetente: remetenteFalso(enviadas), smtp: smtpTeste });
+    expect(r.status).toBe('erro');
+    if (r.status !== 'erro') throw new Error('solicitacao sem chave foi aceita');
+    expect(r.motivo).toBe('carga_sem_chave_nfe');
+    expect(enviadas).toHaveLength(0);
+  });
+
   it('cobranca ligada a viagem aberta nao sai pelo envio individual nem usa contato legado', async () => {
     const c = await cenario('ws-viagem-bloqueio-individual');
     const prep = await prepararSolicitacaoViagem(c.store, c.viagem.id, 72);

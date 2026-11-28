@@ -353,7 +353,7 @@ export async function solicitacaoDaReferencia(
 }
 
 export type PreparacaoViagem =
-  | { status: 'erro'; motivo: 'viagem_nao_encontrada' | 'viagem_sem_cargas' | 'envio_em_andamento' }
+  | { status: 'erro'; motivo: 'viagem_nao_encontrada' | 'viagem_sem_cargas' | 'envio_em_andamento' | 'carga_sem_chave_nfe' }
   | {
       status: 'preparada';
       solicitacao: SolicitacaoViagem;
@@ -379,10 +379,45 @@ export async function prepararSolicitacaoViagem(
   const valor = new ValorStore(store.banco, store.workspace);
   const viagem = await valor.viagem(viagemId);
   if (!viagem) return { status: 'erro', motivo: 'viagem_nao_encontrada' };
-  const cargas = await valor.cargasDaViagem(viagemId);
-  if (cargas.length === 0) return { status: 'erro', motivo: 'viagem_sem_cargas' };
+  const cargasBrutas = await valor.cargasDaViagem(viagemId);
+  if (cargasBrutas.length === 0) return { status: 'erro', motivo: 'viagem_sem_cargas' };
+  const cargas = cargasBrutas.map((c) => ({
+    pedidoId: c.pedidoId,
+    chaveNfe: c.chaveNfe && /^\d{44}$/.test(c.chaveNfe)
+      ? c.chaveNfe
+      : (!c.chaveNfe && /^\d{44}$/.test(c.pedidoId) ? c.pedidoId : null),
+  }));
+  if (cargas.some((c) => !c.chaveNfe)) return { status: 'erro', motivo: 'carga_sem_chave_nfe' };
 
   let { solicitacao, criada } = await valor.criarSolicitacaoViagem(viagemId);
+
+  // A trava vem antes de qualquer mutacao de thread. Sem isso uma segunda
+  // preparacao podia encerrar a thread enquanto a primeira estava no SMTP;
+  // a confirmacao tardia reabria a linha antiga e colidia com a nova no
+  // indice parcial, alem de mandar duas mensagens externas.
+  let trava: string | undefined;
+  if (opcoes.travar) {
+    trava = randomUUID();
+    const travada = await valor.adquirirTravaEnvioSolicitacao(solicitacao.id, trava);
+    if (!travada) return { status: 'erro', motivo: 'envio_em_andamento' };
+    solicitacao = travada;
+  }
+
+  const virarThreadNova = async (): Promise<boolean> => {
+    await valor.encerrarSolicitacaoViagem(solicitacao.id);
+    const nova = await valor.criarSolicitacaoViagem(viagemId);
+    if (trava) {
+      await valor.liberarTravaEnvioSolicitacao(solicitacao.id, trava);
+      const travadaNova = await valor.adquirirTravaEnvioSolicitacao(nova.solicitacao.id, trava);
+      if (!travadaNova) return false;
+      solicitacao = travadaNova;
+    } else {
+      solicitacao = nova.solicitacao;
+    }
+    criada = nova.criada;
+    return true;
+  };
+
   if (!criada) {
     const ligadas = await valor.cargasDaSolicitacao(solicitacao.id);
     if (ligadas.length > 0) {
@@ -394,12 +429,7 @@ export async function prepararSolicitacaoViagem(
           break;
         }
       }
-      if (!algumaAberta) {
-        await valor.encerrarSolicitacaoViagem(solicitacao.id);
-        const nova = await valor.criarSolicitacaoViagem(viagemId);
-        solicitacao = nova.solicitacao;
-        criada = nova.criada;
-      }
+      if (!algumaAberta && !(await virarThreadNova())) return { status: 'erro', motivo: 'envio_em_andamento' };
     }
   }
 
@@ -409,20 +439,7 @@ export async function prepararSolicitacaoViagem(
     const ligadas = await valor.cargasDaSolicitacao(solicitacao.id);
     const antes = ligadas.map((l) => l.pedidoId).sort().join('\n');
     const agora = cargas.map((c) => c.pedidoId).sort().join('\n');
-    if (antes !== agora) {
-      await valor.encerrarSolicitacaoViagem(solicitacao.id);
-      const nova = await valor.criarSolicitacaoViagem(viagemId);
-      solicitacao = nova.solicitacao;
-      criada = nova.criada;
-    }
-  }
-
-  let trava: string | undefined;
-  if (opcoes.travar) {
-    trava = randomUUID();
-    const travada = await valor.adquirirTravaEnvioSolicitacao(solicitacao.id, trava);
-    if (!travada) return { status: 'erro', motivo: 'envio_em_andamento' };
-    solicitacao = travada;
+    if (antes !== agora && !(await virarThreadNova())) return { status: 'erro', motivo: 'envio_em_andamento' };
   }
 
   const contatoViagem = (await valor.contatosTransportadora(viagem.transportadoraId)).find((c) => c.canal === 'email' && !c.naoContatarIa) ?? null;
@@ -621,7 +638,7 @@ export interface ResultadoSolicitacaoViagem {
 }
 
 export type SaidaSolicitacaoViagem =
-  | { status: 'erro'; motivo: 'viagem_nao_encontrada' | 'viagem_sem_cargas' | 'envio_em_andamento' }
+  | { status: 'erro'; motivo: 'viagem_nao_encontrada' | 'viagem_sem_cargas' | 'envio_em_andamento' | 'carga_sem_chave_nfe' }
   | ({ status: 'executada' } & ResultadoSolicitacaoViagem);
 
 // Fatia funcional da RF33: solicitar posicao de uma viagem inteira. Prepara
