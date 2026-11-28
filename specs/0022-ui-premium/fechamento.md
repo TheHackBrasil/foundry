@@ -44,7 +44,8 @@ relatório independente.
 - O bundle inicial continua acima do warning de 500 kB porque operação,
   admin, pedidos e parceiros seguem estáticos. Laboratório e assistente,
   citados como rotas pesadas, foram separados e têm erro recuperável.
-- A validação final de zoom 200%, caso real editável completo, drawer de
-  auditoria e uma amostra reduced motion foi executada como verificação
-  complementar; qualquer exceção fica registrada no relatório final.
+- A validação complementar de zoom 200%, caso real editável completo, drawer
+  de auditoria e uma amostra reduced motion foi iniciada. Seu resultado não
+  estava disponível no corte deste fechamento e fica registrada no relatório
+  operacional final como lacuna de evidência, não como critério provado.
 - Não houve push, deploy, merge em main nem publicação em produção.
