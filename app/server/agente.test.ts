@@ -408,7 +408,7 @@ describe('ferramentas do agente sobre PGlite (T311/T312)', () => {
     expect(rascunho?.mensagemSugerida).toContain('25/01/2026');
     expect(rascunho?.campo).toBe('previsaoEntrega');
     expect(r.dados['podeEnviar']).toBe(true);
-    expect(r.blocosSugeridos).toEqual(['cartoes_despacho', 'checklist_papel']);
+    expect(r.blocosSugeridos).toEqual(['cartoes_despacho', 'execucao_resultado', 'checklist_papel']);
   });
 
   it('enviar_notificacao grava notificacao + mandato na sessao; Nvoip fora vira desligado', async () => {
@@ -419,7 +419,7 @@ describe('ferramentas do agente sobre PGlite (T311/T312)', () => {
     expect(r.ok).toBe(true);
     expect(r.dados).toMatchObject({ parte: 'cd', status: 'nao_entregue', motivo: 'desligado' });
     expect(f).not.toHaveBeenCalled();
-    expect(r.blocosSugeridos).toEqual(['cartoes_despacho', 'checklist_papel']);
+    expect(r.blocosSugeridos).toEqual(['cartoes_despacho', 'execucao_resultado', 'checklist_papel']);
     expect(r.eventos?.map((e) => e.tipo)).toEqual(['notificacao', 'mandato']);
     const depois = await sessao.eventosDoPedido(CHAVE);
     expect(depois).toHaveLength(antes + 2);
@@ -816,7 +816,7 @@ describe('motor do agente com LLM sequenciada (T313)', () => {
         onEvento: (e) => eventos.push(e),
       });
       expect(saida.viewSpec?.layout).toBe('despacho');
-      expect(tiposBloco(eventos)).toEqual(['cartoes_despacho', 'checklist_papel']);
+      expect(tiposBloco(eventos)).toEqual(['cartoes_despacho', 'execucao_resultado', 'checklist_papel']);
       expect(saida.eventos.map((e) => e.tipo)).toEqual(['notificacao', 'mandato']);
     });
 
@@ -872,7 +872,7 @@ describe('POST /api/mandatos/stream com socket real (T314)', () => {
       body: JSON.stringify(payload),
     });
 
-  it('emite etapa, tool, texto_delta, bloco, fim e concluido na ordem', async () => {
+  it('emite etapa, tool, bloco, texto_delta, fim e concluido na ordem progressiva', async () => {
     envLlm();
     filaLlm(
       respTools([{ nome: 'simular_cenario', argumentos: { campo: 'previsaoEntrega', valor: '2026-02-01' } }]),
@@ -889,7 +889,7 @@ describe('POST /api/mandatos/stream com socket real (T314)', () => {
     expect(tipos.at(-2)).toBe('fim');
     expect(tipos.filter((t) => t === 'tool')).toHaveLength(2); // executando + concluida
     expect(tipos.indexOf('tool')).toBeLessThan(tipos.indexOf('texto_delta'));
-    expect(tipos.indexOf('texto_delta')).toBeLessThan(tipos.indexOf('bloco'));
+    expect(tipos.indexOf('bloco')).toBeLessThan(tipos.indexOf('texto_delta'));
 
     const blocos = eventos.filter(
       (e): e is Extract<EventoStreamMandato, { tipo: 'bloco' }> => e.tipo === 'bloco',

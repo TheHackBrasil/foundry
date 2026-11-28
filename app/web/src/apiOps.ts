@@ -653,6 +653,20 @@ const OPS_BASE_CSS = `@layer forseti-ops {
     background: var(--surface);
     box-shadow: inset 0 0 0 1px var(--hairline);
   }
+  .comparador-decisao summary {
+    cursor: pointer;
+    color: var(--text2);
+    font-size: 0.8125rem;
+  }
+  .comparador-decisao summary:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+  .comparador-decisao[open] {
+    display: grid;
+    gap: 0.625rem;
+  }
   .despacho-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(16.5rem, 1fr));

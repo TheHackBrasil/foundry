@@ -98,6 +98,7 @@ export function PalcoGenUI({
     aoSelecionarPapel,
     aoNotificar,
     aoAbrirAgenda,
+    aoExecutarComando,
     aoAnunciar,
   };
 

@@ -25,6 +25,7 @@ export interface BlocoComparadorConflitoProps {
   projecao: ProjecaoPedido;
   focoAtivo: AlvoFocoGenUI | null;
   aoAlternarFoco: AoAlternarFoco;
+  aoExecutarComando?: (texto: string) => void;
 }
 
 export function BlocoComparadorConflito({
@@ -33,6 +34,7 @@ export function BlocoComparadorConflito({
   projecao,
   focoAtivo,
   aoAlternarFoco,
+  aoExecutarComando,
 }: BlocoComparadorConflitoProps) {
   const dadoA = lerValorFonte(projecao, bloco.fonteA, bloco.campo);
   const dadoB = lerValorFonte(projecao, bloco.fonteB, bloco.campo);
@@ -121,6 +123,35 @@ export function BlocoComparadorConflito({
           <strong>Regra factual:</strong> {bloco.notaRegra}
         </p>
       )}
+
+      <details className="comparador-decisao">
+        <summary>Decidir o próximo passo</summary>
+        <p className="meta">
+          A citação só destaca evidência. A decisão operacional acontece por uma ação explícita abaixo.
+        </p>
+        {aoExecutarComando ? (
+          <div className="demo-acoes">
+            <button
+              type="button"
+              className="botao"
+              onClick={() =>
+                aoExecutarComando(`preparar notificação para a transportadora sobre ${bloco.campo}`)
+              }
+            >
+              Cobrar a transportadora
+            </button>
+            <button
+              type="button"
+              className="botao-sutil"
+              onClick={() => aoExecutarComando(`simular impacto se ${bloco.campo} mudar`)}
+            >
+              Simular impacto
+            </button>
+          </div>
+        ) : (
+          <p className="dica">Ações indisponíveis neste contexto.</p>
+        )}
+      </details>
     </article>
   );
 }

@@ -30,6 +30,7 @@ export interface ContextoBlocoPadrao {
   aoAlternarFoco: AoAlternarFoco;
   aoSelecionarPapel: (papel: Parte) => void;
   aoNotificar: (parte: Parte, campo?: CampoVigiado, opcoes?: OpcoesNotificarDireto) => Promise<void>;
+  aoExecutarComando?: (texto: string) => void;
   aoAbrirAgenda: (parte?: Parte) => void;
   aoAnunciar: (texto: string) => void;
 }
@@ -60,6 +61,7 @@ export function renderizarBlocoPadrao(
           projecao={ctx.projecao}
           focoAtivo={ctx.focoAtivo}
           aoAlternarFoco={ctx.aoAlternarFoco}
+          aoExecutarComando={ctx.aoExecutarComando}
         />
       );
 
