@@ -323,9 +323,12 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, pul
       setErroAcionar(null);
       try {
         await acionarOperador(casoId);
-        const ok = 'Operador acionado. Ele começa pelo e-mail; acompanhe na linha do tempo abaixo.';
+        const ok = 'Operador acionado. Acompanhe as decisões dele na linha do tempo abaixo.';
         setRetorno({ tipo: 'ok', texto: ok });
         aoAnunciar(ok);
+        // O fluxo grava os primeiros passos logo depois da resposta: relê o
+        // caso em seguida, sem depender só da conexão ao vivo (SSE).
+        for (const ms of [1500, 4000]) window.setTimeout(() => void carregarOperador(casoId, true), ms);
       } catch (e) {
         const msg = `Não foi possível acionar o operador: ${mensagemDe(e)}`;
         setErroAcionar(msg);
