@@ -290,6 +290,18 @@ export function dentroDaJanela(cobranca: Cobranca, intervaloHoras: number, agora
 // escolha do destinatario aqui, nem como fallback: duas transportadoras no
 // mesmo workspace nao podem herdar o contato errado.
 
+const RE_CHAVE_NFE_44 = /^\d{44}$/;
+
+// Referencia forte da carga no texto da mensagem logica: a chave NF-e de 44
+// digitos gravada na associacao ou, na falta dela, o proprio pedidoId quando
+// ele e a chave. Qualquer outra coisa (identificador interno, chave
+// malformada) nao e referencia forte: sai do formato chave:<44> em vez de
+// fingir uma ancora que o matching forte jamais reconheceria na resposta.
+export function chaveForteDaCarga(carga: { pedidoId: string; chaveNfe: string | null }): string | null {
+  if (carga.chaveNfe !== null && RE_CHAVE_NFE_44.test(carga.chaveNfe)) return carga.chaveNfe;
+  return RE_CHAVE_NFE_44.test(carga.pedidoId) ? carga.pedidoId : null;
+}
+
 // Assunto e corpo fixos do servidor (RF4): a referencia canonica
 // viagem:<codigo> ancora a thread textual e cada carga aparece com a sua
 // chave de 44 digitos no formato que o matching forte le de volta
@@ -300,7 +312,10 @@ export function assuntoECorpoViagem(
   cargas: readonly { pedidoId: string; chaveNfe: string | null }[],
 ): { assunto: string; corpo: string } {
   const rotulo = viagem.tipo === 'romaneio' ? 'romaneio' : 'viagem';
-  const linhas = cargas.map((c) => `- chave:${c.chaveNfe ?? c.pedidoId}`);
+  const linhas = cargas.map((c) => {
+    const chave = chaveForteDaCarga(c);
+    return chave ? `- chave:${chave}` : `- carga ${c.pedidoId} (sem chave NF-e de 44 digitos)`;
+  });
   return {
     assunto: `Posicao de entrega - ${rotulo} ${viagem.codigo} (${cargas.length} cargas)`,
     corpo: [
@@ -381,20 +396,14 @@ export async function prepararSolicitacaoViagem(
   if (!viagem) return { status: 'erro', motivo: 'viagem_nao_encontrada' };
   const cargasBrutas = await valor.cargasDaViagem(viagemId);
   if (cargasBrutas.length === 0) return { status: 'erro', motivo: 'viagem_sem_cargas' };
-  const cargas = cargasBrutas.map((c) => ({
-    pedidoId: c.pedidoId,
-    chaveNfe: c.chaveNfe && /^\d{44}$/.test(c.chaveNfe)
-      ? c.chaveNfe
-      : (!c.chaveNfe && /^\d{44}$/.test(c.pedidoId) ? c.pedidoId : null),
-  }));
-  if (cargas.some((c) => !c.chaveNfe)) return { status: 'erro', motivo: 'carga_sem_chave_nfe' };
+  const cargas = cargasBrutas.map((c) => ({ pedidoId: c.pedidoId, chaveNfe: chaveForteDaCarga(c) }));
 
   let { solicitacao, criada } = await valor.criarSolicitacaoViagem(viagemId);
 
-  // A trava vem antes de qualquer mutacao de thread. Sem isso uma segunda
-  // preparacao podia encerrar a thread enquanto a primeira estava no SMTP;
-  // a confirmacao tardia reabria a linha antiga e colidia com a nova no
-  // indice parcial, alem de mandar duas mensagens externas.
+  // A trava sai antes de qualquer mutacao de thread. Como uma thread com
+  // envio tentado nunca e substituida por mudanca de recorte, a linha da
+  // propria solicitacao basta para serializar a decisao: a troca so acontece
+  // depois de confirmada (sem SMTP em voo) ou quando a thread ficou vazia.
   let trava: string | undefined;
   if (opcoes.travar) {
     trava = randomUUID();
@@ -403,24 +412,29 @@ export async function prepararSolicitacaoViagem(
     solicitacao = travada;
   }
 
-  const virarThreadNova = async (): Promise<boolean> => {
-    await valor.encerrarSolicitacaoViagem(solicitacao.id);
-    const nova = await valor.criarSolicitacaoViagem(viagemId);
-    if (trava) {
-      await valor.liberarTravaEnvioSolicitacao(solicitacao.id, trava);
-      const travadaNova = await valor.adquirirTravaEnvioSolicitacao(nova.solicitacao.id, trava);
-      if (!travadaNova) return false;
-      solicitacao = travadaNova;
-    } else {
-      solicitacao = nova.solicitacao;
-    }
-    criada = nova.criada;
-    return true;
-  };
+  let preparada = false;
+  try {
+    let ligadas = criada ? [] : await valor.cargasDaSolicitacao(solicitacao.id);
 
-  if (!criada) {
-    const ligadas = await valor.cargasDaSolicitacao(solicitacao.id);
-    if (ligadas.length > 0) {
+    const virarThreadNova = async (): Promise<boolean> => {
+      // O encerramento aceita o token desta operacao, mas recusa a trava de
+      // outra execucao com lease valido. Fechar a thread limpa o token velho;
+      // a nova thread recebe o mesmo token para a confirmacao ter um dono so.
+      if (!(await valor.encerrarSolicitacaoViagem(solicitacao.id, trava))) return false;
+      const nova = await valor.criarSolicitacaoViagem(viagemId);
+      if (trava) {
+        const travadaNova = await valor.adquirirTravaEnvioSolicitacao(nova.solicitacao.id, trava);
+        if (!travadaNova) return false;
+        solicitacao = travadaNova;
+      } else {
+        solicitacao = nova.solicitacao;
+      }
+      criada = nova.criada;
+      ligadas = criada ? [] : await valor.cargasDaSolicitacao(solicitacao.id);
+      return true;
+    };
+
+    if (!criada && ligadas.length > 0) {
       let algumaAberta = false;
       for (const l of ligadas) {
         const cob = await store.cobrancaPorId(l.cobrancaId);
@@ -431,34 +445,58 @@ export async function prepararSolicitacaoViagem(
       }
       if (!algumaAberta && !(await virarThreadNova())) return { status: 'erro', motivo: 'envio_em_andamento' };
     }
-  }
 
-  // Uma thread ja enviada tem recorte imutavel: carga que entra depois nao
-  // pode ser ligada a ela, senao responderia uma pergunta que nunca recebeu.
-  if (!criada && (solicitacao.status === 'enviada' || solicitacao.messageId)) {
-    const ligadas = await valor.cargasDaSolicitacao(solicitacao.id);
-    const antes = ligadas.map((l) => l.pedidoId).sort().join('\n');
-    const agora = cargas.map((c) => c.pedidoId).sort().join('\n');
-    if (antes !== agora && !(await virarThreadNova())) return { status: 'erro', motivo: 'envio_em_andamento' };
-  }
-
-  const contatoViagem = (await valor.contatosTransportadora(viagem.transportadoraId)).find((c) => c.canal === 'email' && !c.naoContatarIa) ?? null;
-  const cobrancas: Cobranca[] = [];
-  for (const carga of cargas) {
-    const r = await criarCobrancaParaPendencia(store, carga.pedidoId, expiraHoras);
-    await valor.vincularCargaSolicitacao(solicitacao.id, carga.pedidoId, r.cobranca.id);
-    let cobranca = r.cobranca;
-    // Antes do primeiro envio agrupado, a cobranca visivel nao pode apontar
-    // para a agenda legada nem para outra transportadora. Cobranca ja enviada
-    // preserva o destinatario historico ate a mensagem da viagem substitui-lo.
-    if ((cobranca.status === 'pendente' || cobranca.status === 'pendente_envio') &&
-      (cobranca.contatoId !== null || cobranca.destinatario !== (contatoViagem?.destino ?? undefined))) {
-      await store.atualizarCobranca(cobranca.id, { contatoId: null, destinatario: contatoViagem?.destino ?? null });
-      cobranca = (await store.cobrancaPorId(cobranca.id)) ?? cobranca;
+    // Uma thread confirmada (enviada) tem recorte imutavel: carga que entra
+    // depois nao pode ser ligada a ela, senao responderia uma pergunta que
+    // nunca recebeu; o recorte novo nasce em thread separada. Thread ainda
+    // nao confirmada nunca e trocada por mudanca de recorte: nao se sabe se o
+    // e-mail saiu, entao o retry repete exatamente a mesma mensagem (mesmo
+    // Message-ID deterministico, deduplicado no destino) e a carga nova
+    // espera a proxima solicitacao — nunca uma segunda mensagem externa
+    // sobre cargas sobrepostas.
+    if (!criada && solicitacao.status === 'enviada') {
+      const antes = ligadas.map((l) => l.pedidoId).sort().join('\n');
+      const agora = cargas.map((c) => c.pedidoId).sort().join('\n');
+      if (antes !== agora && !(await virarThreadNova())) return { status: 'erro', motivo: 'envio_em_andamento' };
     }
-    cobrancas.push(cobranca);
+
+    // Thread com envio ja tentado (messageId gravado) e ainda nao confirmada
+    // esta congelada: o recorte efetivo e o das cargas ligadas a ela. Carga
+    // que chegou depois nao ganha cobranca nem vinculo nesta thread — a
+    // confirmacao a marcaria como cobrada por uma pergunta que o e-mail nao
+    // fez — e aguarda a nova solicitacao aberta depois da confirmacao.
+    // Thread sem messageId ainda nao tentou envio e incorpora livremente.
+    const congelada = !criada && solicitacao.status !== 'enviada' && !!solicitacao.messageId;
+    const efetivas = congelada ? cargas.filter((c) => ligadas.some((l) => l.pedidoId === c.pedidoId)) : cargas;
+
+    // A recusa vale para o recorte efetivo inteiro: a mensagem logica e uma
+    // so, entao nenhuma carga dela pode ficar sem referencia forte — jamais
+    // fingindo uma pseudo-chave que o matching forte nao reconheceria.
+    if (efetivas.some((c) => !c.chaveNfe)) return { status: 'erro', motivo: 'carga_sem_chave_nfe' };
+
+    const contatoViagem = (await valor.contatosTransportadora(viagem.transportadoraId)).find((c) => c.canal === 'email' && !c.naoContatarIa) ?? null;
+    const cobrancas: Cobranca[] = [];
+    for (const carga of efetivas) {
+      const r = await criarCobrancaParaPendencia(store, carga.pedidoId, expiraHoras);
+      await valor.vincularCargaSolicitacao(solicitacao.id, carga.pedidoId, r.cobranca.id);
+      let cobranca = r.cobranca;
+      // Antes do primeiro envio agrupado, a cobranca visivel nao pode apontar
+      // para a agenda legada nem para outra transportadora. Cobranca ja enviada
+      // preserva o destinatario historico ate a mensagem da viagem substitui-lo.
+      if ((cobranca.status === 'pendente' || cobranca.status === 'pendente_envio') &&
+        (cobranca.contatoId !== null || cobranca.destinatario !== (contatoViagem?.destino ?? undefined))) {
+        await store.atualizarCobranca(cobranca.id, { contatoId: null, destinatario: contatoViagem?.destino ?? null });
+        cobranca = (await store.cobrancaPorId(cobranca.id)) ?? cobranca;
+      }
+      cobrancas.push(cobranca);
+    }
+    preparada = true;
+    return { status: 'preparada', solicitacao, criada, cobrancas, cargas: efetivas, ...(trava ? { trava } : {}) };
+  } finally {
+    // Erro de preparacao nao tem efeito externo incerto: a trava sai na hora
+    // para a correcao operacional destravar a thread sem esperar o lease.
+    if (!preparada && trava) await valor.liberarTravaEnvioSolicitacao(solicitacao.id, trava).catch(() => false);
   }
-  return { status: 'preparada', solicitacao, criada, cobrancas, cargas, ...(trava ? { trava } : {}) };
 }
 
 export interface ResultadoEnvioViagem {
@@ -498,10 +536,7 @@ export async function enviarSolicitacaoViagem(
 ): Promise<ResultadoEnvioViagem> {
   const valor = new ValorStore(store.banco, store.workspace);
   const trava = opcoes.trava ?? randomUUID();
-  const travada = opcoes.trava
-    ? ((await valor.solicitacaoViagem(solicitacao.id)) ?? undefined)
-    : await valor.adquirirTravaEnvioSolicitacao(solicitacao.id, trava);
-  if (!travada) {
+  const indisponivel = async (): Promise<ResultadoEnvioViagem> => {
     const atual = (await valor.solicitacaoViagem(solicitacao.id)) ?? solicitacao;
     return {
       ok: false,
@@ -510,14 +545,16 @@ export async function enviarSolicitacaoViagem(
       solicitacao: atual,
       eventos: [],
     };
-  }
-
+  };
   // O SMTP fica fora de transacao longa. A trava persistida serializa a vez;
   // depois que o e-mail sai, confirmacao da thread, cobrancas e eventos entram
   // numa unica tx. Se essa tx falhar, a trava fica retida ate o lease expirar
   // e o retry reusa o mesmo Message-ID deterministico da tentativa.
   let smtpSaiu = false;
   try {
+    const travada = await valor.adquirirTravaEnvioSolicitacao(solicitacao.id, trava);
+    if (!travada) return indisponivel();
+
     const cobrancasAtuais: Cobranca[] = [];
     for (const c of cobrancas) {
       cobrancasAtuais.push((await store.cobrancaPorId(c.id)) ?? c);
@@ -543,6 +580,24 @@ export async function enviarSolicitacaoViagem(
       return { ok: false, motivo: 'janela anti-spam: aguarde antes de reenviar', naJanela: true, solicitacao: travada, eventos: [] };
     }
 
+    // O corpo usa exatamente o recorte autoritativo cobrado nesta tentativa.
+    // Reler cargasDaViagem aqui misturaria uma carga associada depois da
+    // preparacao: ela apareceria no e-mail sem cobranca, vinculo ou evento.
+    const conhecidas = opcoes.cargasPreparadas ?? (await valor.cargasDaViagem(travada.viagemId));
+    const preparadas = new Map(conhecidas.map((c) => [c.pedidoId, c.chaveNfe]));
+    const cargasRecorte = cobrancasAtuais.map((c) => ({
+      pedidoId: c.pedidoId,
+      chaveNfe: chaveForteDaCarga({ pedidoId: c.pedidoId, chaveNfe: preparadas.get(c.pedidoId) ?? null }),
+    }));
+    // Mesma recusa da preparacao, repetida na fronteira do efeito externo:
+    // a mensagem logica e uma so e nenhuma carga dela pode sair sem referencia
+    // forte. A validacao fica antes da gravacao do messageId para a thread
+    // nao congelar num estado que o operador ainda pode corrigir livremente.
+    const semChave = cargasRecorte.filter((c) => !c.chaveNfe);
+    if (semChave.length > 0) {
+      return falha(`carga sem chave NF-e valida de 44 digitos: ${semChave.map((c) => c.pedidoId).join(', ')}`, true);
+    }
+
     const viagem = await valor.viagem(travada.viagemId);
     if (!viagem) return { ok: false, motivo: 'viagem nao encontrada', naJanela: false, solicitacao: travada, eventos: [] };
     // Destinatario so da agenda da transportadora dona da viagem: sem fallback
@@ -562,15 +617,6 @@ export async function enviarSolicitacaoViagem(
     // Gravado antes do envio (T712): resposta a um envio que saiu e nao foi
     // confirmado ainda casa na thread.
     await valor.atualizarSolicitacaoViagem(solicitacao.id, { messageId });
-    // O corpo usa exatamente o recorte autoritativo cobrado nesta tentativa.
-    // Reler cargasDaViagem aqui misturaria uma carga associada depois da
-    // preparacao: ela apareceria no e-mail sem cobranca, vinculo ou evento.
-    const conhecidas = opcoes.cargasPreparadas ?? (await valor.cargasDaViagem(travada.viagemId));
-    const preparadas = new Map(conhecidas.map((c) => [c.pedidoId, c.chaveNfe]));
-    const cargasRecorte = cobrancasAtuais.map((c) => ({
-      pedidoId: c.pedidoId,
-      chaveNfe: preparadas.get(c.pedidoId) ?? (/^\d{44}$/.test(c.pedidoId) ? c.pedidoId : null),
-    }));
     const { assunto, corpo } = assuntoECorpoViagem(viagem, cargasRecorte);
     try {
       await transporte.enviar.enviar({ para: contato.destino, assunto, corpo, messageId, de: transporte.cfg.from });
@@ -586,7 +632,7 @@ export async function enviarSolicitacaoViagem(
 
     // Confirmacao, cobrancas e fatos do ledger sao atomicos. Um erro aqui nao
     // grava meia mensagem logica: tudo volta junto e a trava retida impede
-    // corrida ate o lease expirar.
+    // corrida ate o lease expirar; o retry reusa o mesmo Message-ID deterministico.
     const eventos = await store.transaction(async (txStore) => {
       const valorTx = new ValorStore(txStore.banco, txStore.workspace);
       if (!(await valorTx.confirmarEnvioSolicitacao(solicitacao.id, trava))) {
