@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { A2uiSurface, createComponentImplementation } from '@a2ui/react';
 import { Catalog, MessageProcessor } from '@a2ui/web_core';
 import { CommonSchemas } from '@a2ui/web_core/v1_0';
@@ -31,18 +31,23 @@ type AcaoCobranca = {
   context?: Record<string, unknown>;
 };
 
-function idHtmlSurface(surfaceKey: unknown): string {
-  return typeof surfaceKey === 'string' ? surfaceKey.replaceAll(/[^A-Za-z0-9:_-]/g, '-') : 'desconhecida';
+function idHtmlSurface(surfaceKey: unknown, instancia: string): string {
+  // surfaceKey identifica a surface; a instancia React (useId, estavel por
+  // componente montado) garante unicidade no documento mesmo quando dois
+  // turnos renderizam a mesma surface ao mesmo tempo.
+  const base = typeof surfaceKey === 'string' ? surfaceKey.replaceAll(/[^A-Za-z0-9:_-]/g, '-') : 'desconhecida';
+  return `${base}-${instancia.replaceAll(/[^A-Za-z0-9]/g, '')}`;
 }
 
 const CobrancaDocumento = createComponentImplementation(CobrancaApi, ({ props }) => {
   // Estado de revisao explicita: so vive neste componente. Se os fatos
   // andarem de novo, a versao revisada deixa de casar e o conflito volta.
   const [versaoRevisada, setVersaoRevisada] = useState<number | null>(null);
+  const instanciaId = useId();
   const aprovado = props.status === 'registrado';
   const vazio = typeof props.draft !== 'string' || !props.draft.trim();
   const longo = typeof props.draft === 'string' && props.draft.length > 300;
-  const baseId = idHtmlSurface(props.surfaceKey);
+  const baseId = idHtmlSurface(props.surfaceKey, instanciaId);
   const textareaId = `a2ui-draft-${baseId}`;
   const ajudaId = `a2ui-draft-help-${baseId}`;
   const editadoPeloUsuario = props.dirty === 'sim';

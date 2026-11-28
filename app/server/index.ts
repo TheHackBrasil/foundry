@@ -837,7 +837,15 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
         }
         return { tipo: 'pendente_incerta' as const, versaoAtual: proj.totalEventos, operacaoId };
       }
-      if (versao !== undefined && versao !== proj.totalEventos) {
+      // Versao obsoleta: so conta mudanca factual posterior a decisao.
+      // Eventos 'mandato' sao registros do proprio comando humano (inclusive
+      // o que abriu este cartao), nunca alteracao de fatos do pedido —
+      // sem este recorte, o primeiro confirm apos a emissao ja caia em 409.
+      if (
+        versao !== undefined &&
+        versao !== proj.totalEventos &&
+        (versao > eventos.length || eventos.slice(versao).some((ev) => ev.tipo !== 'mandato'))
+      ) {
         return { tipo: 'obsoleto' as const, versaoAtual: proj.totalEventos, operacaoId };
       }
       const tarefa =
