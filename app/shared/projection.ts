@@ -129,7 +129,7 @@ export function projetar(eventos: Evento[]): ProjecaoPedido {
       continue;
     }
     if (ev.tipo === 'notificacao') {
-      notificacoes.push(ev.payload as unknown as Notificacao);
+      notificacoes.push({ ...(ev.payload as unknown as Notificacao), em: ev.ts });
     }
   }
 

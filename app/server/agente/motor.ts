@@ -365,28 +365,11 @@ export async function executarAgente(op: OpcoesAgente): Promise<SaidaAgente> {
     }
   }
 
-  // Streaming do texto final: quando o provedor suportou SSE no chatComTools,
-  // cada token ja saiu em tempo real por onDelta; no fallback JSON comum ou
-  // no estouro do teto, streamamos/fatiamos aqui.
-  if (textoFinal === '') {
-    emitir({ tipo: 'etapa', id: 'sintese', rotulo: 'Sintetizando a resposta final' });
-    try {
-      textoFinal = await llm.chatTextoStream(
-        mensagens,
-        (delta) => emitir({ tipo: 'texto_delta', delta }),
-        { signal: op.signal },
-      );
-    } catch {
-      textoFinal = resumoDoQueEncontrei(toolsExecutadas);
-      for (const delta of fatiarTexto(textoFinal)) emitir({ tipo: 'texto_delta', delta });
-    }
-  } else if (!textoJaStreamado) {
-    for (const delta of fatiarTexto(textoFinal)) emitir({ tipo: 'texto_delta', delta });
-  }
-
-  // GenUI (RF15): so compoe quando alguma tool visual sinalizou bloco e ha
-  // pedido resolvido no loop; o compositor decide layout, lente e quais
-  // blocos saem por evento.
+  // GenUI antes da prosa final (spec 0023, RF10): a primeira UI util sai
+  // assim que o resultado estruturado esta completo, sem esperar a sintese.
+  // Os eventos de bloco carregam fatos da projecao; o texto final continua
+  // chegando depois como explicacao, nunca como condicao da acao.
+  // O compositor decide layout, lente e quais blocos saem por evento.
   let viewSpec: ViewSpecV2 | undefined;
   if (pedidoIdResolvido && blocosSugeridos.size > 0) {
     // O resolvedor anotou o workspace do pedido no mapa do contexto;
@@ -404,6 +387,25 @@ export async function executarAgente(op: OpcoesAgente): Promise<SaidaAgente> {
       viewSpec = genui.viewSpec;
       for (const bloco of genui.blocos) emitir({ tipo: 'bloco', bloco });
     }
+  }
+
+  // Streaming do texto final: quando o provedor suportou SSE no chatComTools,
+  // cada token ja saiu em tempo real por onDelta; no fallback JSON comum ou
+  // no estouro do teto, streamamos/fatiamos aqui.
+  if (textoFinal === '') {
+    emitir({ tipo: 'etapa', id: 'sintese', rotulo: 'Sintetizando a resposta final' });
+    try {
+      textoFinal = await llm.chatTextoStream(
+        mensagens,
+        (delta) => emitir({ tipo: 'texto_delta', delta }),
+        { signal: op.signal },
+      );
+    } catch {
+      textoFinal = resumoDoQueEncontrei(toolsExecutadas);
+      for (const delta of fatiarTexto(textoFinal)) emitir({ tipo: 'texto_delta', delta });
+    }
+  } else if (!textoJaStreamado) {
+    for (const delta of fatiarTexto(textoFinal)) emitir({ tipo: 'texto_delta', delta });
   }
 
   const respostaCompat: RespostaMandato = {

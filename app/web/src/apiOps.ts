@@ -686,6 +686,39 @@ const OPS_BASE_CSS = `@layer forseti-ops {
     flex-wrap: wrap;
     gap: 0.5rem;
   }
+  .execucao-lista {
+    display: grid;
+    gap: 0.625rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .execucao-item {
+    display: grid;
+    gap: 0.375rem;
+    padding: 0.75rem;
+    border-radius: var(--r-sm, 6px);
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1px var(--hairline);
+  }
+  .execucao-texto summary {
+    cursor: pointer;
+    color: var(--text2);
+    font-size: 0.8125rem;
+  }
+  .execucao-texto summary:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+  .execucao-texto p {
+    margin: 0.5rem 0 0;
+    padding: 0.625rem;
+    border-radius: var(--r-sm, 6px);
+    background: var(--bg);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
   .checklist-lista {
     display: grid;
     gap: 0.5rem;
@@ -1079,7 +1112,7 @@ const OPS_BASE_CSS = `@layer forseti-ops {
   }
 
   @media (forced-colors: active) {
-    .palco-genui, .palco-bloco, .domino-motor, .domino-no, .drawer-panel, .drawer-card, .despacho-card, .sim-vivo-campo,
+    .palco-genui, .palco-bloco, .domino-motor, .domino-no, .drawer-panel, .drawer-card, .despacho-card, .execucao-item, .sim-vivo-campo,
     .agente-texto code {
       border: 1px solid CanvasText;
     }

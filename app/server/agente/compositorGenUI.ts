@@ -185,6 +185,17 @@ function sintetizarDespacho(proj: ProjecaoPedido, papel: Parte | undefined): Blo
   };
 }
 
+function sintetizarExecucao(proj: ProjecaoPedido, parte: Parte | undefined): BlocoGenUI | null {
+  const existentes = parte ? proj.notificacoes.filter((n) => n.parte === parte) : proj.notificacoes;
+  if (existentes.length === 0) return null;
+  return {
+    id: `execucao-${parte ?? 'geral'}`,
+    tipo: 'execucao_resultado',
+    titulo: 'Execução e resultado',
+    ...(parte ? { parte } : {}),
+  };
+}
+
 function sintetizarDomino(proj: ProjecaoPedido): BlocoGenUI {
   const campos: CampoVigiado[] =
     proj.divergencias.length > 0 ? [...new Set(proj.divergencias.map((d) => d.campo))] : [...CAMPOS_VIGIADOS];
@@ -224,6 +235,7 @@ export function comporGenUIAgente(entrada: EntradaGenUI): SaidaGenUI {
     matriz_focada: () => sintetizarMatriz(proj, campoFoco),
     checklist_papel: () => sintetizarChecklist(proj, papel),
     cartoes_despacho: () => sintetizarDespacho(proj, opcoes.papel),
+    execucao_resultado: () => sintetizarExecucao(proj, opcoes.papel),
     domino_impacto: () => sintetizarDomino(proj),
     linha_tempo_causal: () => sintetizarLinhaTempo(proj, campoFoco),
   };

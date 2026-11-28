@@ -474,6 +474,9 @@ export interface Notificacao {
   // Presente quando o disparo partiu de um card editavel; permite tratar
   // reenvio do mesmo ato humano como repeticao idempotente.
   operacaoId?: string;
+  // Preenchido na projecao a partir do ts do evento; o payload gravado nao
+  // duplica o relogio do ledger.
+  em?: string;
   status: 'entregue' | 'nao_entregue';
   motivo?: 'desligado' | 'sem_parte' | 'sem_tarefa' | 'sem_contato' | 'canal_incompativel' | 'falha_envio';
 }
@@ -495,6 +498,7 @@ export const TIPOS_BLOCO_GENUI = [
   'linha_tempo_causal',
   'simulador_interativo',
   'cartoes_despacho',
+  'execucao_resultado',
   'matriz_focada',
   'checklist_papel',
 ] as const;
@@ -566,6 +570,12 @@ export type BlocoGenUI =
         mensagemSugerida: string;
         via: 'llm' | 'deterministico';
       }>;
+    }
+  | {
+      id: string;
+      tipo: 'execucao_resultado';
+      titulo: string;
+      parte?: Parte;
     }
   | {
       id: string;

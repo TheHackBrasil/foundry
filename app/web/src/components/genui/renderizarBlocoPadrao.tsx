@@ -10,6 +10,7 @@ import type { OpcoesNotificarDireto } from '../../apiOps.ts';
 import { BlocoCartoesDespacho } from './BlocoCartoesDespacho.tsx';
 import { BlocoChecklistPapel } from './BlocoChecklistPapel.tsx';
 import { BlocoComparadorConflito } from './BlocoComparadorConflito.tsx';
+import { BlocoExecucaoResultado } from './BlocoExecucaoResultado.tsx';
 import { BlocoLinhaTempoCausal } from './BlocoLinhaTempoCausal.tsx';
 import { BlocoMatrizFocada } from './BlocoMatrizFocada.tsx';
 import { BlocoResumoCitado } from './BlocoResumoCitado.tsx';
@@ -85,6 +86,16 @@ export function renderizarBlocoPadrao(
           aoNotificar={ctx.aoNotificar}
           aoAbrirAgenda={ctx.aoAbrirAgenda}
           aoAnunciar={ctx.aoAnunciar}
+        />
+      );
+
+    case 'execucao_resultado':
+      return (
+        <BlocoExecucaoResultado
+          key={bloco.id}
+          bloco={bloco}
+          indice={indice}
+          projecao={ctx.projecao}
         />
       );
 

@@ -3,6 +3,7 @@ import {
   useMemo,
   useRef,
   useState,
+  Suspense,
   type ChangeEvent,
   type CSSProperties,
 } from 'react';
@@ -14,6 +15,7 @@ import type {
   ProjecaoPedido,
 } from '../../../../shared/model.ts';
 import type { OpcoesNotificarDireto } from '../../apiOps.ts';
+import { CobrancaA2uiLazy } from '../../a2ui/lazy.ts';
 import {
   rotuloCampo,
   rotuloCanalContato,
@@ -49,6 +51,7 @@ export function BlocoCartoesDespacho({
     Record<string, { tipo: 'ok' | 'erro'; texto: string }>
   >({});
   const operacoesRef = useRef<Record<string, string>>({});
+  const [a2uiAberto, setA2uiAberto] = useState<Record<string, boolean>>({});
 
   function operacaoIdDa(chave: string): string {
     const atual = operacoesRef.current[chave];
@@ -239,6 +242,31 @@ export function BlocoCartoesDespacho({
                     )}
                   </button>
                 </div>
+
+                <details
+                  className="a2ui-detalhe"
+                  open={Boolean(a2uiAberto[chave]) || undefined}
+                  onToggle={(e) =>
+                    setA2uiAberto((prev) => ({ ...prev, [chave]: e.currentTarget.open }))
+                  }
+                >
+                  <summary>Surface A2UI auditável</summary>
+                  {a2uiAberto[chave] && !bloqueadoCanal && (
+                    <Suspense fallback={<p className="meta" role="status">Carregando surface A2UI…</p>}>
+                      <CobrancaA2uiLazy
+                        surfaceId={`cobranca-${bloco.id.replaceAll(/[^A-Za-z0-9]/g, '')}-${parte}`}
+                        parte={parte}
+                        campo={rascunho?.campo}
+                        mensagem={valorTexto}
+                        versao={projecao.totalEventos}
+                        aoNotificar={(p, c, opcoes) => aoNotificar(p, c, opcoes)}
+                      />
+                    </Suspense>
+                  )}
+                  {a2uiAberto[chave] && bloqueadoCanal && (
+                    <p className="dica">Configure um canal compatível para usar esta surface.</p>
+                  )}
+                </details>
               </div>
             );
           })}

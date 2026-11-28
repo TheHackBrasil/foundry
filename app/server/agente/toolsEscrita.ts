@@ -70,7 +70,7 @@ export const TOOLS_ESCRITA: ToolAgente[] = [
             ? `Sem tarefa aberta para ${ROTULO_PARTE[args.parte]} no pedido ${pedidoId.slice(-6)}`
             : `Rascunho para ${ROTULO_PARTE[args.parte]} pronto${canalOk ? '' : ' (sem canal de envio)'}`,
         pedidoIdResolvido: pedidoId,
-        blocosSugeridos: ['cartoes_despacho', 'checklist_papel'],
+        blocosSugeridos: ['cartoes_despacho', 'execucao_resultado', 'checklist_papel'],
       };
     },
   }),
@@ -134,7 +134,7 @@ export const TOOLS_ESCRITA: ToolAgente[] = [
             ? `Aviso entregue para ${ROTULO_PARTE[args.parte]}${n.canal ? ` por ${n.canal}` : ''}`
             : `Aviso não entregue para ${ROTULO_PARTE[args.parte]}${n?.motivo ? ` (${n.motivo})` : ''}`,
         pedidoIdResolvido: pedidoId,
-        blocosSugeridos: ['cartoes_despacho', 'checklist_papel'],
+        blocosSugeridos: ['cartoes_despacho', 'execucao_resultado', 'checklist_papel'],
         eventos: exec.gravados,
       };
     },
