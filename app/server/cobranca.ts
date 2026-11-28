@@ -405,7 +405,7 @@ export async function prepararSolicitacaoViagem(
 
   // Uma thread ja enviada tem recorte imutavel: carga que entra depois nao
   // pode ser ligada a ela, senao responderia uma pergunta que nunca recebeu.
-  if (!criada && solicitacao.status === 'enviada') {
+  if (!criada && (solicitacao.status === 'enviada' || solicitacao.messageId)) {
     const ligadas = await valor.cargasDaSolicitacao(solicitacao.id);
     const antes = ligadas.map((l) => l.pedidoId).sort().join('\n');
     const agora = cargas.map((c) => c.pedidoId).sort().join('\n');
@@ -548,7 +548,8 @@ export async function enviarSolicitacaoViagem(
     // O corpo usa exatamente o recorte autoritativo cobrado nesta tentativa.
     // Reler cargasDaViagem aqui misturaria uma carga associada depois da
     // preparacao: ela apareceria no e-mail sem cobranca, vinculo ou evento.
-    const preparadas = new Map((opcoes.cargasPreparadas ?? []).map((c) => [c.pedidoId, c.chaveNfe]));
+    const conhecidas = opcoes.cargasPreparadas ?? (await valor.cargasDaViagem(travada.viagemId));
+    const preparadas = new Map(conhecidas.map((c) => [c.pedidoId, c.chaveNfe]));
     const cargasRecorte = cobrancasAtuais.map((c) => ({
       pedidoId: c.pedidoId,
       chaveNfe: preparadas.get(c.pedidoId) ?? (/^\d{44}$/.test(c.pedidoId) ? c.pedidoId : null),

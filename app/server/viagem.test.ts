@@ -214,7 +214,8 @@ describe('spec 0020 RF33: envio agrupado por viagem', () => {
       const eventos = await c.store.eventosDoPedido(chave);
       expect(eventos.filter((e) => e.tipo === 'cobranca_enviada')).toHaveLength(1);
     }
-    expect((await c.valor.solicitacaoViagem(r1.solicitacao.id))!.tentativas).toBe(1);
+    if (executadas[0]?.status !== 'executada') throw new Error('envio vencedor ausente');
+    expect((await c.valor.solicitacaoViagem(executadas[0].solicitacao.id))!.tentativas).toBe(1);
     expect((await c.valor.solicitacoesDaViagem(c.viagem.id))).toHaveLength(1);
   });
 
