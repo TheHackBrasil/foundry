@@ -125,9 +125,11 @@ export function BlocoComparadorConflito({
       )}
 
       <details className="comparador-decisao">
-        <summary>Decidir o próximo passo</summary>
+        <summary>Encaminhamento assistido</summary>
         <p className="meta">
-          A citação só destaca evidência. A decisão operacional acontece por uma ação explícita abaixo.
+          A citação só destaca evidência; este bloco não decide nem aprova nada. As ações abaixo
+          pedem ao assistente um rascunho ou uma simulação. Destino, parte e texto final só valem
+          depois da revisão humana no cartão de despacho, que mostra o destinatário antes do envio.
         </p>
         {aoExecutarComando ? (
           <div className="demo-acoes">
@@ -135,10 +137,10 @@ export function BlocoComparadorConflito({
               type="button"
               className="botao"
               onClick={() =>
-                aoExecutarComando(`preparar notificação para a transportadora sobre ${bloco.campo}`)
+                aoExecutarComando(`preparar notificação sobre ${bloco.campo}`)
               }
             >
-              Cobrar a transportadora
+              Preparar rascunho de cobrança
             </button>
             <button
               type="button"
