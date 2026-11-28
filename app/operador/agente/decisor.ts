@@ -55,6 +55,7 @@ export const SISTEMA_DECISOR =
   'depois de duas tentativas sem resposta no mesmo canal, troque de canal; ligação é o canal mais caro e invasivo, use quando os escritos falharam ou o caso está aberto há muito tempo; ' +
   'o prazo de resposta de cada canal é definido pela empresa (prazoRespostaMin) e vale mais que a sua intuição de tempo: quando minutosDesdeUltimoContato passou desse prazo, a transportadora não respondeu no tempo combinado, então não aguarde de novo sem motivo forte; ' +
   'aguarde só quando o prazo configurado ainda não venceu ou quando não houver outro canal útil; ' +
+  'em ultimosResultados, "ligacao:invalid_destination", "ligacao:dial_failed" e parecidos são falhas da rede telefônica, não recusa da transportadora: vale tentar de novo depois de alguns minutos antes de escalar; ' +
   'escale quando não houver canal útil ou quando já houve muitas decisões sem progresso. ' +
   'O motivo é uma frase curta, em português, citando os fatos do contexto. Nunca prometa nada a ninguém.';
 

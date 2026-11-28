@@ -198,13 +198,20 @@ export function seqAssumido(eventos: readonly Evento[], casoId: string): number 
 // instante do aceite, como antes).
 export const ESPERA_MAX_LIGACAO_MS = 30 * 60_000;
 
-export function fimDaLigacao(eventos: readonly Evento[], casoId: string, agoraMs: number = Date.now()): { fimContatoMs?: number | null } {
+export function fimDaLigacao(
+  eventos: readonly Evento[],
+  casoId: string,
+  agoraMs: number = Date.now(),
+): { fimContatoMs?: number | null; resultadoContato?: string } {
   const aceites = eventos.filter((e) => e.tipo === 'contato_aceito' && (e.payload as { casoId?: unknown }).casoId === casoId);
   const ultimo = aceites.at(-1);
   if (!ultimo || (ultimo.payload as { canal?: unknown }).canal !== 'ligacao') return {};
   const chave = (ultimo.payload as { chave?: unknown }).chave;
   const fim = eventos.find((e) => e.tipo === 'ligacao_concluida' && (e.payload as { chave?: unknown }).chave === chave);
-  if (fim) return { fimContatoMs: Date.parse(fim.ts) };
+  if (fim) {
+    const resultado = (fim.payload as { resultado?: unknown }).resultado;
+    return { fimContatoMs: Date.parse(fim.ts), ...(typeof resultado === 'string' ? { resultadoContato: resultado } : {}) };
+  }
   const aceitoMs = Date.parse(ultimo.ts);
   return { fimContatoMs: agoraMs - aceitoMs >= ESPERA_MAX_LIGACAO_MS ? aceitoMs + ESPERA_MAX_LIGACAO_MS : null };
 }

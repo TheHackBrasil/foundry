@@ -353,3 +353,18 @@ describe('aviso de declaração antigo não encerra o fluxo novo (0019)', () => 
     expect(seqAssumido([ev(10, 'p:1')], 'p:9')).toBe(0);
   });
 });
+
+describe('resultado da ligação e falha de rede (0019)', () => {
+  it('fimDaLigacao devolve o motivo do fim e falhaDeRede reconhece rota recusada', async () => {
+    const { falhaDeRede } = await import('../operador/fluxo/caso.js');
+    const ev = (seq: number, tipo: string, payload: Record<string, unknown>) =>
+      ({ seq, pedidoId: 'p', tipo, payload, ts: '2026-11-28T03:31:55.000Z' }) as never;
+    const r = fimDaLigacao([ev(1, 'contato_aceito', { casoId: 'p:1', canal: 'ligacao', chave: 'k' }), ev(2, 'ligacao_concluida', { chave: 'k', resultado: 'invalid_destination' })], 'p:1');
+    expect(r.resultadoContato).toBe('invalid_destination');
+    expect(falhaDeRede('invalid_destination')).toBe(true);
+    expect(falhaDeRede('dial_no_answer')).toBe(true);
+    expect(falhaDeRede('user_hangup')).toBe(false);
+    expect(falhaDeRede(undefined)).toBe(false);
+  });
+});
+

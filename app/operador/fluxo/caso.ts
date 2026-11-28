@@ -85,6 +85,9 @@ export interface EstadoCasoFluxo {
   // Fim do contato do degrau (na ligacao, fim da chamada). null: ainda nao
   // terminou. Ausente: vale o instante do aceite.
   fimContatoMs?: number | null;
+  // Spec 0019: como a ligação do degrau terminou (motivo do fornecedor,
+  // ex.: 'invalid_destination', 'user_hangup'). Ausente fora da ligação.
+  resultadoContato?: string;
 }
 
 export interface PedidoEnvio {
@@ -243,6 +246,16 @@ export const TOPICO_APROVACAO = 'aprovacao';
 const ESPERA_LONGA_S = 3600;
 // Spec 0019: teto de decisões do agente por fluxo; passou, o caso escala.
 export const MAX_DECISOES = 6;
+
+// Falha de rede na ligação (rota, operadora, destino recusado): religar na
+// hora tende a cair na mesma rota. Regra no código, não só no prompt: o
+// operador espera ESPERA_RELIGAR_MIN antes de ligar de novo.
+export const ESPERA_RELIGAR_MIN = 5;
+const FALHAS_DE_REDE = new Set(['invalid_destination', 'dial_failed', 'dial_busy', 'dial_no_answer', 'telephony_provider_unavailable', 'telephony_provider_permission_denied', 'sip_routing_error', 'error_unknown']);
+
+export function falhaDeRede(resultado: string | undefined): boolean {
+  return !!resultado && (FALHAS_DE_REDE.has(resultado) || resultado.startsWith('error_'));
+}
 
 // Motivo do agente vai para o ledger: e-mail ou telefone nunca entram.
 export function racionalSeguro(texto: string): string {
@@ -702,8 +715,33 @@ export function registrarFluxoCaso(portas: PortasFluxo): FluxoCaso {
         // Ciclo de coleta encerrado: a transportadora declarou e foi aceito.
         if (vencido && coletaConcluida) return encerrar(canal, 'coleta_concluida');
         if (vencido && portas.decidir) {
-          resultados.push(`${canal}:sem_resposta`);
-          const escolha = await decidirPasso('prazo_vencido');
+          resultados.push(`${canal}:${estado.resultadoContato ?? 'sem_resposta'}`);
+          let escolha = await decidirPasso('prazo_vencido');
+          // Religar logo depois de falha de rede: espera antes (registrado).
+          if (escolha?.tipo === 'canal' && escolha.canal === 'ligacao' && canal === 'ligacao' && falhaDeRede(estado.resultadoContato)) {
+            const desdeFalhaMin = estado.fimContatoMs ? (agora - estado.fimContatoMs) / 60_000 : 0;
+            if (desdeFalhaMin < ESPERA_RELIGAR_MIN) {
+              const minutos = Math.max(1, Math.ceil(ESPERA_RELIGAR_MIN - desdeFalhaMin));
+              await registrar('esperarReligar', entrada, [
+                {
+                  tipo: 'operador_decidiu',
+                  payload: {
+                    fluxoId,
+                    casoId: entrada.casoId,
+                    acao: 'aguardar',
+                    minutos,
+                    motivo: 'espera_religar',
+                    racional: `A ligação anterior falhou na rede (${estado.resultadoContato}); espero ${minutos} min antes de religar para tentar outra rota.`,
+                    nivelAutonomia: entrada.politica.nivelAutonomia ?? 0,
+                  },
+                },
+              ]);
+              esperarAteMs = agora + minutos * 60_000;
+              esperaS = minutos * 60;
+              escolha = null;
+              continue;
+            }
+          }
           if (escolha?.tipo === 'escalar') return encerrar('analista', 'escalado_pelo_operador');
           if (escolha?.tipo === 'aguardar') {
             esperarAteMs = agora + escolha.minutos * 60_000;
