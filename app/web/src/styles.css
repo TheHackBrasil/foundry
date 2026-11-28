@@ -3575,6 +3575,8 @@ main[data-rota='ia'] {
   .rail-fechar-mobile { display: inline-flex; }
   .rail-mobile-ops { display: grid; }
 
+  .topo-marca-mobile { min-height: 2.75rem; align-items: center; }
+
   main { padding: 1rem 1rem 2.25rem; }
   .painel-pedido { gap: 1.0625rem; }
   .painel-cab h1 { font-size: var(--fs-display); }
@@ -3654,10 +3656,35 @@ main[data-rota='ia'] {
 }
 
 /* Reflow WCAG 320px: zero overflow horizontal, controles compactos na barra superior */
+@media (max-width: 560px) {
+  /* Mobile estreito usa três zonas com tamanhos reais: nada transborda da
+     zona de ações sobre a busca. O atalho de IA sai só na faixa mais curta;
+     a rota continua acessível na navegação lateral. */
+  .topo {
+    display: grid;
+    grid-template-columns: auto auto auto;
+    justify-content: space-between;
+    column-gap: 0.25rem;
+  }
+  .topo-esq,
+  .topo-centro,
+  .topo-acoes {
+    flex: none;
+    width: auto;
+  }
+}
+
 @media (max-width: 440px) {
   .topo-nome-mobile { display: none; }
   .topo { padding: 0 0.5rem; gap: 0.25rem; }
+  .topo-atalho-rota { display: none; }
   .topo-acoes { gap: 0.25rem; }
+  .topo-marca-mobile {
+    width: 2.75rem;
+    height: 2.75rem;
+    justify-content: center;
+    gap: 0;
+  }
   .topo .tema button { padding: 0 0.5rem; }
   .topo .tema button span { display: none; }
   .mx-b { grid-template-columns: repeat(2, minmax(0, 1fr)); }
