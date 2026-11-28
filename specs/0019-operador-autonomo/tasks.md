@@ -49,9 +49,9 @@ ligação, o alerta segue para a revisão como na 0018.
 
 ## Fase 5: Polimento
 
-- [ ] T090 a11y da linha do tempo e do backoffice novos (contraste, foco e teclado, movimento reduzido, texto alternativo): `app/web/src/operacao/`: conferência manual registrada no brief
-- [ ] T091 decisões da frente no brief e variáveis novas no exemplo de env: `specs/0019-operador-autonomo/`, `app/.env.example`: guard verde
+- [x] T090 a11y da linha do tempo e do backoffice novos (contraste, foco e teclado, movimento reduzido, texto alternativo): `app/web/src/operacao/`: conferência manual registrada no brief
+- [x] T091 decisões da frente no brief e variáveis novas no exemplo de env: `specs/0019-operador-autonomo/`, `app/.env.example`: guard verde
 
 ## Gates locais
 
-- [ ] T099 `node scripts/repo-guard.mjs` e `node scripts/prose-evals.mjs` exit 0, `npm --prefix app test` verde, bancada verde, critérios da spec item a item com evidência colada no commit
+- [x] T099 `node scripts/repo-guard.mjs` e `node scripts/prose-evals.mjs` exit 0, `npm --prefix app test` verde, bancada verde, critérios da spec item a item com evidência colada no commit

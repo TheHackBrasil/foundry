@@ -100,3 +100,32 @@ Consequências no código (T723 a T725):
 - DF-10 (27/11, RF17): o servidor registra o próprio webhook no agente da Retell ao subir (`URL_PUBLICA`); no PC, `npm run tunel` faz o mesmo com o túnel da Cloudflare. Cada ambiente usa o próprio agente.
 - DF-11 (27/11, T762): o operador espera a `ligacao_concluida` antes de encerrar a escada, com limite de 30 minutos se o aviso não chegar. A consulta por chave na Retell devolve desconhecido, e o fluxo leva o caso ao analista.
 - DF-12 (27/11, T762): o CDN da Retell serve a gravação como `binary/octet-stream`; o download aceita esse tipo só do host da Retell e confere os primeiros bytes de áudio antes de guardar.
+- DF-13 (28/11, spec 0019): o nível de autonomia é 0, 1 ou 2 (`OPERADOR_NIVEL_AUTONOMIA`, padrão 2, ajustável no banco pelo backoffice e valendo para casos acionados depois de salvar). Em qualquer nível ficam com uma pessoa: compromisso, alerta e número fora da lista.
+- DF-14 (28/11): a bancada achou um bug real. Resposta na mesma conversa da cobrança, mas citando outra nota, era gravada sem revisão; agora ela vai para a Revisão com o motivo `cita_outra_nota`.
+- DF-15 (28/11, 0020 RF1): a varredura proativa abre `pendencia_aberta` quando a previsão entra nas próximas `OPERADOR_VARREDURA_HORAS` (padrão 24, 0 desliga) sem status de entrega, e o operador assume. Só uma pendência por pedido.
+- DF-16 (28/11, 0020 RF3): e-mail espontâneo de endereço da agenda, sem cobrança casada, que cita a chave ou o número da nota segue o caminho da resposta à cobrança. Se aponta para mais de um pedido, não casa com nenhum.
+- DF-17 (28/11, 0020 RF6): o Assistente IA ganhou `consultar_operador` (o que o operador fez, com o motivo de cada decisão) e `acionar_operador`, que passa pela mesma rota e política do botão da Operação.
+- DF-18 (28/11, 0020 RF4 e RF7, 0019 RF11): os avisos ao analista usam `OPERADOR_EMAIL_ANALISTA` e `OPERADOR_HORA_RESUMO` (18h por padrão, fuso de Brasília), ambos ajustáveis no banco pelo cartão "Avisos ao analista" do backoffice; e-mail vazio desliga.
+- DF-19 (28/11, T040 a T042): a bancada roda seis cenários da transportadora simulada com Claude real (Opus decide, Haiku extrai) contra um gabarito e falha com exit 1 fora do gate de 70% de resolução sem humano e 5% de resolução errada. Rodada de entrega: 100% e 0%, custo médio estimado de R$ 0,76 por caso.
+- DF-20 (28/11): WhatsApp ficou fora desta entrega porque depende do app da Meta; a escada pula o degrau e registra o motivo, como na T798.
+- DF-21 (28/11, T090): `.op-painel-op-abrir` ganhou o antecessor `.op-painel-op` porque `main.tsx` importa `styles.css` depois de `App.tsx`, e o `.botao-sutil` ganhava o empate de especificidade; o botão media 36px em vez dos 44px pretendidos.
+
+## Acessibilidade (T090, 28/11)
+
+Conferência manual da linha do tempo nova, do painel "Operador hoje" e do
+backoffice novo, no código e no navegador (vite 5173, servidor 3000 e
+Postgres do `docker-compose.yml`, dados reais da seed):
+
+- Contraste: o texto novo usa só tokens da casa. Piores casos calculados:
+  `--text2` sobre `--surface` ≈ 5,9:1 no claro e ≈ 7,8:1 no escuro;
+  `--warn` da pílula ≈ 5,9:1 e ≈ 9,3:1. Todos acima de 4,5:1.
+- Foco e teclado: acordeões são `details`/`summary` nativos, abrem por
+  teclado (verificado: Enter abriu o painel e o anel `:focus-visible` de
+  2px apareceu). Rádios reais dentro de `label` com `role="radiogroup"`,
+  inputs com `htmlFor`/`id` e ajuda por `aria-describedby`. Botões
+  `<button type="button">` com alvo de 44px depois da correção do DF-21.
+- Movimento reduzido: nenhuma animação nova no diff; o `scrollIntoView`
+  do "Abrir caso" lê `prefers-reduced-motion` e usa `auto`.
+- Texto alternativo: nenhuma imagem nem ícone novo; a UI nova é só texto.
+- Achado e correção: o `min-height: 44px` de `.op-painel-op-abrir` não
+  se aplicava (DF-21); verificado 44px computado após a correção.
