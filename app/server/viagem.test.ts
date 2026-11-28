@@ -205,9 +205,11 @@ describe('spec 0020 RF33: envio agrupado por viagem', () => {
       solicitarPosicaoViagem(c.store, c.viagem.id, { remetente: remetenteLento, smtp: smtpTeste }),
     ]);
 
-    if (r1.status !== 'executada' || r2.status !== 'executada') throw new Error('preparacao da corrida falhou');
+    const executadas = [r1, r2].filter((r) => r.status === 'executada');
+    expect(executadas).toHaveLength(1);
+    expect([r1, r2].some((r) => r.status === 'erro' && r.motivo === 'envio_em_andamento')).toBe(true);
     expect(enviadas).toHaveLength(1);
-    expect([r1.ok, r2.ok].filter(Boolean)).toHaveLength(1);
+    expect(executadas.filter((r) => r.ok)).toHaveLength(1);
     for (const chave of [CHAVE_A, CHAVE_B]) {
       const eventos = await c.store.eventosDoPedido(chave);
       expect(eventos.filter((e) => e.tipo === 'cobranca_enviada')).toHaveLength(1);

@@ -353,13 +353,14 @@ export async function solicitacaoDaReferencia(
 }
 
 export type PreparacaoViagem =
-  | { status: 'erro'; motivo: 'viagem_nao_encontrada' | 'viagem_sem_cargas' }
+  | { status: 'erro'; motivo: 'viagem_nao_encontrada' | 'viagem_sem_cargas' | 'envio_em_andamento' }
   | {
       status: 'preparada';
       solicitacao: SolicitacaoViagem;
       criada: boolean;
       cobrancas: Cobranca[];
       cargas: Array<{ pedidoId: string; chaveNfe: string | null }>;
+      trava?: string;
     };
 
 // Prepara a solicitacao agrupada sem enviar nada: cria (ou reusa a aberta),
@@ -373,6 +374,7 @@ export async function prepararSolicitacaoViagem(
   store: LedgerStore,
   viagemId: string,
   expiraHoras: number,
+  opcoes: { travar?: boolean } = {},
 ): Promise<PreparacaoViagem> {
   const valor = new ValorStore(store.banco, store.workspace);
   const viagem = await valor.viagem(viagemId);
@@ -401,6 +403,28 @@ export async function prepararSolicitacaoViagem(
     }
   }
 
+  // Uma thread ja enviada tem recorte imutavel: carga que entra depois nao
+  // pode ser ligada a ela, senao responderia uma pergunta que nunca recebeu.
+  if (!criada && solicitacao.status === 'enviada') {
+    const ligadas = await valor.cargasDaSolicitacao(solicitacao.id);
+    const antes = ligadas.map((l) => l.pedidoId).sort().join('\n');
+    const agora = cargas.map((c) => c.pedidoId).sort().join('\n');
+    if (antes !== agora) {
+      await valor.encerrarSolicitacaoViagem(solicitacao.id);
+      const nova = await valor.criarSolicitacaoViagem(viagemId);
+      solicitacao = nova.solicitacao;
+      criada = nova.criada;
+    }
+  }
+
+  let trava: string | undefined;
+  if (opcoes.travar) {
+    trava = randomUUID();
+    const travada = await valor.adquirirTravaEnvioSolicitacao(solicitacao.id, trava);
+    if (!travada) return { status: 'erro', motivo: 'envio_em_andamento' };
+    solicitacao = travada;
+  }
+
   const contatoViagem = (await valor.contatosTransportadora(viagem.transportadoraId)).find((c) => c.canal === 'email' && !c.naoContatarIa) ?? null;
   const cobrancas: Cobranca[] = [];
   for (const carga of cargas) {
@@ -417,7 +441,7 @@ export async function prepararSolicitacaoViagem(
     }
     cobrancas.push(cobranca);
   }
-  return { status: 'preparada', solicitacao, criada, cobrancas, cargas };
+  return { status: 'preparada', solicitacao, criada, cobrancas, cargas, ...(trava ? { trava } : {}) };
 }
 
 export interface ResultadoEnvioViagem {
@@ -451,11 +475,15 @@ export async function enviarSolicitacaoViagem(
     agora?: Date;
     remetente?: Remetente | null;
     smtp?: SmtpConfig | null;
+    trava?: string;
+    cargasPreparadas?: readonly { pedidoId: string; chaveNfe: string | null }[];
   } = {},
 ): Promise<ResultadoEnvioViagem> {
   const valor = new ValorStore(store.banco, store.workspace);
-  const trava = randomUUID();
-  const travada = await valor.adquirirTravaEnvioSolicitacao(solicitacao.id, trava);
+  const trava = opcoes.trava ?? randomUUID();
+  const travada = opcoes.trava
+    ? ((await valor.solicitacaoViagem(solicitacao.id)) ?? undefined)
+    : await valor.adquirirTravaEnvioSolicitacao(solicitacao.id, trava);
   if (!travada) {
     const atual = (await valor.solicitacaoViagem(solicitacao.id)) ?? solicitacao;
     return {
@@ -520,9 +548,10 @@ export async function enviarSolicitacaoViagem(
     // O corpo usa exatamente o recorte autoritativo cobrado nesta tentativa.
     // Reler cargasDaViagem aqui misturaria uma carga associada depois da
     // preparacao: ela apareceria no e-mail sem cobranca, vinculo ou evento.
+    const preparadas = new Map((opcoes.cargasPreparadas ?? []).map((c) => [c.pedidoId, c.chaveNfe]));
     const cargasRecorte = cobrancasAtuais.map((c) => ({
       pedidoId: c.pedidoId,
-      chaveNfe: /^\d{44}$/.test(c.pedidoId) ? c.pedidoId : null,
+      chaveNfe: preparadas.get(c.pedidoId) ?? (/^\d{44}$/.test(c.pedidoId) ? c.pedidoId : null),
     }));
     const { assunto, corpo } = assuntoECorpoViagem(viagem, cargasRecorte);
     try {
@@ -591,7 +620,7 @@ export interface ResultadoSolicitacaoViagem {
 }
 
 export type SaidaSolicitacaoViagem =
-  | { status: 'erro'; motivo: 'viagem_nao_encontrada' | 'viagem_sem_cargas' }
+  | { status: 'erro'; motivo: 'viagem_nao_encontrada' | 'viagem_sem_cargas' | 'envio_em_andamento' }
   | ({ status: 'executada' } & ResultadoSolicitacaoViagem);
 
 // Fatia funcional da RF33: solicitar posicao de uma viagem inteira. Prepara
@@ -606,11 +635,13 @@ export async function solicitarPosicaoViagem(
     agora?: Date;
     remetente?: Remetente | null;
     smtp?: SmtpConfig | null;
+    trava?: string;
+    cargasPreparadas?: readonly { pedidoId: string; chaveNfe: string | null }[];
   } = {},
 ): Promise<SaidaSolicitacaoViagem> {
-  const prep = await prepararSolicitacaoViagem(store, viagemId, opcoes.expiraHoras ?? configCobrancaDoEnv().expiraHoras);
+  const prep = await prepararSolicitacaoViagem(store, viagemId, opcoes.expiraHoras ?? configCobrancaDoEnv().expiraHoras, { travar: true });
   if (prep.status === 'erro') return prep;
-  const envio = await enviarSolicitacaoViagem(store, prep.solicitacao, prep.cobrancas, opcoes);
+  const envio = await enviarSolicitacaoViagem(store, prep.solicitacao, prep.cobrancas, { ...opcoes, trava: prep.trava, cargasPreparadas: prep.cargas });
   return {
     status: 'executada',
     ok: envio.ok,
