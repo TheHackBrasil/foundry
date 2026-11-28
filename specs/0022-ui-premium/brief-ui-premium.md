@@ -53,3 +53,9 @@ Sem push, deploy, merge em main, contatos reais, credenciais em saída, dependê
 
 ## Decisões da frente
 
+- 2026-11-28: proveniência passou a ser contrato aditivo (`proveniencia`) separado de posse (`daSessao`). Dado de demonstração continua sintético mesmo quando está no workspace da sessão; seed público vira exemplo somente leitura.
+- 2026-11-28: o overflow foi corrigido na geometria dos grids e no conteúdo longo, sem remendo global de `overflow-x`. A gaveta móvel também saiu da área rolável.
+- 2026-11-28: primeiro uso ficou compacto por padrão e a demonstração mostra as cinco etapas reais do harness, com conclusão ligada a caso e evidências. Avançar, concluir ou resetar invalida fila, caso e revisão.
+- 2026-11-28: laboratório e assistente viraram rotas sob demanda com fallback de espaço estável e erro recuperável. O pacote inicial caiu de 864,35 kB minificado e 247,39 kB gzip para 706,09 kB e 202,11 kB gzip; laboratório e assistente ficaram em chunks separados.
+- 2026-11-28: movimento usa transform, opacity e stroke, com redução de movimento honrada. Não foram usados confetes, som nem métricas inventadas.
+
