@@ -247,7 +247,9 @@ export function BlocoCartoesDespacho({
                   className="a2ui-detalhe"
                   open={Boolean(a2uiAberto[chave]) || undefined}
                   onToggle={(e) =>
-                    setA2uiAberto((prev) => ({ ...prev, [chave]: e.currentTarget.open }))
+                    // ToggleEvent pode chegar com currentTarget já liberado no
+                    // navegador; target continua sendo o details que disparou.
+                    setA2uiAberto((prev) => ({ ...prev, [chave]: (e.target as HTMLDetailsElement).open }))
                   }
                 >
                   <summary>Surface A2UI auditável</summary>
