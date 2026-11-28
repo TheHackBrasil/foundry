@@ -159,6 +159,10 @@ ALTER TABLE solicitacoes_viagem ADD COLUMN IF NOT EXISTS envio_trava TEXT NULL;
 ALTER TABLE solicitacoes_viagem ADD COLUMN IF NOT EXISTS envio_trava_em TIMESTAMPTZ NULL;
 `;
 
+// Lease da trava persistida de envio. Cobre com folga o timeout SMTP real;
+// depois dele uma queda de processo destrava sozinha.
+const LEASE_TRAVA_SQL = `interval '15 minutes'`;
+
 function iso(v: unknown): string | null {
   if (v === null || v === undefined) return null;
   return v instanceof Date ? v.toISOString() : String(v);
@@ -591,7 +595,7 @@ export class ValorStore {
       `UPDATE solicitacoes_viagem SET envio_trava=$3,envio_trava_em=now()
        WHERE workspace_id=$1 AND id=$2
          AND status IN ('pendente','pendente_envio','enviada')
-         AND (envio_trava IS NULL OR envio_trava=$3 OR envio_trava_em < now() - interval '15 minutes')
+         AND (envio_trava IS NULL OR envio_trava=$3 OR envio_trava_em < now() - ${LEASE_TRAVA_SQL})
        RETURNING *`,
       [this.workspace, id, trava],
     );
@@ -609,12 +613,14 @@ export class ValorStore {
 
   // Confirmacao do envio agrupado na mesma tx dos eventos por carga. A trava
   // no WHERE impede que um lease expirado ou substituido confirme por engano
-  // a tentativa de outra execucao.
+  // a tentativa de outra execucao, e a barra em encerrada impede que a
+  // confirmacao ressuscite uma thread ja fechada: sem essa guarda ela voltava
+  // a enviada ao lado da thread nova aberta e estourava o indice parcial.
   async confirmarEnvioSolicitacao(id: number, trava: string): Promise<boolean> {
     const rows = await this.db.query(
       `UPDATE solicitacoes_viagem
        SET status='enviada',tentativas=tentativas+1,enviada_em=now(),motivo=NULL,envio_trava=NULL,envio_trava_em=NULL
-       WHERE workspace_id=$1 AND id=$2 AND envio_trava=$3 RETURNING id`,
+       WHERE workspace_id=$1 AND id=$2 AND envio_trava=$3 AND status <> 'encerrada' RETURNING id`,
       [this.workspace, id, trava],
     );
     return rows.length > 0;
@@ -633,8 +639,21 @@ export class ValorStore {
     return rows[0] ? paraSolicitacaoViagem(rows[0]) : null;
   }
 
-  async encerrarSolicitacaoViagem(id: number): Promise<boolean> {
-    return this.atualizarSolicitacaoViagem(id, { status: 'encerrada' });
+  // Encerramento da thread. Uma trava de envio com lease valido barra o
+  // fechamento por outra execucao: ha um SMTP em voo (ou um crash recente) e
+  // a confirmacao dele nao pode chegar numa thread ja morta. O dono da trava
+  // pode fechar na troca de thread; ao fechar, o token some e uma execucao
+  // zumbi nao confirma nem ressuscita a linha.
+  async encerrarSolicitacaoViagem(id: number, trava?: string): Promise<boolean> {
+    const rows = await this.db.query(
+      `UPDATE solicitacoes_viagem
+       SET status='encerrada',envio_trava=NULL,envio_trava_em=NULL
+       WHERE workspace_id=$1 AND id=$2
+         AND (envio_trava IS NULL OR envio_trava_em < now() - ${LEASE_TRAVA_SQL} OR envio_trava=$3)
+       RETURNING id`,
+      [this.workspace, id, trava ?? null],
+    );
+    return rows.length > 0;
   }
 
   // Segredo do Message-ID da thread; a primeira leitura grava e as seguintes

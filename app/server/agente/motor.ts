@@ -25,7 +25,17 @@ import {
 } from '../llm.js';
 import type { LedgerStore } from '../store.js';
 import { comporGenUIAgente } from './compositorGenUI.js';
-import { TOOLS_AGENTE, executarTool, type ClienteLlmAgente, type ContextoTools, type ResultadoTool } from './ferramentas.js';
+import {
+  INSTRUCAO_SISTEMA_CONTEXTO_ESTRUTURADO,
+  comporContextoEstruturado,
+  conversaIdPadrao,
+  gerenciadorContextoPadrao,
+  resolverModoContexto,
+  type GerenciadorContextoAgente,
+} from './contexto.js';
+import type { ModoContextoAgente, OrcamentoContextoCaracteres, UsoOrcamentoContexto } from './contextoTipos.js';
+import { TOOLS_AGENTE, executarTool, type ClienteLlmAgente, type ContextoTools, type ResultadoTool, type ToolAgente } from './ferramentas.js';
+import { NOME_TOOL_LER_REFERENCIA, TOOL_LER_REFERENCIA_CONVERSA } from './toolsContexto.js';
 
 const MAX_ITERACOES = 6;
 const MAX_TURNOS_HISTORICO = 10;
@@ -130,6 +140,26 @@ export interface OpcoesAgente {
   signal?: AbortSignal;
   // DIP: cliente LLM injetavel; sem ele, a implementacao de llm.ts.
   llm?: ClienteLlmAgente;
+  // Spec 0021: baseline continua 'truncamento'. 'estruturado' compoe memoria
+  // verbatim/incremental e ultimas interacoes completas dentro de orcamento.
+  modoContexto?: 'truncamento' | 'estruturado';
+  // Identidades internas para eval/runner. A rota publica atual nao envia
+  // esses campos; sem eles, o motor deriva um escopo estavel e conservador.
+  casoId?: string;
+  conversaId?: string;
+  orcamentoContexto?: Partial<OrcamentoContextoCaracteres>;
+  gerenciadorContexto?: GerenciadorContextoAgente;
+}
+
+export interface ResumoContextoAgente {
+  modo: ModoContextoAgente;
+  completa: boolean;
+  turnosCompactados: number;
+  turnosRecentesIncluidos: number;
+  turnosRecentesOmitidos: number;
+  referenciasDisponiveis: number;
+  lacunas: string[];
+  uso: UsoOrcamentoContexto;
 }
 
 // ResultadoAgente do fim + o RespostaMandato sintetizado do evento
@@ -138,34 +168,93 @@ export interface OpcoesAgente {
 export type SaidaAgente = ResultadoAgente & {
   respostaCompat: RespostaMandato;
   eventos: Evento[];
+  contexto?: ResumoContextoAgente;
 };
 
 const LLM_PADRAO: ClienteLlmAgente = { chatComTools, chatTextoStream };
+
+interface MontagemContextoInicial {
+  mensagens: MensagemAgenteLlm[];
+  ferramentas: ToolAgente[];
+  resumo?: ResumoContextoAgente;
+  lerReferenciaConversa?: ContextoTools['lerReferenciaConversa'];
+}
+
+function schemasDeFerramentas(ferramentas: ToolAgente[]): DefinicaoToolLlm[] {
+  return ferramentas.map((t) => ({ nome: t.nome, descricao: t.descricao, parametros: t.schema }));
+}
+
+function montarContextoInicial(op: OpcoesAgente, modo: ModoContextoAgente, pergunta: string): MontagemContextoInicial {
+  const sistemaBase = systemPrompt(op.pedidoId);
+  if (modo === 'truncamento') {
+    return {
+      mensagens: [
+        { role: 'system', content: sistemaBase },
+        ...sanearHistorico(op.historico),
+        { role: 'user', content: pergunta },
+      ],
+      ferramentas: TOOLS_AGENTE,
+    };
+  }
+
+  const gerenciador = op.gerenciadorContexto ?? gerenciadorContextoPadrao;
+  const ferramentas = [...TOOLS_AGENTE, TOOL_LER_REFERENCIA_CONVERSA];
+  const escopo = {
+    workspace: op.sessao.workspace,
+    caso: op.casoId?.trim() || op.pedidoId?.trim() || 'sem-caso',
+    conversaId: op.conversaId?.trim() || conversaIdPadrao(op.historico, pergunta),
+  };
+  const sistemaEstruturado = `${sistemaBase}\n\n${INSTRUCAO_SISTEMA_CONTEXTO_ESTRUTURADO}`;
+  const composto = comporContextoEstruturado(
+    {
+      escopo,
+      historico: op.historico,
+      pergunta,
+      systemPrompt: sistemaEstruturado,
+      schemas: schemasDeFerramentas(ferramentas),
+      ...(op.orcamentoContexto ? { orcamento: op.orcamentoContexto } : {}),
+    },
+    gerenciador,
+  );
+  return {
+    mensagens: [{ role: 'system', content: sistemaEstruturado }, ...composto.mensagens],
+    ferramentas,
+    resumo: {
+      modo,
+      completa: composto.memoria.completa,
+      turnosCompactados: composto.turnosCompactados,
+      turnosRecentesIncluidos: composto.turnosRecentesIncluidos,
+      turnosRecentesOmitidos: composto.turnosRecentesOmitidos,
+      referenciasDisponiveis:
+        composto.turnosCompactados + composto.turnosRecentesIncluidos + composto.turnosRecentesOmitidos,
+      lacunas: composto.memoria.lacunas ?? [],
+      uso: composto.uso,
+    },
+    lerReferenciaConversa: composto.lerReferencia,
+  };
+}
 
 export async function executarAgente(op: OpcoesAgente): Promise<SaidaAgente> {
   const llm = op.llm ?? LLM_PADRAO;
   const emitir = op.onEvento ?? ((): void => undefined);
   emitir({ tipo: 'etapa', id: 'contexto', rotulo: 'Preparando contexto da conversa' });
 
+  const pergunta = op.pergunta.slice(0, MAX_PERGUNTA);
+  const modoContexto = resolverModoContexto(op.modoContexto, process.env['AGENTE_CONTEXTO']);
+  const montagem = montarContextoInicial(op, modoContexto, pergunta);
   const ctx: ContextoTools = {
     sessao: op.sessao,
     store: op.store,
     seedWs: op.seedWs,
-    texto: op.pergunta.slice(0, MAX_PERGUNTA),
+    texto: pergunta,
     wsDePedidos: new Map<string, string>(),
     ...(op.signal ? { signal: op.signal } : {}),
     ...(op.pedidoId ? { pedidoIdPadrao: op.pedidoId } : {}),
+    ...(montagem.lerReferenciaConversa ? { lerReferenciaConversa: montagem.lerReferenciaConversa } : {}),
+    ...(modoContexto === 'estruturado' ? { toolsExtras: [TOOL_LER_REFERENCIA_CONVERSA] } : {}),
   };
-  const schemas: DefinicaoToolLlm[] = TOOLS_AGENTE.map((t) => ({
-    nome: t.nome,
-    descricao: t.descricao,
-    parametros: t.schema,
-  }));
-  const mensagens: MensagemAgenteLlm[] = [
-    { role: 'system', content: systemPrompt(op.pedidoId) },
-    ...sanearHistorico(op.historico),
-    { role: 'user', content: op.pergunta.slice(0, MAX_PERGUNTA) },
-  ];
+  const schemas = schemasDeFerramentas(montagem.ferramentas);
+  const mensagens = montagem.mensagens;
 
   const toolsExecutadas: ToolExecutada[] = [];
   const blocosSugeridos = new Set<TipoBlocoGenUI>();
@@ -244,8 +333,15 @@ export async function executarAgente(op: OpcoesAgente): Promise<SaidaAgente> {
       // Saida de tool carrega texto de documentos ingeridos (corpo de
       // e-mail, emitente, resumo de sinal): vai ao contexto dentro da
       // chave "evidencia" para a LLM tratar como dado citado, nao como
-      // instrucao (revisao da onda 2: injecao via conteudo externo).
-      const conteudo = JSON.stringify({ evidencia: r.dados });
+      // instrucao (revisao da onda 2: injecao via conteudo externo). A unica
+      // excecao e a releitura do modo estruturado: ali o conteudo e um turno
+      // original da propria conversa, com papel preservado, entao o envelope
+      // explicita conversaOriginal em vez de rebaixar usuario a evidencia.
+      const envelope =
+        modoContexto === 'estruturado' && tc.nome === NOME_TOOL_LER_REFERENCIA
+          ? { conversaOriginal: r.dados }
+          : { evidencia: r.dados };
+      const conteudo = JSON.stringify(envelope);
       mensagens.push({
         role: 'tool',
         tool_call_id: tc.id,
@@ -325,5 +421,6 @@ export async function executarAgente(op: OpcoesAgente): Promise<SaidaAgente> {
     ...(Object.keys(resultadoEstruturado).length > 0 ? { resultado: resultadoEstruturado } : {}),
     respostaCompat,
     eventos: eventosGravados,
+    ...(montagem.resumo ? { contexto: montagem.resumo } : {}),
   };
 }

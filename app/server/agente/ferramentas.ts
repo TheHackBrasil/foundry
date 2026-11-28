@@ -23,11 +23,12 @@ export async function executarTool(ctx: ContextoTools, nome: string, argsBrutos:
   if (ctx.signal?.aborted) {
     return erro('abortado', 'O pedido foi cancelado.', 'Cancelado');
   }
-  const tool = TOOLS_AGENTE.find((t) => t.nome === nome);
+  const disponiveis = [...TOOLS_AGENTE, ...(ctx.toolsExtras ?? [])];
+  const tool = disponiveis.find((t) => t.nome === nome);
   if (!tool) {
     return erro(
       'tool_desconhecida',
-      `A ferramenta "${nome}" nao existe. As disponiveis sao: ${TOOLS_AGENTE.map((t) => t.nome).join(', ')}.`,
+      `A ferramenta "${nome}" nao existe. As disponiveis sao: ${disponiveis.map((t) => t.nome).join(', ')}.`,
       `Ferramenta desconhecida: ${nome}`,
     );
   }

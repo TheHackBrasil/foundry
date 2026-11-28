@@ -31,3 +31,9 @@ Sem push, merge, deploy, contatos reais, banco de produção ou segredos. Não i
 
 ## Decisões da frente
 
+- 2026-11-28: a compactação é determinística e verbatim, sem chamada extra de LLM. A memória ancora só o prefixo compactado; turnos recentes continuam verbatim e também alimentam uma cópia efêmera para revogação imediata.
+- 2026-11-28: cache e referências ficam isolados por hash de workspace, caso e conversa. Mutação de prefixo invalida o agregado incremental; a leitura usa snapshot da montagem para não depender do cache mutável durante o loop.
+- 2026-11-28: o orçamento é em caracteres, com reservas explícitas para saída, resultados de tools e releituras. Se o mínimo não couber, o contexto vira aviso explícito com `completa: false`; quando há espaço, o aviso lista referências autorizadas.
+- 2026-11-28: `ler_referencia_conversa` existe apenas no modo estruturado. A resposta preserva o papel do turno em `conversaOriginal` e pagina recortes verbatim abaixo do teto genérico de saída de tool.
+- 2026-11-28: o default operacional continua `truncamento`. `estruturado` é candidato experimental por opção explícita ou `AGENTE_CONTEXTO=estruturado`, sem alterar o comportamento do baseline.
+

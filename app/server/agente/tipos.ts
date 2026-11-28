@@ -11,6 +11,7 @@ import type {
   RespostaChatTools,
 } from '../llm.js';
 import type { LedgerStore } from '../store.js';
+import type { LeituraReferenciaConversa } from './contextoTipos.js';
 
 export interface ContextoTools {
   sessao: LedgerStore;
@@ -28,6 +29,13 @@ export interface ContextoTools {
   // pedidoId -> workspaceId de cada resolucao bem sucedida: evita o
   // roundtrip wsDoPedido no compositor GenUI do fim do turno.
   wsDePedidos?: Map<string, string>;
+  // Modo estruturado (spec 0021): leitura de turno original limitada ao
+  // workspace/caso/conversa ja autorizados. Sem este callback, a tool de
+  // referencia recusa declaradamente em vez de improvisar acesso.
+  lerReferenciaConversa?: (referencia: string) => LeituraReferenciaConversa;
+  // Ferramentas habilitadas so nesta execucao. O registro estatico continua
+  // sendo o baseline; o modo truncamento nao recebe extras nem muda schemas.
+  toolsExtras?: ToolAgente[];
 }
 
 export interface ResultadoTool {
