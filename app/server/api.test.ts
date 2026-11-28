@@ -352,6 +352,39 @@ describe('ledger + api (PGlite)', () => {
     expect((retomar.json() as { codigo?: string }).codigo).toBe('aprovacao_revogada');
   });
 
+  it('POST /api/notificar exige operacaoId no fluxo editável e nova decisão usa nova operação', async () => {
+    const semOperacao = await app.inject({
+      method: 'POST',
+      url: '/api/notificar',
+      payload: { pedidoId: CHAVE, parte: 'transportadora', mensagem: 'texto editado com operação ausente' },
+    });
+    expect(semOperacao.statusCode).toBe(400);
+    expect((semOperacao.json() as { codigo?: string }).codigo).toBe('operacao_obrigatoria');
+
+    const operacaoId = 'op-teste-retry-sem-efeito';
+    const payload = { pedidoId: CHAVE, parte: 'cd', mensagem: 'texto editado para retry seguro', operacaoId };
+    const primeira = await app.inject({ method: 'POST', url: '/api/notificar', payload });
+    expect(primeira.statusCode).toBe(200);
+    expect((primeira.json() as { status?: string; motivo?: string }).status).toBe('nao_entregue');
+    expect((primeira.json() as { motivo?: string }).motivo).toBe('desligado');
+
+    const retry = await app.inject({ method: 'POST', url: '/api/notificar', payload });
+    expect(retry.statusCode).toBe(200);
+    expect((retry.json() as { repetida?: boolean }).repetida).toBe(true);
+    const recibos = (await store.eventosDoPedido(CHAVE)).filter(
+      (ev) => ev.tipo === 'notificacao' && (ev.payload as { operacaoId?: string }).operacaoId === operacaoId,
+    );
+    expect(recibos).toHaveLength(1);
+
+    const novaDecisao = await app.inject({
+      method: 'POST',
+      url: '/api/notificar',
+      payload: { ...payload, operacaoId: 'op-teste-retry-sem-efeito-nova' },
+    });
+    expect(novaDecisao.statusCode).toBe(200);
+    expect((novaDecisao.json() as { repetida?: boolean }).repetida).toBe(false);
+  });
+
   it('POST /api/notificar rejeita texto inválido e versão obsoleta', async () => {
     const proj = (await app.inject({ method: 'GET', url: `/api/pedidos/${CHAVE}` })).json() as {
       totalEventos: number;
@@ -360,7 +393,7 @@ describe('ledger + api (PGlite)', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/api/notificar',
-        payload: { pedidoId: CHAVE, parte: 'transportadora', mensagem },
+        payload: { pedidoId: CHAVE, parte: 'transportadora', mensagem, operacaoId: 'op-teste-texto-invalido' },
       });
       expect(res.statusCode).toBe(422);
     }
@@ -372,6 +405,7 @@ describe('ledger + api (PGlite)', () => {
         parte: 'transportadora',
         mensagem: 'texto válido',
         versao: Math.max(0, proj.totalEventos - 1),
+        operacaoId: 'op-teste-versao-invalida',
       },
     });
     expect(obsoleta.statusCode).toBe(409);

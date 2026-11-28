@@ -5,6 +5,7 @@ import type {
   StatusExecucaoTool,
   ViewSpecV2,
 } from '../../../../shared/model.ts';
+import { rotuloParte } from '../../format.ts';
 import type { ResultadoMandatoInterpretado } from '../../mandato.ts';
 import type { EtapaStreamGenUI } from '../PalcoGenUI.tsx';
 
@@ -48,7 +49,7 @@ export interface TurnoIA {
   erro: { mensagem: string; status: number; motivo?: string } | null;
 }
 
-export const PARTIDAS_DIVERGENTE: readonly PartidaSugerida[] = [
+const PARTIDAS_DIVERGENTE_BASE: readonly PartidaSugerida[] = [
   {
     icone: 'rota',
     comando: 'Qual o atraso real e quem é impactado?',
@@ -64,12 +65,26 @@ export const PARTIDAS_DIVERGENTE: readonly PartidaSugerida[] = [
     comando: 'Mostre a visão e as ações do Fiscal',
     apoio: 'Conflitos e fila do Fiscal',
   },
-  {
-    icone: 'despacho',
-    comando: 'Avise a transportadora sobre a divergência',
-    apoio: 'Rascunho revisável para envio',
-  },
 ];
+
+// A divergência não escolhe "transportadora" por convenção: a parte vem da
+// tarefa propagada no ledger. Sem parte endereçável, o botão diz que é um
+// encaminhamento assistido para preparar rascunho, nunca uma decisão ou envio.
+export function partidasDivergente(projecao: ProjecaoPedido | null): readonly PartidaSugerida[] {
+  const parte = projecao?.tarefas[0]?.parte;
+  const despacho: PartidaSugerida = parte
+    ? {
+        icone: 'despacho',
+        comando: `Prepare um rascunho para ${rotuloParte(parte)} sobre a divergência`,
+        apoio: 'Encaminhamento assistido: abre rascunho para revisão, sem decidir nem enviar',
+      }
+    : {
+        icone: 'despacho',
+        comando: 'Mostre os cartões de despacho disponíveis',
+        apoio: 'Encaminhamento assistido: só prepara revisão humana',
+      };
+  return [...PARTIDAS_DIVERGENTE_BASE, despacho];
+}
 
 export const PARTIDAS_CONSISTENTE: readonly PartidaSugerida[] = [
   {

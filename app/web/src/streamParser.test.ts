@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseEventoStream } from './apiOps.ts';
 import { acumularBlocoUnico } from './components/assistente/conversaUtils.ts';
 import type { BlocoGenUI } from '../../shared/model.ts';
+import { adaptarCartoesDespachoA2ui } from '../../shared/a2uiOperacional.ts';
 
 const json = (v: unknown): string => JSON.stringify(v);
 
@@ -33,6 +34,30 @@ describe('parser de eventos SSE do assistente', () => {
     ]) {
       expect(parseEventoStream(json({ tipo: 'bloco', bloco }))).toBeNull();
     }
+  });
+
+  it('aceita envelope A2UI válido vindo do servidor e rejeita surface adulterada', () => {
+    const base = {
+      id: 'despacho',
+      tipo: 'cartoes_despacho' as const,
+      titulo: 'Cartões de despacho',
+      partes: ['transportadora' as const],
+      rascunhos: [{ parte: 'transportadora' as const, campo: 'previsaoEntrega' as const, mensagemSugerida: 'texto', via: 'deterministico' as const }],
+    };
+    const a2ui = adaptarCartoesDespachoA2ui(base, { pedidoId: 'pedido-teste', versao: 3 });
+    const valido = { ...base, a2ui };
+    expect(parseEventoStream(json({ tipo: 'bloco', bloco: valido }))?.tipo).toBe('bloco');
+
+    const adulterado = structuredClone(valido);
+    const superficie = adulterado.a2ui.superficies[0]!;
+    const update = superficie.mensagens.find((m) => m['updateComponents'])!['updateComponents'] as { components: Array<Record<string, unknown>> };
+    update.components[0]!['html'] = '<script>alert(1)</script>';
+    expect(parseEventoStream(json({ tipo: 'bloco', bloco: adulterado }))).toBeNull();
+
+    const acaoErrada = structuredClone(valido);
+    const updateAcao = acaoErrada.a2ui.superficies[0]!.mensagens.find((m) => m['updateComponents'])!['updateComponents'] as { components: Array<Record<string, unknown>> };
+    ((updateAcao.components[0]!['onConfirm'] as { event: { name: string } }).event).name = 'abrirUrl';
+    expect(parseEventoStream(json({ tipo: 'bloco', bloco: acaoErrada }))).toBeNull();
   });
 
   it('evento repetido atualiza o card por identidade em vez de empilhar cópia', () => {

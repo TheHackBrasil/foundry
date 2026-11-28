@@ -11,6 +11,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { verificarCadeia } from '../shared/chain.js';
 import type { EventoStreamMandato, ResultadoAgente } from '../shared/model.js';
 import { docDataParaPayload, projetar } from '../shared/projection.js';
+import { validarMensagensA2uiOperacional } from '../shared/a2uiOperacional.js';
 import { comporGenUIAgente } from './agente/compositorGenUI.js';
 import { executarTool, resolverPedido, type ClienteLlmAgente, type ContextoTools } from './agente/ferramentas.js';
 import { executarAgente } from './agente/motor.js';
@@ -842,6 +843,10 @@ describe('motor do agente com LLM sequenciada (T313)', () => {
       });
       expect(saida.viewSpec?.layout).toBe('despacho');
       expect(tiposBloco(eventos)).toEqual(['cartoes_despacho', 'execucao_resultado', 'checklist_papel']);
+      const cartao = eventos.find((e) => e.tipo === 'bloco' && e.bloco.tipo === 'cartoes_despacho');
+      const a2ui = cartao?.tipo === 'bloco' && cartao.bloco.tipo === 'cartoes_despacho' ? cartao.bloco.a2ui : undefined;
+      expect(a2ui?.superficies.length).toBeGreaterThan(0);
+      expect(a2ui?.superficies.every((s) => validarMensagensA2uiOperacional(s.mensagens).ok)).toBe(true);
       expect(saida.eventos.map((e) => e.tipo)).toEqual(['notificacao', 'mandato']);
     });
 

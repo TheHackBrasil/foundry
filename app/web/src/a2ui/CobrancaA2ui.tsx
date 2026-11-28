@@ -1,17 +1,22 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { A2uiSurface, createComponentImplementation } from '@a2ui/react';
 import { Catalog, MessageProcessor } from '@a2ui/web_core';
 import { CommonSchemas } from '@a2ui/web_core/v1_0';
 import { z } from 'zod';
-import type { CampoVigiado, Parte } from '../../../shared/model.ts';
-import type { OpcoesNotificarDireto } from '../apiOps.ts';
-import { rotuloParte } from '../format.ts';
+import {
+  ACAO_A2UI_CONFIRMAR_COBRANCA,
+  validarMensagensA2uiOperacional,
+} from '../../../shared/a2uiOperacional.ts';
+import { CAMPOS_VIGIADOS, PARTES, type CampoVigiado, type Parte } from '../../../shared/model.ts';
+import { ErroNotificacaoNaoEntregue, motivoNaoEntregaSemEfeito, type OpcoesNotificarDireto } from '../apiOps.ts';
 
 const CobrancaApi = {
   name: 'CobrancaOperacional',
   schema: z.object({
     draft: CommonSchemas.DynamicString,
     recipient: CommonSchemas.DynamicString,
+    suggestedDraft: CommonSchemas.DynamicString,
+    surfaceKey: CommonSchemas.DynamicString,
     status: CommonSchemas.DynamicString,
     receipt: CommonSchemas.DynamicString,
     onConfirm: CommonSchemas.Action,
@@ -23,10 +28,21 @@ type AcaoCobranca = {
   context?: Record<string, unknown>;
 };
 
+function idHtmlSurface(surfaceKey: unknown): string {
+  return typeof surfaceKey === 'string' ? surfaceKey.replaceAll(/[^A-Za-z0-9:_-]/g, '-') : 'desconhecida';
+}
+
 const CobrancaDocumento = createComponentImplementation(CobrancaApi, ({ props }) => {
   const aprovado = props.status === 'registrado';
   const vazio = typeof props.draft !== 'string' || !props.draft.trim();
   const longo = typeof props.draft === 'string' && props.draft.length > 300;
+  const baseId = idHtmlSurface(props.surfaceKey);
+  const textareaId = `a2ui-draft-${baseId}`;
+  const ajudaId = `a2ui-draft-help-${baseId}`;
+  const externoMudou =
+    typeof props.suggestedDraft === 'string' &&
+    typeof props.draft === 'string' &&
+    props.suggestedDraft !== props.draft;
   return (
     <article className="despacho-card a2ui-cobranca" aria-label={`Cobrança A2UI para ${props.recipient}`}>
       <div className="domino-no-topo">
@@ -34,20 +50,25 @@ const CobrancaDocumento = createComponentImplementation(CobrancaApi, ({ props })
         <span className={aprovado ? 'pilula-ok' : 'pilula-sutil'}>{aprovado ? 'registrado' : 'revisão humana'}</span>
       </div>
       <div className="drawer-field">
-        <label htmlFor="a2ui-draft">Mensagem aprovada</label>
+        <label htmlFor={textareaId}>Mensagem aprovada</label>
         <textarea
-          id="a2ui-draft"
+          id={textareaId}
           className="despacho-textarea"
           value={props.draft ?? ''}
           onChange={(event) => props.setDraft(event.target.value)}
           disabled={aprovado || props.status === 'enviando'}
           aria-invalid={vazio || longo || undefined}
-          aria-describedby="a2ui-draft-help"
+          aria-describedby={ajudaId}
         />
-        <span id="a2ui-draft-help" className={longo ? 'pilula-erro' : 'meta'}>
+        <span id={ajudaId} className={longo ? 'pilula-erro' : 'meta'}>
           {(props.draft ?? '').length}/300 caracteres; o texto exato vai para a auditoria
         </span>
       </div>
+      {externoMudou && (
+        <p className="meta" role="note">
+          Os fatos do pedido mudaram fora deste formulário; seu rascunho local foi preservado.
+        </p>
+      )}
       {vazio && <p className="erro-campo">Escreva a mensagem antes de avisar.</p>}
       {longo && <p className="erro-campo">Reduza a mensagem para 300 caracteres.</p>}
       <div className="despacho-acoes">
@@ -72,137 +93,140 @@ const CobrancaDocumento = createComponentImplementation(CobrancaApi, ({ props })
 
 export const catalogoCobrancaOperacional = new Catalog('https://forseti.example/catalogs/operacao/v1', '1.0', [CobrancaDocumento], []);
 
-export function mensagensCobrancaA2ui(input: {
-  surfaceId: string;
-  parte: Parte;
-  campo?: CampoVigiado;
-  mensagem: string;
-  versao: number;
-  operacaoId: string;
-}) {
-  return [
-    { version: '1.0', createSurface: { surfaceId: input.surfaceId, catalogId: catalogoCobrancaOperacional.id } },
-    {
-      version: '1.0',
-      updateDataModel: {
-        surfaceId: input.surfaceId,
-        path: '/',
-        value: { draft: input.mensagem, recipient: rotuloParte(input.parte), status: 'rascunho', receipt: '', versaoAtual: input.versao },
-      },
-    },
-    {
-      version: '1.0',
-      updateComponents: {
-        surfaceId: input.surfaceId,
-        components: [
-          {
-            id: 'root',
-            component: 'CobrancaOperacional',
-            draft: { '@path': '/draft' },
-            recipient: { '@path': '/recipient' },
-            status: { '@path': '/status' },
-            receipt: { '@path': '/receipt' },
-            onConfirm: {
-              event: {
-                name: 'confirmarCobranca',
-                context: {
-                  draft: { '@path': '/draft' },
-                  parte: input.parte,
-                  ...(input.campo ? { campo: input.campo } : {}),
-                  versao: { '@path': '/versaoAtual' },
-                  operacaoId: input.operacaoId,
-                },
-              },
-            },
-          },
-        ],
-      },
-    },
-  ];
-}
-
 export function acaoCobrancaPermitida(acao: AcaoCobranca): boolean {
-  return acao.name === 'confirmarCobranca';
+  return acao.name === ACAO_A2UI_CONFIRMAR_COBRANCA;
 }
 
-export function CobrancaA2ui({
-  surfaceId,
-  parte,
-  campo,
-  mensagem,
-  versao,
-  aoNotificar,
-}: {
-  surfaceId: string;
-  parte: Parte;
-  campo?: CampoVigiado;
-  mensagem: string;
-  versao: number;
+// Reconciliação de stream: depois da criação, fatos e componentes podem ser
+// atualizados; /draft, /form, /status e /receipt são estado local do formulário
+// e nunca são reescritos por uma reemissão externa do mesmo bloco.
+export function mensagensA2uiParaProcessar(
+  mensagens: Array<Record<string, unknown>>,
+  surfaceJaExiste: boolean,
+): Array<Record<string, unknown>> {
+  const validacao = validarMensagensA2uiOperacional(mensagens);
+  if (!validacao.ok) throw new Error(validacao.erro);
+  if (!surfaceJaExiste) return mensagens;
+  return mensagens.filter((mensagem) => {
+    if (mensagem['createSurface']) return false;
+    const dados = mensagem['updateDataModel'] as { path?: unknown } | undefined;
+    if (!dados) return true;
+    return dados.path === '/facts';
+  });
+}
+
+function contextoValido(ctx: Record<string, unknown>): { parte: Parte; campo?: CampoVigiado; mensagem: string; versao: number; operacaoId: string } | null {
+  const parte = typeof ctx['parte'] === 'string' && (PARTES as readonly string[]).includes(ctx['parte']) ? (ctx['parte'] as Parte) : null;
+  const campoBruto = ctx['campo'];
+  const campo = typeof campoBruto === 'string' && (CAMPOS_VIGIADOS as readonly string[]).includes(campoBruto) ? (campoBruto as CampoVigiado) : undefined;
+  const mensagem = typeof ctx['draft'] === 'string' ? ctx['draft'] : '';
+  const versao = typeof ctx['versao'] === 'number' && Number.isInteger(ctx['versao']) && ctx['versao'] >= 0 ? ctx['versao'] : null;
+  const operacaoId = typeof ctx['operacaoId'] === 'string' && /^[A-Za-z0-9:_-]{8,80}$/.test(ctx['operacaoId']) ? ctx['operacaoId'] : null;
+  if (!parte || !mensagem.trim() || mensagem.length > 300 || versao === null || !operacaoId) return null;
+  return { parte, ...(campo ? { campo } : {}), mensagem, versao, operacaoId };
+}
+
+export interface SuperficieCobrancaA2uiProps {
+  superficie: {
+    surfaceId: string;
+    operacaoId: string;
+    mensagens: Array<Record<string, unknown>>;
+  } | undefined;
   aoNotificar: (parte: Parte, campo: CampoVigiado | undefined, opcoes: OpcoesNotificarDireto) => Promise<void>;
-}) {
-  const operacaoRef = useRef(`${surfaceId.replaceAll(/[^A-Za-z0-9]/g, '').slice(0, 18)}${Date.now().toString(36)}`.slice(0, 72));
+  // Edição explícita feita no cartão nativo antes de abrir a surface. É uma
+  // ação local do usuário, não uma atualização externa de fatos.
+  draftLocalEditado?: string;
+}
+
+export function CobrancaA2ui({ superficie, aoNotificar, draftLocalEditado }: SuperficieCobrancaA2uiProps) {
+  const surfaceId = superficie?.surfaceId ?? 'surface-ausente';
   const aoNotificarRef = useRef(aoNotificar);
   aoNotificarRef.current = aoNotificar;
-  const [erroInicial, setErroInicial] = useState<string | null>(null);
 
-  const processor = useMemo(() => {
+  const inicial = useMemo(() => {
+    if (!superficie) return { processor: null, erro: 'Surface A2UI não veio no bloco do servidor.' };
     const processador = new MessageProcessor([catalogoCobrancaOperacional], (acao: AcaoCobranca) => {
-      if (!acaoCobrancaPermitida(acao)) return;
+      const falhar = (texto: string) => {
+        processador.processMessages([
+          { version: '1.0', updateDataModel: { surfaceId, path: '/status', value: 'erro' } },
+          { version: '1.0', updateDataModel: { surfaceId, path: '/receipt', value: texto } },
+        ] as never);
+      };
+      if (!acaoCobrancaPermitida(acao)) {
+        falhar('Ação A2UI fora do catálogo foi bloqueada.');
+        return;
+      }
       const ctx = acao.context ?? {};
-      const draft = typeof ctx['draft'] === 'string' ? ctx['draft'] : '';
-      const parteCtx = ctx['parte'] as Parte;
-      const campoCtx = ctx['campo'] as CampoVigiado | undefined;
-      const operacaoId = typeof ctx['operacaoId'] === 'string' ? ctx['operacaoId'] : operacaoRef.current;
+      const valido = contextoValido(ctx);
+      if (!valido) {
+        falhar('Ação A2UI chegou sem texto, versão ou operação válidos.');
+        return;
+      }
       processador.processMessages([
         { version: '1.0', updateDataModel: { surfaceId, path: '/status', value: 'enviando' } },
-      ]);
-      void aoNotificarRef.current(parteCtx, campoCtx, {
-        mensagem: draft,
-        versao: typeof ctx['versao'] === 'number' ? ctx['versao'] : versao,
-        operacaoId,
+      ] as never);
+      const surfaceAtual = processador.getSurfaces().get(surfaceId);
+      const tentativa = typeof surfaceAtual?.dataModel.get('/retry') === 'number' ? (surfaceAtual.dataModel.get('/retry') as number) : 0;
+      const operacaoTentativa = tentativa > 0 ? `${valido.operacaoId}:r${tentativa}`.slice(0, 80) : valido.operacaoId;
+      void aoNotificarRef.current(valido.parte, valido.campo, {
+        mensagem: valido.mensagem,
+        versao: valido.versao,
+        operacaoId: operacaoTentativa,
       }).then(
         () => {
           processador.processMessages([
             { version: '1.0', updateDataModel: { surfaceId, path: '/status', value: 'registrado' } },
             { version: '1.0', updateDataModel: { surfaceId, path: '/receipt', value: 'Texto exato registrado na auditoria do pedido.' } },
-          ]);
+          ] as never);
         },
         (erro: unknown) => {
-          const texto = erro instanceof Error ? erro.message : 'Não foi possível avisar.';
-          processador.processMessages([
-            { version: '1.0', updateDataModel: { surfaceId, path: '/status', value: 'erro' } },
-            { version: '1.0', updateDataModel: { surfaceId, path: '/receipt', value: texto } },
-          ]);
+          if (erro instanceof ErroNotificacaoNaoEntregue && motivoNaoEntregaSemEfeito(erro.motivo)) {
+            processador.processMessages([
+              { version: '1.0', updateDataModel: { surfaceId, path: '/retry', value: tentativa + 1 } },
+            ] as never);
+            falhar(`${erro.message} Uma nova tentativa usará uma nova operação.`);
+            return;
+          }
+          falhar(erro instanceof Error ? erro.message : 'Não foi possível avisar.');
         },
       );
     }, { version: '1.0' });
     try {
-      processador.processMessages(
-        mensagensCobrancaA2ui({ surfaceId, parte, campo, mensagem, versao, operacaoId: operacaoRef.current }) as never,
-      );
+      const iniciais = mensagensA2uiParaProcessar(superficie.mensagens, false);
+      const erros = processador.processMessagesWithErrors(iniciais as never);
+      if (erros.length > 0) return { processor: null, erro: erros[0] ? JSON.stringify(erros[0]) : 'Surface A2UI inválida.' };
+      return { processor: processador, erro: null };
     } catch (erro) {
-      setErroInicial(erro instanceof Error ? erro.message : 'Surface A2UI inválida.');
+      return { processor: null, erro: erro instanceof Error ? erro.message : 'Surface A2UI inválida.' };
     }
-    return processador;
-    // A surface é estável por card/parte; atualizações externas chegam pelo efeito abaixo.
+    // A surface é estável por cartão/parte; reemissões entram no efeito abaixo.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [surfaceId]);
 
   useEffect(() => {
+    const processador = inicial.processor;
+    if (!processador || !superficie) return;
     try {
-      processor.processMessages([
-        { version: '1.0', updateDataModel: { surfaceId, path: '/draft', value: mensagem } },
-        { version: '1.0', updateDataModel: { surfaceId, path: '/versaoAtual', value: versao } },
-      ] as never);
+      const existente = processador.getSurfaces().has(surfaceId);
+      const atualizadas = mensagensA2uiParaProcessar(superficie.mensagens, existente);
+      processador.processMessagesWithErrors(atualizadas as never);
     } catch {
-      // Mensagem de atualização fora de ordem não derruba o card nativo.
+      // Mensagem inválida ou fora de ordem não derruba o cartão nativo nem o rascunho.
     }
-  }, [processor, surfaceId, mensagem, versao]);
+  }, [inicial.processor, superficie, surfaceId]);
 
-  if (erroInicial) {
-    return <p className="dica">Surface A2UI indisponível; use o cartão operacional nativo. {erroInicial}</p>;
+  useEffect(() => {
+    const processador = inicial.processor;
+    if (!processador || draftLocalEditado === undefined) return;
+    processador.processMessages([
+      { version: '1.0', updateDataModel: { surfaceId, path: '/draft', value: draftLocalEditado } },
+    ] as never);
+  }, [inicial.processor, surfaceId, draftLocalEditado]);
+
+  if (inicial.erro) {
+    return <p className="dica">Surface A2UI indisponível; use o cartão operacional nativo. {inicial.erro}</p>;
   }
-  const surface = processor.getSurfaces().get(surfaceId);
-  if (!surface) return <p className="dica">Surface A2UI ainda não foi criada.</p>;
+  const surface = inicial.processor?.getSurfaces().get(surfaceId);
+  if (!surface) return <p className="dica">Surface A2UI ainda não foi criada; use o cartão operacional nativo.</p>;
   return <A2uiSurface surface={surface} />;
 }

@@ -1,7 +1,7 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react';
 import type { AlvoFocoGenUI, CampoVigiado, Parte } from '../../shared/model.ts';
 import { ErroApi } from './api.ts';
-import { ancorarPedido, notificarDireto, type OpcoesNotificarDireto } from './apiOps.ts';
+import { ErroNotificacaoNaoEntregue, ancorarPedido, notificarDireto, type OpcoesNotificarDireto } from './apiOps.ts';
 import { Cabecalho } from './components/Cabecalho.tsx';
 import { DrawerAgenda } from './components/DrawerAgenda.tsx';
 import { DrawerAuditoria } from './components/DrawerAuditoria.tsx';
@@ -329,7 +329,7 @@ export function App() {
           ? rotuloMotivoNotificacao(res.motivo)
           : `Aviso não entregue para ${rotuloParte(parte)}.`;
         torre.anunciar(msg);
-        throw new Error(msg);
+        throw new ErroNotificacaoNaoEntregue(msg, res.motivo);
       }
       torre.anunciar(`Aviso enviado para ${rotuloParte(parte)}.`);
     },

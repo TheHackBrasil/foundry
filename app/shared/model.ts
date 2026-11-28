@@ -594,6 +594,18 @@ export type BlocoGenUI =
         mensagemSugerida: string;
         via: 'llm' | 'deterministico';
       }>;
+      // Mensagens A2UI 1.0 produzidas no servidor/shared a partir deste
+      // bloco. O renderer consome o envelope; não fabrica surface local.
+      a2ui?: {
+        catalogoId: string;
+        superficies: Array<{
+          surfaceId: string;
+          parte: Parte;
+          campo?: CampoVigiado;
+          operacaoId: string;
+          mensagens: Array<Record<string, unknown>>;
+        }>;
+      };
     }
   | {
       id: string;

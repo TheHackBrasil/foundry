@@ -23,6 +23,7 @@ import {
   type ViewSpecV2,
 } from '../shared/model.js';
 import { propagar, propagarTodas } from '../shared/rules.js';
+import { adaptarCartoesDespachoA2ui } from '../shared/a2uiOperacional.js';
 import { chatJson, llmConfigDoEnv } from './llm.js';
 
 const FONTES_SET = new Set<string>(FONTES_DOCUMENTO);
@@ -508,6 +509,19 @@ export function construirRascunhosDespacho(
   return lista.slice(0, 3);
 }
 
+type CartaoDespachoBase = Extract<BlocoGenUI, { tipo: 'cartoes_despacho' }>;
+
+function anexarA2uiDespacho(cartao: CartaoDespachoBase, proj: ProjecaoPedido): CartaoDespachoBase {
+  return {
+    ...cartao,
+    a2ui: adaptarCartoesDespachoA2ui(cartao, {
+      pedidoId: proj.pedido?.id ?? 'pedido-desconhecido',
+      versao: proj.totalEventos,
+      rotulosParte: ROTULO_PARTE,
+    }),
+  };
+}
+
 function gerarFollowUps(
   proj: ProjecaoPedido,
   divsPrioritarias: Divergencia[],
@@ -866,13 +880,16 @@ export function comporViewSpecV2Deterministico(
         severidade: severidadeResumo(proj, divs, opcoes),
         via: opcoes.resumoVia ?? 'deterministico',
       },
-      {
-        id: 'despacho',
-        tipo: 'cartoes_despacho',
-        titulo: 'Cartões de despacho',
-        partes: partesDespacho,
-        rascunhos,
-      },
+      anexarA2uiDespacho(
+        {
+          id: 'despacho',
+          tipo: 'cartoes_despacho',
+          titulo: 'Cartões de despacho',
+          partes: partesDespacho,
+          rascunhos,
+        },
+        proj,
+      ),
       opcoes.papel
         ? {
             id: `checklist-${opcoes.papel}`,
@@ -930,13 +947,13 @@ export function comporViewSpecV2Deterministico(
       });
 
       if (usarDespacho) {
-        blocos.push({
+        blocos.push(anexarA2uiDespacho({
           id: 'despacho',
           tipo: 'cartoes_despacho',
           titulo: 'Rascunhos de aviso operacional',
           partes: rascunhos.map((r) => r.parte),
           rascunhos,
-        });
+        }, proj));
       } else {
         blocos.push({
           id: 'domino',
@@ -1038,6 +1055,21 @@ export function comporViewSpecV2Deterministico(
       titulo: 'Linha do tempo causal',
       ...(campoFoco ?? divs[0]?.campo ? { campoFoco: campoFoco ?? divs[0]!.campo } : {}),
       incluirSinais: proj.sinais.length > 0,
+    });
+  }
+
+  // O recibo operacional não depende do stream que pediu a visão: se houver
+  // intenção aprovada (mesmo sem recibo) ou execução registrada, a projeção
+  // recompõe o bloco depois de reload/nova leitura da visão.
+  const temExecucao = opcoes.papel
+    ? proj.notificacoes.some((n) => n.parte === opcoes.papel) || proj.intencoesNotificacao.some((n) => n.parte === opcoes.papel)
+    : proj.notificacoes.length > 0 || proj.intencoesNotificacao.length > 0;
+  if (temExecucao && !blocos.some((b) => b.tipo === 'execucao_resultado')) {
+    blocos.push({
+      id: `execucao-${opcoes.papel ?? 'geral'}`,
+      tipo: 'execucao_resultado',
+      titulo: 'Execução e resultado',
+      ...(opcoes.papel ? { parte: opcoes.papel } : {}),
     });
   }
 

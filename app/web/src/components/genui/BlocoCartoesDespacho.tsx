@@ -14,7 +14,7 @@ import type {
   Parte,
   ProjecaoPedido,
 } from '../../../../shared/model.ts';
-import type { OpcoesNotificarDireto } from '../../apiOps.ts';
+import { ErroNotificacaoNaoEntregue, motivoNaoEntregaSemEfeito, type OpcoesNotificarDireto } from '../../apiOps.ts';
 import { CobrancaA2uiLazy } from '../../a2ui/lazy.ts';
 import {
   rotuloCampo,
@@ -94,6 +94,11 @@ export function BlocoCartoesDespacho({
       // deste ato, antes do recibo, continua usando o id anterior.
       delete operacoesRef.current[chave];
     } catch (err) {
+      if (err instanceof ErroNotificacaoNaoEntregue && motivoNaoEntregaSemEfeito(err.motivo)) {
+        // Falha com recibo de não efeito não prende a próxima decisão humana
+        // ao mesmo operacaoId; falha_envio continua conservadora.
+        delete operacoesRef.current[chave];
+      }
       const msg =
         err instanceof Error
           ? err.message
@@ -256,11 +261,8 @@ export function BlocoCartoesDespacho({
                   {a2uiAberto[chave] && !bloqueadoCanal && (
                     <Suspense fallback={<p className="meta" role="status">Carregando surface A2UI…</p>}>
                       <CobrancaA2uiLazy
-                        surfaceId={`cobranca-${bloco.id.replaceAll(/[^A-Za-z0-9]/g, '')}-${parte}`}
-                        parte={parte}
-                        campo={rascunho?.campo}
-                        mensagem={valorTexto}
-                        versao={projecao.totalEventos}
+                        superficie={bloco.a2ui?.superficies.find((s) => s.parte === parte)}
+                        draftLocalEditado={rascunhosEditados[chave]}
                         aoNotificar={(p, c, opcoes) => aoNotificar(p, c, opcoes)}
                       />
                     </Suspense>

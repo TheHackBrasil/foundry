@@ -16,6 +16,7 @@ import {
   type TipoBlocoGenUI,
   type ViewSpecV2,
 } from '../../shared/model.js';
+import { adaptarCartoesDespachoA2ui } from '../../shared/a2uiOperacional.js';
 import {
   NOTA_REGRA_CAMPO,
   ROTULO_CAMPO,
@@ -176,18 +177,26 @@ function sintetizarDespacho(proj: ProjecaoPedido, papel: Parte | undefined): Blo
   // Mesmo sem tarefa, o cartao da parte pedida abre editavel com a mensagem
   // generica do front: e a orientacao util em pedido consistente ou seed.
   if (rascunhos.length === 0 && !papel) return null;
-  return {
+  const partes = rascunhos.length > 0 ? rascunhos.map((r) => r.parte) : [papel!];
+  const base = {
     id: 'despacho',
-    tipo: 'cartoes_despacho',
+    tipo: 'cartoes_despacho' as const,
     titulo: 'Cartões de despacho',
-    partes: rascunhos.length > 0 ? rascunhos.map((r) => r.parte) : [papel!],
+    partes,
     rascunhos,
   };
+  const a2ui = adaptarCartoesDespachoA2ui(base, {
+    pedidoId: proj.pedido?.id ?? 'pedido-desconhecido',
+    versao: proj.totalEventos,
+    rotulosParte: ROTULO_PARTE,
+  });
+  return { ...base, a2ui };
 }
 
 function sintetizarExecucao(proj: ProjecaoPedido, parte: Parte | undefined): BlocoGenUI | null {
-  const existentes = parte ? proj.notificacoes.filter((n) => n.parte === parte) : proj.notificacoes;
-  if (existentes.length === 0) return null;
+  const recibos = parte ? proj.notificacoes.filter((n) => n.parte === parte) : proj.notificacoes;
+  const intencoes = parte ? proj.intencoesNotificacao.filter((n) => n.parte === parte) : proj.intencoesNotificacao;
+  if (recibos.length === 0 && intencoes.length === 0) return null;
   return {
     id: `execucao-${parte ?? 'geral'}`,
     tipo: 'execucao_resultado',

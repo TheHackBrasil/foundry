@@ -20,6 +20,7 @@ import {
   type TurnoConversa,
   type ViewSpecV2,
 } from '../../shared/model.ts';
+import { CATALOGO_A2UI_OPERACIONAL_ID, validarMensagensA2uiOperacional } from '../../shared/a2uiOperacional.ts';
 import {
   ErroApi,
   ErroMandatoApi,
@@ -32,6 +33,22 @@ export interface OpcoesNotificarDireto {
   mensagem?: string;
   versao?: number;
   operacaoId?: string;
+}
+
+export class ErroNotificacaoNaoEntregue extends Error {
+  readonly motivo?: string;
+  constructor(mensagem: string, motivo?: string) {
+    super(mensagem);
+    this.name = 'ErroNotificacaoNaoEntregue';
+    this.motivo = motivo;
+  }
+}
+
+// Estes motivos são recibo de não efeito: provedora desligada, agenda sem
+// contato/canal ou tarefa ausente. falha_envio fica fora porque o transporte
+// pode ter aceitado antes da queda; nesse caso retry exige decisão humana nova.
+export function motivoNaoEntregaSemEfeito(motivo: string | undefined): boolean {
+  return motivo === 'desligado' || motivo === 'sem_contato' || motivo === 'canal_incompativel' || motivo === 'sem_tarefa' || motivo === 'sem_parte';
 }
 
 export interface ResultadoNotificarDireto {
@@ -153,8 +170,21 @@ function blocoStreamValido(bloco: unknown): bloco is BlocoGenUI {
       );
     case 'simulador_interativo':
       return ehCampoStream(bloco['campoInicial']);
-    case 'cartoes_despacho':
-      return listaDe(bloco['partes'], ehParteStream) && Array.isArray(bloco['rascunhos']);
+    case 'cartoes_despacho': {
+      if (!listaDe(bloco['partes'], ehParteStream) || !Array.isArray(bloco['rascunhos'])) return false;
+      const a2ui = bloco['a2ui'];
+      if (a2ui === undefined) return true;
+      if (!ehObjeto(a2ui) || a2ui['catalogoId'] !== CATALOGO_A2UI_OPERACIONAL_ID || !Array.isArray(a2ui['superficies'])) return false;
+      const ids = new Set<string>();
+      for (const superficie of a2ui['superficies']) {
+        if (!ehObjeto(superficie) || typeof superficie['surfaceId'] !== 'string' || ids.has(superficie['surfaceId'])) return false;
+        if (!ehParteStream(superficie['parte']) || typeof superficie['operacaoId'] !== 'string') return false;
+        if (superficie['campo'] !== undefined && !ehCampoStream(superficie['campo'])) return false;
+        if (!validarMensagensA2uiOperacional(superficie['mensagens']).ok) return false;
+        ids.add(superficie['surfaceId']);
+      }
+      return true;
+    }
     case 'execucao_resultado':
       return bloco['parte'] === undefined || ehParteStream(bloco['parte']);
     case 'matriz_focada':
@@ -448,6 +478,18 @@ export function notificarDireto(
       ...(opcoes.versao !== undefined ? { versao: opcoes.versao } : {}),
       ...(opcoes.operacaoId !== undefined ? { operacaoId: opcoes.operacaoId } : {}),
     }),
+  });
+}
+
+export function revogarNotificacao(
+  pedidoId: string,
+  operacaoId: string,
+  motivo?: string,
+): Promise<{ ok: boolean; operacaoId: string; repetida?: boolean }> {
+  return pedirJsonOps('/api/notificar/revogar', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ pedidoId, operacaoId, ...(motivo ? { motivo } : {}) }),
   });
 }
 

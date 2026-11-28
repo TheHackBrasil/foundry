@@ -777,6 +777,12 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
     ) {
       return reply.code(400).send({ erro: 'operacaoId inválido' });
     }
+    if (mensagem !== undefined && operacaoBruta === undefined) {
+      return reply.code(400).send({
+        erro: 'operacaoId obrigatório no envio de texto editado',
+        codigo: 'operacao_obrigatoria',
+      });
+    }
     const pedidoId = pedidoIdBruto.trim();
     const parte = parteBruta as Parte;
     const campo = campoBruto as CampoVigiado | undefined;

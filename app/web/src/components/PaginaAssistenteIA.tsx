@@ -59,7 +59,7 @@ import { SeletorPedidoPopover } from './assistente/SeletorPedidoPopover.tsx';
 import { TextoAgente } from './assistente/TextoAgente.tsx';
 import {
   PARTIDAS_CONSISTENTE,
-  PARTIDAS_DIVERGENTE,
+  partidasDivergente,
   type PontoTela,
   type TipoPartida,
   type TurnoIA,
@@ -735,7 +735,7 @@ export function PaginaAssistenteIA({
   const qtdTarefas = dadosProjecao
     ? new Set(dadosProjecao.tarefas.map((t) => `${t.parte}|${t.titulo}`)).size
     : (pedidoAtual?.tarefas ?? 0);
-  const partidasAtivas = qtdDivergencias > 0 ? PARTIDAS_DIVERGENTE : PARTIDAS_CONSISTENTE;
+  const partidasAtivas = qtdDivergencias > 0 ? partidasDivergente(dadosProjecao) : PARTIDAS_CONSISTENTE;
 
   const estadoSuperficie: EstadoSuperficieIA = voz.ouvindo
     ? 'ouvindo'

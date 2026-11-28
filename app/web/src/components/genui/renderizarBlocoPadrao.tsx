@@ -25,6 +25,7 @@ export type BlocoPadrao = Exclude<
 
 export interface ContextoBlocoPadrao {
   projecao: ProjecaoPedido;
+  pedidoId: string;
   contatos: readonly Contato[];
   focoAtivo: AlvoFocoGenUI | null;
   aoAlternarFoco: AoAlternarFoco;
@@ -98,6 +99,7 @@ export function renderizarBlocoPadrao(
           bloco={bloco}
           indice={indice}
           projecao={ctx.projecao}
+          pedidoId={ctx.pedidoId}
         />
       );
 

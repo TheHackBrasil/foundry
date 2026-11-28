@@ -1,86 +1,126 @@
 import { describe, expect, it } from 'vitest';
-import { mensagensCobrancaA2ui } from './CobrancaA2ui.tsx';
+import { MessageProcessor } from '@a2ui/web_core';
+import {
+  ACAO_A2UI_CONFIRMAR_COBRANCA,
+  adaptarCartoesDespachoA2ui,
+  mensagensCobrancaOperacional,
+  validarMensagensA2uiOperacional,
+} from '../../../shared/a2uiOperacional.ts';
+import { acaoCobrancaPermitida, catalogoCobrancaOperacional, mensagensA2uiParaProcessar } from './CobrancaA2ui.tsx';
 
-describe('adaptador ViewSpec/cobrança para A2UI', () => {
-  it('emite surface estável, catálogo único e ação com versão dinâmica', () => {
-    const mensagens = mensagensCobrancaA2ui({
-      surfaceId: 'cobranca-teste-transportadora',
-      parte: 'transportadora',
-      campo: 'previsaoEntrega',
-      mensagem: 'texto aprovado',
-      versao: 12,
-      operacaoId: 'operacao-teste-001',
-    }) as Array<Record<string, unknown>>;
-    expect(mensagens.map((m) => m['version'])).toEqual(['1.0', '1.0', '1.0']);
-    const componentes = (mensagens[2]!['updateComponents'] as { components: Array<Record<string, unknown>> }).components;
+const BASE = {
+  surfaceId: 'cobranca-teste-transportadora',
+  pedidoId: '35260123456789000123550010000000011000000019',
+  parte: 'transportadora' as const,
+  campo: 'previsaoEntrega' as const,
+  mensagem: 'texto aprovado',
+  recipient: 'Transportadora',
+  versao: 12,
+  operacaoId: 'operacao-teste-001',
+};
+
+describe('adaptador servidor/shared ViewSpec-cobrança para A2UI', () => {
+  it('emite surface estável, fatos separados do formulário e ação com versão dinâmica', () => {
+    const mensagens = mensagensCobrancaOperacional(BASE) as Array<Record<string, unknown>>;
+    expect(mensagens.map((m) => m['version'])).toEqual(['1.0', '1.0', '1.0', '1.0', '1.0', '1.0', '1.0']);
+    const fatos = (mensagens[1]!['updateDataModel'] as { path: string; value: Record<string, unknown> });
+    expect(fatos.path).toBe('/facts');
+    expect(fatos.value['suggestedDraft']).toBe('texto aprovado');
+    expect(fatos.value['versaoAtual']).toBe(12);
+    expect((mensagens[3]!['updateDataModel'] as { path: string }).path).toBe('/draft');
+    const componentes = (mensagens[6]!['updateComponents'] as { components: Array<Record<string, unknown>> }).components;
     expect(componentes).toHaveLength(1);
     expect(componentes[0]!['component']).toBe('CobrancaOperacional');
+    expect(componentes[0]!['surfaceKey']).toEqual({ '@path': '/facts/surfaceId' });
     expect(JSON.stringify(componentes[0])).not.toContain('<script');
     const evento = (componentes[0]!['onConfirm'] as { event: { name: string; context: Record<string, unknown> } }).event;
-    expect(evento.name).toBe('confirmarCobranca');
+    expect(evento.name).toBe(ACAO_A2UI_CONFIRMAR_COBRANCA);
     expect(evento.context['operacaoId']).toBe('operacao-teste-001');
-    expect(evento.context['versao']).toEqual({ '@path': '/versaoAtual' });
+    expect(evento.context['versao']).toEqual({ '@path': '/facts/versaoAtual' });
+    expect(validarMensagensA2uiOperacional(mensagens)).toEqual({ ok: true });
+  });
+
+  it('adapta o bloco cartoes_despacho com uma surface por parte e operacaoId determinístico', () => {
+    const envelope = adaptarCartoesDespachoA2ui(
+      {
+        id: 'despacho',
+        tipo: 'cartoes_despacho',
+        titulo: 'Cartões de despacho',
+        partes: ['transportadora', 'cd'],
+        rascunhos: [
+          { parte: 'transportadora', campo: 'previsaoEntrega', mensagemSugerida: 'Transportadora, confirme.', via: 'deterministico' },
+          { parte: 'cd', campo: 'previsaoEntrega', mensagemSugerida: 'CD, confirme.', via: 'deterministico' },
+        ],
+      },
+      { pedidoId: BASE.pedidoId, versao: 12, rotulosParte: { transportadora: 'Transportadora', cd: 'CD' } },
+    );
+    expect(envelope.superficies.map((s) => s.parte)).toEqual(['transportadora', 'cd']);
+    expect(new Set(envelope.superficies.map((s) => s.surfaceId)).size).toBe(2);
+    expect(new Set(envelope.superficies.map((s) => s.operacaoId)).size).toBe(2);
+    expect(envelope.superficies.every((s) => validarMensagensA2uiOperacional(s.mensagens).ok)).toBe(true);
   });
 });
 
-describe('segurança do catálogo A2UI restrito', () => {
+describe('fronteira segura do renderer A2UI', () => {
   it('processa a surface válida sem erro do renderer', async () => {
-    const { MessageProcessor } = await import('@a2ui/web_core');
-    const { catalogoCobrancaOperacional } = await import('./CobrancaA2ui.tsx');
     const processador = new MessageProcessor([catalogoCobrancaOperacional], undefined, { version: '1.0' });
-    const erros = processador.processMessagesWithErrors(mensagensCobrancaA2ui({
-      surfaceId: 'seg-valida',
-      parte: 'transportadora',
-      mensagem: 'texto',
-      versao: 1,
-      operacaoId: 'operacao-seg-001',
-    }) as never);
+    const erros = processador.processMessagesWithErrors(mensagensCobrancaOperacional(BASE) as never);
     expect(erros).toEqual([]);
+    expect(processador.getSurfaces().get(BASE.surfaceId)?.dataModel.get('/draft')).toBe('texto aprovado');
   });
 
-  it('rejeita componente fora do catálogo e payload com HTML/URL de efeito', async () => {
-    const { MessageProcessor } = await import('@a2ui/web_core');
-    const { catalogoCobrancaOperacional } = await import('./CobrancaA2ui.tsx');
+  it('atualização externa muda fatos, mas nunca reescreve o rascunho editado', async () => {
     const processador = new MessageProcessor([catalogoCobrancaOperacional], undefined, { version: '1.0' });
-    processador.processMessagesWithErrors([
-      { version: '1.0', createSurface: { surfaceId: 'seg-maliciosa', catalogId: catalogoCobrancaOperacional.id } },
-    ] as never);
-    const erros = processador.processMessagesWithErrors([
-      {
-        version: '1.0',
-        updateComponents: {
-          surfaceId: 'seg-maliciosa',
-          components: [
-            { id: 'evil-html', component: 'HtmlLivre', html: '<script>alert(1)</script>' },
-            { id: 'evil-url', component: 'CobrancaOperacional', url: 'javascript:alert(1)', draft: 'x', recipient: 'x', status: 'x', receipt: '', onConfirm: { event: { name: 'confirmarCobranca' } } },
-          ],
-        },
-      },
-    ] as never);
-    expect(erros.length).toBeGreaterThan(0);
-    expect(processador.getSurfaces().get('seg-maliciosa')?.componentsModel.get('evil-html')).toBeUndefined();
+    const iniciais = mensagensCobrancaOperacional(BASE) as Array<Record<string, unknown>>;
+    processador.processMessages(iniciais as never);
+    const surface = processador.getSurfaces().get(BASE.surfaceId)!;
+    surface.dataModel.set('/draft', 'edição humana que não pode sumir');
+
+    const reemitidas = structuredClone(iniciais);
+    for (const mensagem of reemitidas) {
+      const dados = mensagem['updateDataModel'] as { path?: string; value?: unknown } | undefined;
+      if (dados?.path === '/facts' && typeof dados.value === 'object' && dados.value !== null) {
+        (dados.value as Record<string, unknown>)['suggestedDraft'] = 'novo fato sugerido';
+      }
+      if (dados?.path === '/draft') dados.value = 'novo fato sugerido';
+    }
+    const filtradas = mensagensA2uiParaProcessar(reemitidas, true);
+    expect(filtradas.some((m) => (m['updateDataModel'] as { path?: string } | undefined)?.path === '/draft')).toBe(false);
+    processador.processMessages(filtradas as never);
+    expect(surface.dataModel.get('/draft')).toBe('edição humana que não pode sumir');
+    expect((surface.dataModel.get('/facts') as Record<string, unknown>)['suggestedDraft']).toBe('novo fato sugerido');
   });
 
-  it('ignora ação fora da lista e o adaptador não carrega HTML/JS/URL/ferramenta arbitrária', async () => {
-    const { acaoCobrancaPermitida } = await import('./CobrancaA2ui.tsx');
-    expect(acaoCobrancaPermitida({ name: 'confirmarCobranca' })).toBe(true);
+  it('rejeita mensagem fora do catálogo, ação desconhecida e payload com HTML/URL/ferramenta', async () => {
+    const base = mensagensCobrancaOperacional(BASE) as Array<Record<string, unknown>>;
+    const maliciosa = structuredClone(base);
+    const update = maliciosa.find((m) => m['updateComponents'])!['updateComponents'] as { components: Array<Record<string, unknown>> };
+    update.components[0]!['component'] = 'HtmlLivre';
+    update.components[0]!['html'] = '<script>alert(1)</script>';
+    expect(validarMensagensA2uiOperacional(maliciosa).ok).toBe(false);
+
+    const acaoErrada = structuredClone(base);
+    const updateAcao = acaoErrada.find((m) => m['updateComponents'])!['updateComponents'] as { components: Array<Record<string, unknown>> };
+    ((updateAcao.components[0]!['onConfirm'] as { event: { name: string } }).event).name = 'executarFerramenta';
+    expect(validarMensagensA2uiOperacional(acaoErrada).ok).toBe(false);
+
+    const urlErrada = structuredClone(base);
+    const updateUrl = urlErrada.find((m) => m['updateComponents'])!['updateComponents'] as { components: Array<Record<string, unknown>> };
+    updateUrl.components[0]!['url'] = 'javascript:alert(1)';
+    expect(validarMensagensA2uiOperacional(urlErrada).ok).toBe(false);
+  });
+
+  it('ignora ação fora da lista e o adaptador não carrega HTML/JS/URL/ferramenta arbitrária', () => {
+    expect(acaoCobrancaPermitida({ name: ACAO_A2UI_CONFIRMAR_COBRANCA })).toBe(true);
     for (const nome of ['abrirUrl', 'executarFerramenta', 'eval', 'enviarSemRevisao']) {
       expect(acaoCobrancaPermitida({ name: nome })).toBe(false);
     }
-    const mensagens = mensagensCobrancaA2ui({
-      surfaceId: 'seg-contrato',
-      parte: 'transportadora',
-      mensagem: '<img src=x onerror=alert(1)>',
-      versao: 1,
-      operacaoId: 'operacao-seg-002',
-    });
+    const mensagens = mensagensCobrancaOperacional({ ...BASE, mensagem: '<img src=x onerror=alert(1)>' });
     const serializado = JSON.stringify(mensagens);
     expect(serializado).not.toContain('javascript:');
     expect(serializado).not.toContain('callAgentFunction');
     expect(serializado).not.toContain('executarFerramenta');
-    // O texto é dado de formulário, nunca markup executável: o componente o
-    // liga a textarea.value; não existe prop html/url no catálogo.
-    const componente = (mensagens[2] as never as { updateComponents: { components: Array<Record<string, unknown>> } }).updateComponents.components[0]!;
+    const componente = (mensagens[6] as never as { updateComponents: { components: Array<Record<string, unknown>> } }).updateComponents.components[0]!;
     expect(componente['html']).toBeUndefined();
     expect(componente['url']).toBeUndefined();
     expect(componente['tool']).toBeUndefined();

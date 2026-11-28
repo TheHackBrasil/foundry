@@ -1,12 +1,15 @@
 import type { BlocoGenUI, IntencaoNotificacao, Notificacao, ProjecaoPedido } from '../../../../shared/model.ts';
+import { useState } from 'react';
 import { formatarMomento, rotuloCanalContato, rotuloMotivoNotificacao, rotuloParte } from '../../format.ts';
 import { IconeAviso, IconeErro, IconeOk } from '../icones.tsx';
 import { estiloEntradaBloco } from './helpers.ts';
+import { revogarNotificacao } from '../../apiOps.ts';
 
 export interface BlocoExecucaoResultadoProps {
   bloco: Extract<BlocoGenUI, { tipo: 'execucao_resultado' }>;
   indice: number;
   projecao: ProjecaoPedido;
+  pedidoId: string;
 }
 
 function estadoDa(n: Notificacao): { rotulo: string; classe: string; icone: 'ok' | 'aviso' | 'erro' } {
@@ -17,7 +20,30 @@ function estadoDa(n: Notificacao): { rotulo: string; classe: string; icone: 'ok'
 
 // Recibo persistente da execução: nasce só da projecao do ledger, entao um
 // reload remonta o mesmo card sem depender de estado volatil do stream.
-export function BlocoExecucaoResultado({ bloco, indice, projecao }: BlocoExecucaoResultadoProps) {
+export function BlocoExecucaoResultado({ bloco, indice, projecao, pedidoId }: BlocoExecucaoResultadoProps) {
+  const [revogando, setRevogando] = useState<Record<string, boolean>>({});
+  const [revogadasLocal, setRevogadasLocal] = useState<Record<string, boolean>>({});
+  const [errosRevogacao, setErrosRevogacao] = useState<Record<string, string>>({});
+
+  async function revogar(i: IntencaoNotificacao) {
+    setRevogando((prev) => ({ ...prev, [i.operacaoId]: true }));
+    setErrosRevogacao((prev) => {
+      const copia = { ...prev };
+      delete copia[i.operacaoId];
+      return copia;
+    });
+    try {
+      await revogarNotificacao(pedidoId, i.operacaoId, 'revogado pelo analista no card de execução');
+      setRevogadasLocal((prev) => ({ ...prev, [i.operacaoId]: true }));
+    } catch (erro) {
+      setErrosRevogacao((prev) => ({
+        ...prev,
+        [i.operacaoId]: erro instanceof Error ? erro.message : 'Não foi possível revogar.',
+      }));
+    } finally {
+      setRevogando((prev) => ({ ...prev, [i.operacaoId]: false }));
+    }
+  }
   const notificacoes = projecao.notificacoes
     .filter((n) => !bloco.parte || n.parte === bloco.parte)
     .slice(-4)
@@ -65,6 +91,19 @@ export function BlocoExecucaoResultado({ bloco, indice, projecao }: BlocoExecuca
                   <p>{i.mensagem}</p>
                 </details>
                 <p className="meta mono">operação {i.operacaoId}</p>
+                {i.estado !== 'revogada' && !revogadasLocal[i.operacaoId] ? (
+                  <button
+                    type="button"
+                    className="botao-sutil"
+                    disabled={revogando[i.operacaoId]}
+                    onClick={() => void revogar(i)}
+                  >
+                    {revogando[i.operacaoId] ? 'Revogando…' : 'Revogar intenção pendente'}
+                  </button>
+                ) : (
+                  <span className="pilula-erro">revogada</span>
+                )}
+                {errosRevogacao[i.operacaoId] && <p className="erro-campo">{errosRevogacao[i.operacaoId]}</p>}
               </li>
             );
           })}
