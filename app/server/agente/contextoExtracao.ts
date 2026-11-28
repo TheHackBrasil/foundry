@@ -152,15 +152,18 @@ function topicoDe(texto: string): string {
   return [...new Set(tokens)].sort().slice(0, 10).join('|');
 }
 
-function novoItem(
-  tipo: string,
-  turno: TurnoIndexadoConversa,
-  trecho: string,
-  seq: number,
-  fonte: FonteMemoria,
-  estado: string,
-  revogadora: TipoRevogacao = 'nao',
-): ItemMemoriaInterno {
+interface NovoItemMemoria {
+  tipo: string;
+  turno: TurnoIndexadoConversa;
+  trecho: string;
+  seq: number;
+  fonte: FonteMemoria;
+  estado: string;
+  revogadora?: TipoRevogacao;
+}
+
+function novoItem(params: NovoItemMemoria): ItemMemoriaInterno {
+  const { tipo, turno, trecho, seq, fonte, estado } = params;
   return {
     id: `${tipo}-t${turno.indice}-${seq}-${hashCurto(`${tipo}|${turno.indice}|${seq}|${trecho}`, 8)}`,
     texto: trecho,
@@ -171,7 +174,7 @@ function novoItem(
     estado,
     turno: turno.indice,
     topico: topicoDe(trecho),
-    revogadora,
+    revogadora: params.revogadora ?? 'nao',
   };
 }
 
@@ -189,26 +192,26 @@ export function extrairTurno(turno: TurnoIndexadoConversa, objetivoInicial = fal
     const fonte: FonteMemoria = ehCitacaoExterna(norm, falaDiretaDoUsuario) ? 'evidencia_citada' : turno.papel;
     if (fonte === 'usuario') {
       if (instrucaoDireta) {
-        extraido.restricoes.push(novoItem('restricao', turno, trecho, seq, fonte, 'ativa', revogadora));
+        extraido.restricoes.push(novoItem({ tipo: 'restricao', turno, trecho, seq, fonte, estado: 'ativa', revogadora }));
       }
       if (mudancaAlvo) {
-        extraido.objetivos.push(novoItem('objetivo', turno, trecho, seq, fonte, 'mudanca_alvo'));
+        extraido.objetivos.push(novoItem({ tipo: 'objetivo', turno, trecho, seq, fonte, estado: 'mudanca_alvo' }));
       } else if (objetivoDireto) {
-        extraido.objetivos.push(novoItem('objetivo', turno, trecho, seq, fonte, 'ativa'));
+        extraido.objetivos.push(novoItem({ tipo: 'objetivo', turno, trecho, seq, fonte, estado: 'ativa' }));
       }
     }
     if (ehPromessaOuPrazo(norm)) {
-      extraido.promessasPrazos.push(novoItem('promessa_prazo', turno, trecho, seq, fonte, 'aberta'));
+      extraido.promessasPrazos.push(novoItem({ tipo: 'promessa_prazo', turno, trecho, seq, fonte, estado: 'aberta' }));
     }
     if (ehContradicao(norm)) {
-      extraido.contradicoes.push(novoItem('contradicao', turno, trecho, seq, fonte, 'aberta'));
+      extraido.contradicoes.push(novoItem({ tipo: 'contradicao', turno, trecho, seq, fonte, estado: 'aberta' }));
     }
     if (ehPendencia(trecho, norm)) {
-      extraido.pendencias.push(novoItem('pendencia', turno, trecho, seq, fonte, 'aberta'));
+      extraido.pendencias.push(novoItem({ tipo: 'pendencia', turno, trecho, seq, fonte, estado: 'aberta' }));
     }
   });
   if (objetivoInicial && turno.papel === 'usuario' && extraido.objetivos.length === 0) {
-    extraido.objetivos.push(novoItem('objetivo', turno, turno.texto, 0, 'usuario', 'ativa'));
+    extraido.objetivos.push(novoItem({ tipo: 'objetivo', turno, trecho: turno.texto, seq: 0, fonte: 'usuario', estado: 'ativa' }));
   }
   return extraido;
 }

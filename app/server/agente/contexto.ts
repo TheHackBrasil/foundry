@@ -139,24 +139,26 @@ function itemDeInteracao(turno: TurnoIndexadoConversa): ItemMemoria {
   };
 }
 
-function memoriaPublica(
-  escopo: EscopoMemoria,
-  extracao: ExtracaoMemoria,
-  compactados: TurnoIndexadoConversa[],
-  recentes: TurnoIndexadoConversa[],
-): MemoriaAgente {
+interface EntradaMemoriaPublica {
+  escopo: EscopoMemoria;
+  extracao: ExtracaoMemoria;
+  compactados: TurnoIndexadoConversa[];
+  recentes: TurnoIndexadoConversa[];
+}
+
+function memoriaPublica(entrada: EntradaMemoriaPublica): MemoriaAgente {
   return {
     formato: FORMATO_MEMORIA_AGENTE,
-    workspace: escopo.workspace,
-    caso: escopo.caso,
-    conversaId: escopo.conversaId,
-    objetivos: extracao.objetivos.map(itemPublico),
-    restricoes: extracao.restricoes.map(itemPublico),
-    pendencias: extracao.pendencias.map(itemPublico),
-    promessasPrazos: extracao.promessasPrazos.map(itemPublico),
-    contradicoes: extracao.contradicoes.map(itemPublico),
-    referencias: compactados.map(itemDeReferencia),
-    ultimasInteracoes: recentes.map(itemDeInteracao),
+    workspace: entrada.escopo.workspace,
+    caso: entrada.escopo.caso,
+    conversaId: entrada.escopo.conversaId,
+    objetivos: entrada.extracao.objetivos.map(itemPublico),
+    restricoes: entrada.extracao.restricoes.map(itemPublico),
+    pendencias: entrada.extracao.pendencias.map(itemPublico),
+    promessasPrazos: entrada.extracao.promessasPrazos.map(itemPublico),
+    contradicoes: entrada.extracao.contradicoes.map(itemPublico),
+    referencias: entrada.compactados.map(itemDeReferencia),
+    ultimasInteracoes: entrada.recentes.map(itemDeInteracao),
     completa: true,
   };
 }
@@ -253,7 +255,7 @@ export class GerenciadorContextoAgente {
     }
     return {
       escopo,
-      memoria: memoriaPublica(escopo, extracaoVisivel, compactados, recentes),
+      memoria: memoriaPublica({ escopo, extracao: extracaoVisivel, compactados, recentes }),
       turnosRecentes: recentes,
       turnosCompactados: corte,
       referenciasOriginais: new Map(entrada.referencias),
