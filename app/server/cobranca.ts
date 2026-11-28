@@ -517,8 +517,14 @@ export async function enviarSolicitacaoViagem(
     // Gravado antes do envio (T712): resposta a um envio que saiu e nao foi
     // confirmado ainda casa na thread.
     await valor.atualizarSolicitacaoViagem(solicitacao.id, { messageId });
-    const cargas = await valor.cargasDaViagem(travada.viagemId);
-    const { assunto, corpo } = assuntoECorpoViagem(viagem, cargas);
+    // O corpo usa exatamente o recorte autoritativo cobrado nesta tentativa.
+    // Reler cargasDaViagem aqui misturaria uma carga associada depois da
+    // preparacao: ela apareceria no e-mail sem cobranca, vinculo ou evento.
+    const cargasRecorte = cobrancasAtuais.map((c) => ({
+      pedidoId: c.pedidoId,
+      chaveNfe: /^\d{44}$/.test(c.pedidoId) ? c.pedidoId : null,
+    }));
+    const { assunto, corpo } = assuntoECorpoViagem(viagem, cargasRecorte);
     try {
       await transporte.enviar.enviar({ para: contato.destino, assunto, corpo, messageId, de: transporte.cfg.from });
       smtpSaiu = true;

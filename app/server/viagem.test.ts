@@ -8,7 +8,7 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { dkimSign } from 'mailauth';
-import { enviarCobranca, messageIdDaSolicitacaoViagem, prepararSolicitacaoViagem, solicitarPosicaoViagem } from './cobranca.js';
+import { enviarCobranca, enviarSolicitacaoViagem, messageIdDaSolicitacaoViagem, prepararSolicitacaoViagem, solicitarPosicaoViagem } from './cobranca.js';
 import { createLiteDb } from './db.js';
 import { extrairEml } from './ingest/eml.js';
 import { processarRespostaEml } from './pipeline.js';
@@ -169,6 +169,25 @@ describe('spec 0020 RF33: envio agrupado por viagem', () => {
     const sol = (await valor.solicitacaoViagem(resultado.solicitacao.id))!;
     expect(sol.tentativas).toBe(1);
     expect(sol.messageId).toBe(enviadas[0]!.messageId);
+  });
+
+  it('carga associada depois da preparacao nao entra no corpo sem cobranca nem evento', async () => {
+    const c = await cenario('ws-viagem-recorte');
+    const prep = await prepararSolicitacaoViagem(c.store, c.viagem.id, 72);
+    if (prep.status !== 'preparada') throw new Error('preparacao falhou');
+    await c.store.append(CHAVE_C, 'nfe', { fonte: 'nfe', campos: { status: 'emitida' }, dados: {} });
+    await c.valor.associarCarga(c.viagem.id, CHAVE_C, CHAVE_C);
+
+    const enviadas: Array<{ para: string; assunto: string; corpo: string; messageId?: string }> = [];
+    const r = await enviarSolicitacaoViagem(c.store, prep.solicitacao, prep.cobrancas, { remetente: remetenteFalso(enviadas), smtp: smtpTeste });
+
+    expect(r.ok).toBe(true);
+    expect(enviadas).toHaveLength(1);
+    expect(enviadas[0]!.corpo).toContain(`chave:${CHAVE_A}`);
+    expect(enviadas[0]!.corpo).toContain(`chave:${CHAVE_B}`);
+    expect(enviadas[0]!.corpo).not.toContain(`chave:${CHAVE_C}`);
+    expect((await c.store.eventosDoPedido(CHAVE_C)).filter((e) => e.tipo === 'cobranca_enviada')).toHaveLength(0);
+    expect(r.eventos.map((e) => e.pedidoId).sort()).toEqual([CHAVE_A, CHAVE_B].sort());
   });
 
   it('duas chamadas concorrentes produzem uma unica mensagem e um unico evento por carga', async () => {
