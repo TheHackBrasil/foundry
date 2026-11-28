@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DossieCaso as DossieCasoTipo } from '../../../shared/dossie.ts';
+import type { OrigemWorkspace } from '../../../shared/namespaces.ts';
 import { criarCompartilhamentoDossie, obterDossieCaso } from '../valor/api.ts';
 import { DossieLegivel } from './DossieLegivel.tsx';
 import { IconeCopiar, IconeOk } from './icones.tsx';
 
 const mensagemDe = (e: unknown): string => (e instanceof Error ? e.message : 'Erro inesperado.');
 
-export function DossieCaso({ casoId, autorInicial, somenteLeitura }: { casoId: string; autorInicial: string; somenteLeitura: boolean }) {
+export function DossieCaso({ casoId, autorInicial, somenteLeitura, proveniencia }: { casoId: string; autorInicial: string; somenteLeitura: boolean; proveniencia?: OrigemWorkspace }) {
   const [aberto, setAberto] = useState(false);
   const [dossie, setDossie] = useState<DossieCasoTipo | null>(null);
   const [estado, setEstado] = useState<'fechado' | 'carregando' | 'erro' | 'ok'>('fechado');
@@ -101,7 +102,11 @@ export function DossieCaso({ casoId, autorInicial, somenteLeitura }: { casoId: s
               <h4>Compartilhamento explícito e somente leitura</h4>
               <p className="meta">O link abre uma versão redigida do dossiê. Ele não autoriza decisão, conclusão, escrita nem acesso ao restante da operação.</p>
               {somenteLeitura ? (
-                <p className="meta">Compartilhamento indisponível no workspace de exemplos públicos, que é somente leitura.</p>
+                <p className="meta">
+                  {proveniencia === 'demonstracao'
+                    ? 'Compartilhamento indisponível na demonstração sintética, que é somente leitura.'
+                    : 'Compartilhamento indisponível nos exemplos públicos, que são somente leitura.'}
+                </p>
               ) : (
                 <>
                   <label>

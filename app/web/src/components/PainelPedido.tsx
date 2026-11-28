@@ -626,7 +626,7 @@ function Conteudo({
     copiaTimerRef.current = window.setTimeout(() => {
       setChaveCopiada(false);
       copiaTimerRef.current = null;
-    }, 1800);
+    }, 1500);
   }
 
   const aplicarHipotesePapel = useCallback(

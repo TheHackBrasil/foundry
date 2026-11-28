@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CAMPOS_OPERACIONAIS, conclusaoExigeEvidencia, TIPOS_DECISAO, type AcaoSetor, type CampoOperacional, type DecisaoOperacional, type NovaDecisaoInput, type TipoDecisaoOperacional } from '../../../shared/decisao.ts';
 import type { EstadoEntrega } from '../../../shared/entrega.ts';
 import type { Parte, StatusCaso } from '../../../shared/model.ts';
+import type { OrigemWorkspace } from '../../../shared/namespaces.ts';
 import { formatarMomento, rotuloParte } from '../format.ts';
 import {
   concluirAcaoSetor,
@@ -188,6 +189,7 @@ export function DecisoesCaso({
   pedidoId,
   autorInicial,
   somenteLeitura,
+  proveniencia,
   statusCaso,
   aoMudar,
 }: {
@@ -195,6 +197,7 @@ export function DecisoesCaso({
   pedidoId: string;
   autorInicial: string;
   somenteLeitura: boolean;
+  proveniencia?: OrigemWorkspace;
   statusCaso: StatusCaso;
   aoMudar: () => void;
 }) {
@@ -422,7 +425,11 @@ export function DecisoesCaso({
       )}
 
       {somenteLeitura ? (
-        <p className="meta op-somente-leitura">Este caso pertence ao workspace de exemplos públicos, que é somente leitura. Use um documento da sessão ou a demonstração sintética para registrar decisões.</p>
+        <p className="meta op-somente-leitura">
+          {proveniencia === 'demonstracao'
+          ? 'Este caso pertence à demonstração sintética, que é somente leitura. Para registrar decisões reais, envie um documento da operação na sua sessão.'
+          : 'Este caso pertence aos exemplos públicos, que são somente leitura. Para registrar decisões reais, envie um documento da operação na sua sessão.'}
+        </p>
       ) : (
         <div className="op-form-decisao">
           <h4>Registrar decisão humana</h4>

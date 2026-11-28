@@ -61,7 +61,7 @@ export function PrimeiroUso({
           <h2 id="primeiro-uso-t">Primeiro uso real</h2>
           <p className="meta">
             {feitos} de {passos.length} passos observáveis concluídos. A demonstração não conta como operação real.
-            {sinteticosNaSessao > 0 ? ` ${sinteticosNaSessao} ${sinteticosNaSessao === 1 ? 'pedido sintético está' : 'pedidos sintéticos estão'} marcados como demonstração.` : ''}
+            {sinteticosNaSessao > 0 ? ` ${sinteticosNaSessao} ${sinteticosNaSessao === 1 ? 'pedido sintético está marcado' : 'pedidos sintéticos estão marcados'} como demonstração.` : ''}
           </p>
         </div>
         <button
@@ -85,7 +85,7 @@ export function PrimeiroUso({
         <p className="primeiro-uso-proximo" role="status">Primeiro uso real confirmado.</p>
       )}
 
-      <div className="primeiro-uso-caminhos" aria-label="Caminhos de entrada">
+      <div className="primeiro-uso-caminhos" role="group" aria-label="Caminhos de entrada">
         <button type="button" className="botao" onClick={irParaDemo}>Experimentar demonstração</button>
         <button type="button" className="botao-sutil" onClick={aoEnviarDocumento}>Enviar documento real</button>
       </div>

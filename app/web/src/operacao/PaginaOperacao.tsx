@@ -905,6 +905,7 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
                 pedidoId={casoAtual.pedidoId}
                 autorInicial="operador"
                 somenteLeitura={!ehDadoRealDaSessao(casoAtual)}
+                proveniencia={casoAtual.proveniencia}
                 statusCaso={casoAtual.status}
                 aoMudar={() => {
                   void recarregar();
@@ -916,6 +917,7 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
                 casoId={casoAtual.id}
                 autorInicial="operador"
                 somenteLeitura={!ehDadoRealDaSessao(casoAtual)}
+                proveniencia={casoAtual.proveniencia}
               />
 
               {excResumo && (excResumo.vezes > 1 || !excResumo.ehPrincipal || irmaosExcecao.length > 0) && (

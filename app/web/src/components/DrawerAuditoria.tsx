@@ -199,7 +199,7 @@ export function DrawerAuditoria({
     copiaTimerRef.current = window.setTimeout(() => {
       setCopiadoChave(null);
       copiaTimerRef.current = null;
-    }, 1800);
+    }, 1500);
   }
 
   async function dispararAncoragem() {

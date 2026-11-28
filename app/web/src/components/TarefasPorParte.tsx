@@ -378,7 +378,7 @@ function SetorTarefas({
     copiaTimerRef.current = window.setTimeout(() => {
       setCopiadoContato(false);
       copiaTimerRef.current = null;
-    }, 1800);
+    }, 1500);
   }
 
   return (

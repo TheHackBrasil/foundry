@@ -94,7 +94,7 @@ export const StatusCadeia = memo(function StatusCadeia({
     copiaTimerRef.current = window.setTimeout(() => {
       setCopiado(false);
       copiaTimerRef.current = null;
-    }, 1800);
+    }, 1500);
   }
 
   async function dispararAncora() {

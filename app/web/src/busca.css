@@ -431,11 +431,13 @@
   .paleta[data-fase='aberto'],
   .paleta[data-fase='saindo'] {
     transform: none;
-    transition: opacity 120ms ease;
+    transition: opacity 100ms ease;
   }
-  .busca-gatilho,
+  .busca-gatilho {
+    transition-duration: 100ms;
+  }
   .paleta-opcao {
-    transition-duration: 120ms;
+    transition: none;
   }
 }
 

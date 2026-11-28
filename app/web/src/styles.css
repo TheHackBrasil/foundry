@@ -356,7 +356,7 @@ s { text-decoration-thickness: 1px; }
   transition: opacity 180ms var(--ease-icon), transform 180ms var(--ease-icon);
 }
 .icone-troca.visivel { opacity: 1; transform: scale(1); }
-.icone-troca-rapida { transition-duration: 150ms; }
+.icone-troca-rapida { transition-duration: 100ms; }
 
 /* ---------- shell global: Monólito full-height (100dvh) + coluna direita ---------- */
 .app-shell {
@@ -3417,12 +3417,12 @@ main[data-rota='ia'] {
   justify-content: flex-end;
   background: color-mix(in srgb, #0b1917 52%, transparent);
   opacity: 0;
-  transition: opacity var(--dur-veil) var(--ease-out);
+  transition: opacity 150ms var(--ease-out);
 }
 .drawer-backdrop[data-fase='aberto'] { opacity: 1; }
 .drawer-backdrop[data-fase='saindo'] {
   opacity: 0;
-  transition: opacity 180ms var(--ease-exit);
+  transition: opacity 150ms var(--ease-exit);
 }
 
 .drawer-panel {
@@ -3437,8 +3437,8 @@ main[data-rota='ia'] {
   overflow: hidden;
   overscroll-behavior: contain;
   opacity: 0;
-  transform: translate3d(28px, 0, 0);
-  transition: transform 220ms var(--ease-drawer), opacity 180ms var(--ease-out);
+  transform: translate3d(24px, 0, 0);
+  transition: transform 220ms var(--ease-drawer), opacity 220ms var(--ease-out);
 }
 .drawer-panel[data-fase='aberto'] {
   opacity: 1;
@@ -3446,8 +3446,8 @@ main[data-rota='ia'] {
 }
 .drawer-panel[data-fase='saindo'] {
   opacity: 0;
-  transform: translate3d(22px, 0, 0);
-  transition: transform 160ms var(--ease-exit), opacity 150ms var(--ease-exit);
+  transform: translate3d(24px, 0, 0);
+  transition: transform 160ms var(--ease-exit), opacity 160ms var(--ease-exit);
 }
 
 /* ---------- keyframes produtivos (todos 60fps em transform / opacity / stroke-dashoffset) ---------- */
@@ -3563,14 +3563,16 @@ main[data-rota='ia'] {
     height: 100dvh;
     transform: translate3d(calc(-100% - 16px), 0, 0);
     visibility: hidden;
+    opacity: 0;
     pointer-events: none;
-    transition: transform 240ms var(--ease-move), visibility 0s linear 240ms;
+    transition: transform 160ms var(--ease-exit), opacity 160ms var(--ease-exit), visibility 0s linear 160ms;
   }
   .lateral[data-aberta='true'] {
     transform: translate3d(0, 0, 0);
     visibility: visible;
+    opacity: 1;
     pointer-events: auto;
-    transition: transform 240ms var(--ease-move), visibility 0s;
+    transition: transform 220ms var(--ease-drawer), opacity 220ms var(--ease-out), visibility 0s;
   }
   .rail-fechar-mobile { display: inline-flex; }
   .rail-mobile-ops { display: grid; }
@@ -3811,7 +3813,7 @@ main[data-rota='ia'] {
   .drawer-panel[data-fase='aberto'],
   .drawer-panel[data-fase='saindo'] {
     transform: none;
-    transition: opacity 120ms ease;
+    transition: opacity 100ms ease;
   }
   .modal-backdrop,
   .modal-backdrop[data-fase='saindo'],
