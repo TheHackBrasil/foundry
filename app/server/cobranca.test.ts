@@ -20,7 +20,7 @@ import {
 import { createLiteDb } from './db.js';
 import { buildServer } from './index.js';
 import { extrairEml } from './ingest/eml.js';
-import { processarRespostaEml } from './pipeline.js';
+import { processarRespostaEml, prazoPrometido, notaDaChave } from './pipeline.js';
 import { CanalSSE } from './sse.js';
 import { LedgerStore } from './store.js';
 import type { Remetente } from './smtp.js';
@@ -515,5 +515,50 @@ describe('spec 0019: resposta lida, classificada e com confiança composta', () 
     expect(evs.find((e) => e.tipo === 'resposta_classificada')!.payload).toMatchObject({ classe: 'status', forte: false });
     expect(evs.some((e) => e.tipo === 'status_declarado')).toBe(false);
     expect(await store.listarRevisao()).toHaveLength(1);
+  });
+});
+
+describe('spec 0019: promessa, pergunta e documento novo', () => {
+  const MSG = '<cobranca-0019b@foundry.dev>';
+  const hoje = () => '2026-01-20';
+  const agora = () => Date.parse('2026-01-20T13:00:00Z'); // 10h em São Paulo
+  const extratorVazio = async () => ({ campos: {}, confianca: 0.2 });
+
+  async function cenario(workspace: string) {
+    const store = await storeNova(workspace);
+    await contatoEmail(store);
+    const r = await criarCobrancaParaPendencia(store, CHAVE, 72);
+    await store.atualizarCobranca(r.cobranca.id, { status: 'enviada', messageId: MSG });
+    return store;
+  }
+
+  it('promessa com hora grava o prazo prometido e não abre revisão', async () => {
+    const store = await cenario('ws-0019-promessa');
+    const raw = await assinarDkim(emlResposta({ inReplyTo: MSG, corpo: 'Vou verificar com o motorista e te retorno ate as 15h.' }));
+    await processarRespostaEml(store, new CanalSSE(), raw, await extrairEml(raw), { extrator: extratorVazio, resolverDkim, hoje, agora });
+    const lida = (await store.eventosDoPedido(CHAVE)).find((e) => e.tipo === 'resposta_classificada')!;
+    expect(lida.payload).toMatchObject({ classe: 'promessa_com_prazo', prometidoAte: '2026-01-20T18:00:00.000Z' });
+    expect(await store.listarRevisao()).toHaveLength(0);
+  });
+
+  it('pergunta recebe resposta na mesma conversa, com a nota, e a decisão fica registrada', async () => {
+    const store = await cenario('ws-0019-pergunta');
+    const enviados: Array<Record<string, unknown>> = [];
+    const remetente = { enviar: async (m: Record<string, unknown>) => void enviados.push(m) };
+    const raw = await assinarDkim(emlResposta({ inReplyTo: MSG, corpo: 'Qual nota fiscal?' }));
+    await processarRespostaEml(store, new CanalSSE(), raw, await extrairEml(raw), { extrator: extratorVazio, resolverDkim, hoje, agora, remetente: remetente as never });
+    expect(enviados).toHaveLength(1);
+    expect(enviados[0]).toMatchObject({ para: EMAIL_TRANSP, inReplyTo: '<resp-1@transp.dev>' });
+    expect(String(enviados[0]!['corpo'])).toContain(CHAVE);
+    const decidiu = (await store.eventosDoPedido(CHAVE)).find((e) => e.tipo === 'operador_decidiu')!;
+    expect(decidiu.payload).toMatchObject({ acao: 'responder', canal: 'email', motivo: 'respondeu_pergunta' });
+    expect(await store.listarRevisao()).toHaveLength(0);
+  });
+
+  it('prazoPrometido e notaDaChave', () => {
+    expect(prazoPrometido('09:00', Date.parse('2026-01-20T13:00:00Z'))).toBe('2026-01-21T12:00:00.000Z'); // 9h já passou: amanhã
+    expect(prazoPrometido(undefined, Date.parse('2026-01-20T13:00:00Z'))).toBe('2026-01-20T15:00:00.000Z');
+    expect(notaDaChave('35260211222333000181550010000048211000004821')).toEqual({ serie: '1', numero: '4821' });
+    expect(notaDaChave('123')).toBeNull();
   });
 });

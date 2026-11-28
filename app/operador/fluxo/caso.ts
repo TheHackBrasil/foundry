@@ -88,6 +88,8 @@ export interface EstadoCasoFluxo {
   // Spec 0019: como a ligação do degrau terminou (motivo do fornecedor,
   // ex.: 'invalid_destination', 'user_hangup'). Ausente fora da ligação.
   resultadoContato?: string;
+  // Spec 0019 (T030): até quando a transportadora prometeu retornar.
+  promessaAteMs?: number;
 }
 
 export interface PedidoEnvio {
@@ -253,6 +255,8 @@ export const MAX_DECISOES = 6;
 // hora tende a cair na mesma rota. Regra no código, não só no prompt: o
 // operador espera ESPERA_RELIGAR_MIN antes de ligar de novo.
 export const ESPERA_RELIGAR_MIN = 5;
+// Spec 0019 (T030): margem depois do prazo prometido antes de cobrar de novo.
+export const MARGEM_PROMESSA_MS = 5 * 60_000;
 const FALHAS_DE_REDE = new Set(['invalid_destination', 'dial_failed', 'dial_busy', 'dial_no_answer', 'telephony_provider_unavailable', 'telephony_provider_permission_denied', 'sip_routing_error', 'error_unknown']);
 
 export function falhaDeRede(resultado: string | undefined): boolean {
@@ -700,6 +704,7 @@ export function registrarFluxoCaso(portas: PortasFluxo): FluxoCaso {
       let esperaS = 0;
       let esperarAteMs = 0; // decisão "aguardar" do agente
       let coletaConcluida = false; // declaração aceita neste degrau
+      let promessaRegistrada = 0; // prazo de promessa já anotado na linha do tempo
       for (;;) {
         if (esperaS > 0) await DBOS.recv<unknown>(TOPICO_ACORDAR, { timeoutSeconds: esperaS });
         const estado = await DBOS.runStep(() => portas.estadoCaso(entrada.workspace, entrada.pedidoId, entrada.casoId), {
@@ -714,6 +719,28 @@ export function registrarFluxoCaso(portas: PortasFluxo): FluxoCaso {
         );
         if (estado.declaracao === 'aceita') coletaConcluida = true;
         const vencido = passo.acao === 'subir' || (passo.acao === 'encerrar' && passo.motivo === 'escada_esgotada');
+        // Promessa da transportadora: espera até o prazo dela, mais uma margem.
+        if (vencido && estado.promessaAteMs && agora < estado.promessaAteMs + MARGEM_PROMESSA_MS) {
+          if (promessaRegistrada !== estado.promessaAteMs) {
+            promessaRegistrada = estado.promessaAteMs;
+            const ate = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }).format(new Date(estado.promessaAteMs));
+            await registrar('esperarPromessa', entrada, [
+              {
+                tipo: 'operador_decidiu',
+                payload: {
+                  fluxoId,
+                  casoId: entrada.casoId,
+                  acao: 'aguardar',
+                  motivo: 'promessa_da_transportadora',
+                  racional: `A transportadora prometeu retornar até ${ate}; espero esse prazo antes de cobrar de novo.`,
+                  nivelAutonomia: entrada.politica.nivelAutonomia ?? 0,
+                },
+              },
+            ]);
+          }
+          esperaS = Math.max(1, Math.ceil((estado.promessaAteMs + MARGEM_PROMESSA_MS - agora) / 1000));
+          continue;
+        }
         if (vencido && agora < esperarAteMs) {
           esperaS = Math.max(1, Math.ceil((esperarAteMs - agora) / 1000));
           continue;

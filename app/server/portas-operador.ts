@@ -179,7 +179,23 @@ export async function estadoCasoDoStore(raiz: LedgerStore, workspace: string, pe
     const desde = seqAssumido(eventos, casoId);
     if (sinais.some((sinal) => sinal.seqDeclaracao === null || sinal.seqDeclaracao > desde)) declaracao = 'aceita';
   }
-  return { casoFechado, optout, declaracao, ...fimDaLigacao(eventos, casoId) };
+  const promessa = promessaDoCaso(eventos, casoId);
+  return { casoFechado, optout, declaracao, ...fimDaLigacao(eventos, casoId), ...(promessa ? { promessaAteMs: promessa } : {}) };
+}
+
+// Prazo da promessa mais recente da transportadora depois que o operador
+// assumiu o caso (spec 0019, T030); undefined sem promessa.
+export function promessaDoCaso(eventos: readonly Evento[], casoId: string): number | undefined {
+  const desde = seqAssumido(eventos, casoId);
+  let ate: number | undefined;
+  for (const e of eventos) {
+    if (e.tipo !== 'resposta_classificada' || (e.seq ?? 0) <= desde) continue;
+    const p = e.payload as { classe?: unknown; prometidoAte?: unknown };
+    if (p.classe !== 'promessa_com_prazo' || typeof p.prometidoAte !== 'string') continue;
+    const ms = Date.parse(p.prometidoAte);
+    if (Number.isFinite(ms)) ate = ms;
+  }
+  return ate;
 }
 
 // Seq do operador_assumiu mais recente do caso; 0 sem fluxo.

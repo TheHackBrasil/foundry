@@ -7,6 +7,8 @@
 
 import { classificarResposta, CLASSES_QUE_ESCALAM } from '../operador/agente/classificador.js';
 import { emitirExcecao } from './resumo.js';
+import { criarRemetente, smtpConfigDoEnv, type Remetente } from './smtp.js';
+import { filtrarCompromisso } from '../operador/agente/filtro-compromisso.js';
 import { avaliarConfianca, enderecoDe, NOMES_SINAIS } from '../operador/agente/confianca.js';
 import { concordam, lerRespostaTransportadora } from '../operador/agente/parser-resposta.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -224,6 +226,10 @@ async function processarDoc(
   }
 
   for (const ev of eventos) canal.evento(ev, store.workspace);
+  // Spec 0019 (T031): documento novo no pedido acorda o operador dele.
+  if (eventos.length > 0 && !FONTES_OPERADOR.has(doc.fonte) && doc.fonte !== 'email_transportadora') {
+    avisarOperador({ workspaceId: store.workspace, pedidoId: doc.pedidoId, revisaoId: 0, fonte: doc.fonte });
+  }
   return { eventos, revisaoId: null };
 }
 
@@ -297,6 +303,9 @@ async function extrairCamposDeclarados(corpo: string): Promise<ExtracaoDeclarada
 
 export interface DepsResposta {
   hoje?: () => string; // YYYY-MM-DD no fuso do operador (teste injeta)
+  agora?: () => number; // relógio (teste injeta)
+  // Spec 0019 (T024): quem envia a resposta na conversa; ausente, o SMTP do env.
+  remetente?: Remetente | null;
   extrator?: (corpo: string) => Promise<ExtracaoDeclarada | null>;
   resolverDkim?: ResolverDns;
   // Caixa IMAP do sistema (spec 0017, RF27): casa cobranca de qualquer
@@ -391,7 +400,9 @@ export async function processarRespostaEml(
     schema: !!extraido && Object.keys(doc.campos).length > 0,
     concordancia: concordam(leitura.campos, doc.campos),
   });
-  await store.append(pedidoId, 'resposta_classificada', {
+  const agoraMs = deps.agora?.() ?? Date.now();
+  const prometidoAte = classe.classe === 'promessa_com_prazo' ? prazoPrometido(leitura.horaPrometida, agoraMs) : undefined;
+  const lida = await store.append(pedidoId, 'resposta_classificada', {
     ...(cobranca?.casoId ? { casoId: cobranca.casoId } : {}),
     ...(cobranca ? { cobrancaId: cobranca.id } : {}),
     canal: 'email',
@@ -399,7 +410,10 @@ export async function processarRespostaEml(
     motivo: classe.motivo,
     sinais: NOMES_SINAIS.filter((s) => conf.sinais[s]),
     forte: conf.forte,
+    ...(prometidoAte ? { prometidoAte } : {}),
   });
+  canal.evento(lida, store.workspace);
+  const acordar = () => avisarOperador({ workspaceId: store.workspace, pedidoId, revisaoId: 0, fonte: 'email_transportadora' });
   if (CLASSES_QUE_ESCALAM.has(classe.classe)) {
     emitirExcecao({ workspaceId: store.workspace, pedidoId, motivo: classe.classe, ...(cobranca?.casoId ? { casoId: cobranca.casoId } : {}) });
     await store.enfileirarRevisao('imap', `escalado_${classe.classe}`, {
@@ -410,6 +424,18 @@ export async function processarRespostaEml(
       dados: { ...doc.dados, classe: classe.classe },
       confianca,
     });
+    return true;
+  }
+  // Spec 0019 (T030): promessa com prazo e resposta sem conteúdo não têm o
+  // que revisar; o operador acorda e decide (espera a promessa, pergunta de
+  // novo). Pergunta da transportadora (T024): resposta na mesma conversa.
+  if (classe.classe === 'promessa_com_prazo' || classe.classe === 'sem_conteudo') {
+    acordar();
+    return true;
+  }
+  if (classe.classe === 'pergunta') {
+    await responderNaConversa(store, canal, deps, { pedidoId, cobranca, lido }).catch(() => undefined);
+    acordar();
     return true;
   }
   if (conf.forte && classe.classe === 'status') {
@@ -806,3 +832,75 @@ export async function ingerir(
 }
 
 export { ErroParser };
+
+// Prazo prometido pela transportadora (spec 0019, T030): a hora citada hoje
+// em São Paulo (amanhã, se já passou); sem hora, duas horas a partir de agora.
+export function prazoPrometido(hora: string | undefined, agoraMs: number): string {
+  if (!hora) return new Date(agoraMs + 2 * 3_600_000).toISOString();
+  const dia = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date(agoraMs));
+  let ms = Date.parse(`${dia}T${hora}:00-03:00`);
+  if (!Number.isFinite(ms)) return new Date(agoraMs + 2 * 3_600_000).toISOString();
+  if (ms <= agoraMs) ms += 86_400_000;
+  return new Date(ms).toISOString();
+}
+
+// Identificação da nota pela chave de 44 dígitos: série e número.
+export function notaDaChave(chave: string): { serie: string; numero: string } | null {
+  if (!/^\d{44}$/.test(chave)) return null;
+  return { serie: String(Number(chave.slice(22, 25))), numero: String(Number(chave.slice(25, 34))) };
+}
+
+// Resposta na mesma conversa (spec 0019, T024): quando a transportadora
+// pergunta, o operador responde com a identificação da nota e repete a
+// pergunta do status. Texto fixo, passado pelo filtro de compromisso, nunca
+// com dado de terceiro. Sem SMTP, nada sai e a decisão fica registrada.
+async function responderNaConversa(
+  store: LedgerStore,
+  canal: CanalSSE,
+  deps: DepsResposta,
+  ctx: { pedidoId: string; cobranca: Cobranca | null; lido: EmlLido },
+): Promise<void> {
+  const cab = ctx.lido.cabecalho;
+  const nota = notaDaChave(ctx.pedidoId);
+  const corpo = [
+    'Olá,',
+    '',
+    'Seguem os dados para identificar a carga:',
+    ...(nota ? [`- Nota fiscal nº ${nota.numero}, série ${nota.serie}`] : []),
+    `- Chave de acesso: ${ctx.pedidoId}`,
+    '',
+    'Pode nos informar o status atual da entrega e a data prevista?',
+    '',
+    'Obrigado.',
+    'Forseti (mensagem automática)',
+  ].join('\n');
+  const filtro = filtrarCompromisso(corpo);
+  const smtp = smtpConfigDoEnv();
+  const remetente = deps.remetente !== undefined ? deps.remetente : smtp ? criarRemetente(smtp) : null;
+  const para = cab.remetente;
+  let enviado = false;
+  if (filtro.ok && remetente && para && cab.messageId) {
+    const dominio = (smtp?.from.match(/@([^>\s]+)/)?.[1] ?? 'forseti.local').trim();
+    await remetente.enviar({
+      para,
+      assunto: cab.assunto?.startsWith('Re:') ? cab.assunto : `Re: ${cab.assunto ?? 'Status de entrega'}`,
+      corpo,
+      messageId: `<resposta-${Date.now()}@${dominio}>`,
+      de: smtp?.from ?? '',
+      inReplyTo: cab.messageId,
+      references: [...cab.references, cab.messageId],
+    });
+    enviado = true;
+  }
+  const ev = await store.append(ctx.pedidoId, 'operador_decidiu', {
+    ...(ctx.cobranca?.casoId ? { casoId: ctx.cobranca.casoId } : {}),
+    acao: 'responder',
+    canal: 'email',
+    motivo: enviado ? 'respondeu_pergunta' : 'resposta_nao_enviada',
+    racional: enviado
+      ? 'A transportadora perguntou na conversa; respondi com a identificação da nota e repeti o pedido de status.'
+      : 'A transportadora perguntou na conversa, mas a resposta não saiu (sem SMTP ou sem endereço).',
+  });
+  canal.evento(ev, store.workspace);
+}
+
