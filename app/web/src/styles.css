@@ -3561,7 +3561,7 @@ main[data-rota='ia'] {
     z-index: 50;
     width: min(19rem, 88vw);
     height: 100dvh;
-    transform: translate3d(-100%, 0, 0);
+    transform: translate3d(calc(-100% - 16px), 0, 0);
     visibility: hidden;
     pointer-events: none;
     transition: transform 240ms var(--ease-move), visibility 0s linear 240ms;

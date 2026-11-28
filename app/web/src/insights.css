@@ -576,6 +576,8 @@
   margin-bottom: 12px;
 }
 
+.demo-cab .pilula-sutil { white-space: normal; overflow-wrap: anywhere; }
+
 .primeiro-uso h2,
 .demo-interativa h2 {
   margin: 0 0 4px;
