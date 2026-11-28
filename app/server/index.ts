@@ -801,6 +801,18 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
       const proj = projetar(eventos);
       const operacaoId =
         operacaoIdInformado ?? `srv-${randomUUID().replaceAll('-', '').slice(0, 24)}`;
+      // Impressão completa da operação: o operacaoId representa uma intenção
+      // humana específica (parte/campo/texto/versão), não uma chave solta.
+      // Reuso com carga divergente é conflito; retry da mesma carga é idempotente.
+      const mesmaCarga = (payload: Record<string, unknown>): boolean =>
+        payload['parte'] === parte &&
+        (payload['campo'] ?? undefined) === campo &&
+        payload['mensagem'] === (mensagem ?? payload['mensagem']) &&
+        (mensagem === undefined || payload['mensagem'] === mensagem) &&
+        (versao === undefined || payload['versaoObservada'] === undefined || payload['versaoObservada'] === versao);
+      const intencaoExistente = operacaoIdInformado
+        ? eventos.find((ev) => ev.tipo === 'notificacao_intencao' && ev.payload['operacaoId'] === operacaoId)
+        : undefined;
       const resultadoExistente = operacaoIdInformado
         ? [...eventos].reverse().find((ev) => {
             if (ev.tipo !== 'notificacao') return false;
@@ -809,20 +821,24 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
           })
         : undefined;
       if (resultadoExistente) {
+        const carga = intencaoExistente?.payload ?? resultadoExistente.payload;
+        if (!mesmaCarga(carga)) {
+          return { tipo: 'conflitante' as const, versaoAtual: proj.totalEventos, operacaoId };
+        }
         return { tipo: 'repetida' as const, ev: resultadoExistente, versaoAtual: proj.totalEventos, operacaoId };
       }
       const revogada = operacaoIdInformado
         ? eventos.some((ev) => ev.tipo === 'notificacao_revogada' && ev.payload['operacaoId'] === operacaoId)
         : false;
       if (revogada) return { tipo: 'revogada' as const, versaoAtual: proj.totalEventos, operacaoId };
+      if (intencaoExistente) {
+        if (!mesmaCarga(intencaoExistente.payload)) {
+          return { tipo: 'conflitante' as const, versaoAtual: proj.totalEventos, operacaoId };
+        }
+        return { tipo: 'pendente_incerta' as const, versaoAtual: proj.totalEventos, operacaoId };
+      }
       if (versao !== undefined && versao !== proj.totalEventos) {
         return { tipo: 'obsoleto' as const, versaoAtual: proj.totalEventos, operacaoId };
-      }
-      const intencaoExistente = operacaoIdInformado
-        ? eventos.find((ev) => ev.tipo === 'notificacao_intencao' && ev.payload['operacaoId'] === operacaoId)
-        : undefined;
-      if (intencaoExistente) {
-        return { tipo: 'pendente_incerta' as const, versaoAtual: proj.totalEventos, operacaoId };
       }
       const tarefa =
         [...proj.tarefas].reverse().find((t) => t.parte === parte && (!campo || t.divergencia.campo === campo)) ??
@@ -856,6 +872,13 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
       return reply.code(409).send({
         erro: 'execução anterior ficou pendente ou incerta; verifique o recibo no caso antes de qualquer nova tentativa',
         codigo: 'execucao_pendente_incerta',
+        operacaoId: preparado.operacaoId,
+      });
+    }
+    if (preparado.tipo === 'conflitante') {
+      return reply.code(409).send({
+        erro: 'operacaoId já representa outra decisão (parte, campo, texto ou versão divergem); crie uma operação nova após revisar',
+        codigo: 'operacao_conflitante',
         operacaoId: preparado.operacaoId,
       });
     }

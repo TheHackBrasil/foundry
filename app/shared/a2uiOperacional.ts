@@ -99,10 +99,15 @@ export function mensagensCobrancaOperacional(input: {
             draft: dinamico('/draft'),
             recipient: dinamico('/facts/recipient'),
             suggestedDraft: dinamico('/facts/suggestedDraft'),
+            versaoFatos: dinamico('/facts/versaoAtual'),
             dirty: dinamico('/form/editado'),
             surfaceKey: dinamico('/facts/surfaceId'),
             status: dinamico('/status'),
             receipt: dinamico('/receipt'),
+            // A versao da decisao fica pinnada no momento da emissao. Se os
+            // fatos andarem, /facts/versaoAtual diverge e o renderer exige
+            // revisao explicita antes de promover — nunca autopromove.
+            versaoDecisao: input.versao,
             onConfirm: {
               event: {
                 name: ACAO_A2UI_CONFIRMAR_COBRANCA,

@@ -412,18 +412,16 @@ describe('ferramentas do agente sobre PGlite (T311/T312)', () => {
     expect(r.blocosSugeridos).toEqual(['cartoes_despacho', 'execucao_resultado', 'checklist_papel']);
   });
 
-  it('enviar_notificacao grava notificacao + mandato na sessao; Nvoip fora vira desligado', async () => {
+  it('enviar_notificacao esta descontinuado: erro explicito, sem efeito externo nem evento', async () => {
     const f = vi.fn();
     vi.stubGlobal('fetch', f);
     const antes = (await sessao.eventosDoPedido(CHAVE)).length;
     const r = await executarTool(ctx, 'enviar_notificacao', { pedido: CHAVE, parte: 'cd' });
-    expect(r.ok).toBe(true);
-    expect(r.dados).toMatchObject({ parte: 'cd', status: 'nao_entregue', motivo: 'desligado' });
+    expect(r.ok).toBe(false);
+    expect(r.dados['erro']).toBe('envio_direto_descontinuado');
     expect(f).not.toHaveBeenCalled();
-    expect(r.blocosSugeridos).toEqual(['cartoes_despacho', 'execucao_resultado', 'checklist_papel']);
-    expect(r.eventos?.map((e) => e.tipo)).toEqual(['notificacao', 'mandato']);
     const depois = await sessao.eventosDoPedido(CHAVE);
-    expect(depois).toHaveLength(antes + 2);
+    expect(depois).toHaveLength(antes);
     expect((await verificarCadeia(depois)).valida).toBe(true);
   });
 
@@ -444,11 +442,9 @@ describe('ferramentas do agente sobre PGlite (T311/T312)', () => {
   it('tools de escrita na seed devolvem seed_somente_leitura estruturado', async () => {
     const antes = (await store.eventosDoPedido(CHAVE_SEED)).length;
     const esperado: Record<string, { parte?: string; blocos: string[] }> = {
-      enviar_notificacao: { parte: 'cd', blocos: ['cartoes_despacho'] },
       propagar_divergencias: { blocos: ['domino_impacto'] },
     };
     for (const [nome, args] of [
-      ['enviar_notificacao', { pedido: CHAVE_SEED, parte: 'cd' }],
       ['propagar_divergencias', { pedido: CHAVE_SEED }],
     ] as const) {
       const r = await executarTool(ctx, nome, args);
@@ -469,7 +465,7 @@ describe('ferramentas do agente sobre PGlite (T311/T312)', () => {
     const invalido = await executarTool(ctx, 'consultar_pedido', { pedido: 42 });
     expect(invalido.dados['erro']).toBe('argumentos_invalidos');
     const semParte = await executarTool(ctx, 'enviar_notificacao', { pedido: CHAVE });
-    expect(semParte.dados['erro']).toBe('argumentos_invalidos');
+    expect(semParte.dados['erro']).toBe('envio_direto_descontinuado');
   });
 });
 
@@ -830,27 +826,45 @@ describe('motor do agente com LLM sequenciada (T313)', () => {
       expect(saida.eventos.map((e) => e.tipo)).toEqual(['mandato']);
     });
 
-    it('enviar_notificacao na sessao emite cartoes e checklist da parte avisada', async () => {
+    it('preparar_notificacao na sessao emite cartoes sem executar efeito externo', async () => {
+      const antes = (await sessao.eventosDoPedido(CHAVE)).length;
+      const eventos: EventoStreamMandato[] = [];
+      const saida = await executarAgente({
+        ...base(),
+        pergunta: 'avise o CD sobre a divergencia',
+        llm: llmDeTeste(
+          { toolCalls: [{ nome: 'preparar_notificacao', argumentos: { pedido: CHAVE, parte: 'cd' } }] },
+          { texto: 'O cartão está pronto para revisão; nada foi enviado.' },
+        ),
+        onEvento: (e) => eventos.push(e),
+      });
+      expect(saida.viewSpec?.layout).toBe('despacho');
+      // Sem execucao nao ha execucao_resultado: o bloco so existe quando a projecao tem intencao ou recibo.
+      expect(tiposBloco(eventos)).toEqual(['cartoes_despacho', 'checklist_papel']);
+      const cartao = eventos.find((e) => e.tipo === 'bloco' && e.bloco.tipo === 'cartoes_despacho');
+      const a2ui = cartao?.tipo === 'bloco' && cartao.bloco.tipo === 'cartoes_despacho' ? cartao.bloco.a2ui : undefined;
+      expect(a2ui?.superficies.length).toBeGreaterThan(0);
+      expect(a2ui?.superficies.every((s) => validarMensagensA2uiOperacional(s.mensagens).ok)).toBe(true);
+      expect((await sessao.eventosDoPedido(CHAVE)).length).toBe(antes);
+    });
+
+    it('enviar_notificacao alucinado pelo modelo vira erro estruturado sem efeito externo', async () => {
+      const antes = (await sessao.eventosDoPedido(CHAVE)).length;
       const eventos: EventoStreamMandato[] = [];
       const saida = await executarAgente({
         ...base(),
         pergunta: 'avise o CD sobre a divergencia',
         llm: llmDeTeste(
           { toolCalls: [{ nome: 'enviar_notificacao', argumentos: { pedido: CHAVE, parte: 'cd' } }] },
-          { texto: 'Registrei o aviso para o CD; a provedora está desligada nesta sessão.' },
+          { texto: 'Não posso enviar direto; preparei o cartão para sua revisão.' },
         ),
         onEvento: (e) => eventos.push(e),
       });
-      expect(saida.viewSpec?.layout).toBe('despacho');
-      expect(tiposBloco(eventos)).toEqual(['cartoes_despacho', 'execucao_resultado', 'checklist_papel']);
-      const cartao = eventos.find((e) => e.tipo === 'bloco' && e.bloco.tipo === 'cartoes_despacho');
-      const a2ui = cartao?.tipo === 'bloco' && cartao.bloco.tipo === 'cartoes_despacho' ? cartao.bloco.a2ui : undefined;
-      expect(a2ui?.superficies.length).toBeGreaterThan(0);
-      expect(a2ui?.superficies.every((s) => validarMensagensA2uiOperacional(s.mensagens).ok)).toBe(true);
-      expect(saida.eventos.map((e) => e.tipo)).toEqual(['notificacao', 'mandato']);
+      expect(saida.toolsExecutadas[0]?.status).toBe('erro');
+      expect((await sessao.eventosDoPedido(CHAVE)).length).toBe(antes);
     });
 
-    it('enviar_notificacao na seed explica o bloqueio e ainda compoe os cartoes do exemplo', async () => {
+    it('enviar_notificacao na seed e descontinuado antes de qualquer efeito', async () => {
       const antes = (await store.eventosDoPedido(CHAVE_SEED)).length;
       const eventos: EventoStreamMandato[] = [];
       const saida = await executarAgente({
@@ -858,14 +872,11 @@ describe('motor do agente com LLM sequenciada (T313)', () => {
         pergunta: 'avise o CD do pedido packsul',
         llm: llmDeTeste(
           { toolCalls: [{ nome: 'enviar_notificacao', argumentos: { pedido: 'packsul', parte: 'cd' } }] },
-          { texto: 'Este pedido é só leitura: envie os seus arquivos para comandar de verdade.' },
+          { texto: 'Não executo envio direto; o cartao de despacho leva à revisão humana.' },
         ),
         onEvento: (e) => eventos.push(e),
       });
       expect(saida.toolsExecutadas[0]?.status).toBe('erro');
-      expect(saida.pedidoIdResolvido).toBe(CHAVE_SEED);
-      expect(saida.viewSpec?.layout).toBe('despacho');
-      expect(tiposBloco(eventos)).toEqual(['cartoes_despacho']);
       expect((await store.eventosDoPedido(CHAVE_SEED)).length).toBe(antes);
     });
   });

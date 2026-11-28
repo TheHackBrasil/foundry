@@ -120,7 +120,6 @@ function resumoDoQueEncontrei(executadas: ToolExecutada[]): string {
 // decidir layout e lente da visao GenUI.
 const CHAVE_RESULTADO: Record<string, string> = {
   simular_cenario: 'simulacao',
-  enviar_notificacao: 'notificacao',
   propagar_divergencias: 'propagacao',
   preparar_notificacao: 'despacho',
   consultar_auditoria: 'auditoria',

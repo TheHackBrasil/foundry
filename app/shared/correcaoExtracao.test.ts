@@ -34,3 +34,20 @@ describe('validação da correção de extração', () => {
     if (!fracionario.ok) expect(fracionario.erro).toContain('inteiro');
   });
 });
+
+describe('vazio numérico na correção (P2 da revisão)', () => {
+  const base = { previsaoEntrega: '2026-01-25', volumes: 10, pesoTotal: 100 };
+  it('rejeita string vazia e blank em volumes em vez de virar zero', () => {
+    for (const vazio of ['', '   ', null, undefined]) {
+      const r = validarCorrecaoExtracao({ volumes: vazio as never }, base);
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect(r.erro).toContain('vazio');
+    }
+  });
+  it('rejeita string vazia em pesoTotal e aceita zero explícito digitado', () => {
+    const r = validarCorrecaoExtracao(base, { pesoTotal: '' });
+    expect(r.ok).toBe(false);
+    const zero = validarCorrecaoExtracao({ pesoTotal: 0 }, base);
+    expect(zero.ok).toBe(true);
+  });
+});

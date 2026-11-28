@@ -320,6 +320,59 @@ describe('ledger + api (PGlite)', () => {
     expect((novoAto.json() as { repetida: boolean }).repetida).toBe(false);
   });
 
+  it('operacaoId reutilizado com carga divergente responde 409 operacao_conflitante (A/B)', async () => {
+    const proj = (await app.inject({ method: 'GET', url: `/api/pedidos/${CHAVE}` })).json() as {
+      totalEventos: number;
+    };
+    const operacaoId = 'op-teste-conflito-ab-001';
+    const base = {
+      pedidoId: CHAVE,
+      parte: 'transportadora',
+      campo: 'previsaoEntrega',
+      mensagem: 'carga original da decisão humana',
+      versao: proj.totalEventos,
+      operacaoId,
+    };
+    const primeiro = await app.inject({ method: 'POST', url: '/api/notificar', payload: base });
+    expect(primeiro.statusCode).toBe(200);
+
+    // A: retry da MESMA carga continua idempotente mesmo depois da versão andar.
+    const repetida = await app.inject({ method: 'POST', url: '/api/notificar', payload: base });
+    expect(repetida.statusCode).toBe(200);
+    expect((repetida.json() as { repetida: boolean }).repetida).toBe(true);
+
+    // B: mesmo operacaoId com texto divergente e conflito, nunca sucesso.
+    const textoDivergente = await app.inject({
+      method: 'POST',
+      url: '/api/notificar',
+      payload: { ...base, mensagem: 'texto divergente do aprovado' },
+    });
+    expect(textoDivergente.statusCode).toBe(409);
+    expect((textoDivergente.json() as { codigo: string }).codigo).toBe('operacao_conflitante');
+
+    const parteDivergente = await app.inject({
+      method: 'POST',
+      url: '/api/notificar',
+      payload: { ...base, parte: 'cd' },
+    });
+    expect(parteDivergente.statusCode).toBe(409);
+    expect((parteDivergente.json() as { codigo: string }).codigo).toBe('operacao_conflitante');
+
+    const versaoDivergente = await app.inject({
+      method: 'POST',
+      url: '/api/notificar',
+      payload: { ...base, versao: proj.totalEventos + 99 },
+    });
+    expect(versaoDivergente.statusCode).toBe(409);
+    expect((versaoDivergente.json() as { codigo: string }).codigo).toBe('operacao_conflitante');
+
+    // Nenhum efeito extra: continua existindo uma unica notificacao da operacao.
+    const eventos = await store.eventosDoPedido(CHAVE);
+    expect(
+      eventos.filter((ev) => ev.tipo === 'notificacao' && (ev.payload as { operacaoId?: string }).operacaoId === operacaoId),
+    ).toHaveLength(1);
+  });
+
   it('revogação de intenção pendente impede retomada da mesma operação', async () => {
     const operacaoId = 'op-teste-revogada-0001';
     await store.append(CHAVE, 'notificacao_intencao', {

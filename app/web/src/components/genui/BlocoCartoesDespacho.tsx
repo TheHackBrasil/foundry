@@ -51,7 +51,6 @@ export function BlocoCartoesDespacho({
     Record<string, { tipo: 'ok' | 'erro'; texto: string }>
   >({});
   const operacoesRef = useRef<Record<string, string>>({});
-  const [a2uiAberto, setA2uiAberto] = useState<Record<string, boolean>>({});
 
   function operacaoIdDa(chave: string): string {
     const atual = operacoesRef.current[chave];
@@ -144,6 +143,12 @@ export function BlocoCartoesDespacho({
             const emEnvio = Boolean(enviando[parte]);
             const recibo = recibos[parte];
             const textareaId = `${baseId}-${parte}`;
+            const superficie = bloco.a2ui?.superficies.find((sp) => sp.parte === parte);
+            // P1 da revisao: quando a surface A2UI existe e o canal permite,
+            // ela e a implementacao principal da cobranca — um unico editor.
+            // O formulario nativo so aparece como fallback (sem surface ou
+            // canal bloqueado), nunca como segundo editor paralelo.
+            const surfacePrincipal = Boolean(superficie) && !bloqueadoCanal;
 
             return (
               <div
@@ -181,6 +186,15 @@ export function BlocoCartoesDespacho({
                   </p>
                 )}
 
+                {surfacePrincipal && superficie ? (
+                  <Suspense fallback={<p className="meta" role="status">Carregando editor da cobrança…</p>}>
+                    <CobrancaA2uiLazy
+                      superficie={superficie}
+                      draftLocalEditado={rascunhosEditados[chave]}
+                      aoNotificar={(p, c, opcoes) => aoNotificar(p, c, opcoes)}
+                    />
+                  </Suspense>
+                ) : (
                 <div className="drawer-field">
                   <div className="domino-no-topo">
                     <label htmlFor={textareaId}>Mensagem</label>
@@ -210,8 +224,9 @@ export function BlocoCartoesDespacho({
                   {textoVazio && <p className="erro-campo">Escreva a mensagem antes de avisar.</p>}
                   {textoLongo && <p className="erro-campo">Reduza a mensagem para 300 caracteres.</p>}
                 </div>
+                )}
 
-                {recibo && (
+                {!surfacePrincipal && recibo && (
                   <span
                     role={recibo.tipo === 'erro' ? 'alert' : 'status'}
                     className={recibo.tipo === 'erro' ? 'pilula-erro' : 'pilula-ok'}
@@ -231,6 +246,7 @@ export function BlocoCartoesDespacho({
                     {bloqueadoCanal ? 'Configurar contato' : 'Editar contato'}
                   </button>
 
+                  {!surfacePrincipal && (
                   <button
                     type="button"
                     className="cmd-btn-enviar"
@@ -246,33 +262,9 @@ export function BlocoCartoesDespacho({
                       `Avisar ${rotuloParte(parte)}`
                     )}
                   </button>
+                  )}
                 </div>
 
-                <details
-                  className="a2ui-detalhe"
-                  open={Boolean(a2uiAberto[chave]) || undefined}
-                  onToggle={(e) =>
-                    // ToggleEvent pode chegar com currentTarget já liberado no
-                    // navegador; target continua sendo o details que disparou.
-                    setA2uiAberto((prev) => ({ ...prev, [chave]: (e.target as HTMLDetailsElement).open }))
-                  }
-                >
-                  <summary>Surface A2UI auditável</summary>
-                  {a2uiAberto[chave] && !bloqueadoCanal && (
-                    <Suspense fallback={<p className="meta" role="status">Carregando surface A2UI…</p>}>
-                      <CobrancaA2uiLazy
-                        superficie={bloco.a2ui?.superficies.find((s) => s.parte === parte)}
-                        draftLocalEditado={rascunhosEditados[chave]}
-                        aoNotificar={(p, c, opcoes) =>
-                          aoNotificar(p, c, { ...opcoes, versao: projecao.totalEventos })
-                        }
-                      />
-                    </Suspense>
-                  )}
-                  {a2uiAberto[chave] && bloqueadoCanal && (
-                    <p className="dica">Configure um canal compatível para usar esta surface.</p>
-                  )}
-                </details>
               </div>
             );
           })}

@@ -69,6 +69,12 @@ export function validarCorrecaoExtracao(
     }
     let valor: unknown = valorBruto;
     if (CAMPOS_NUMERICOS.has(campo)) {
+      // Number('') e Number('   ') viram 0 silenciosamente: vazio/blank na
+      // correcao nao pode virar zero, porque zero e um valor factual diverso
+      // de "sem informacao". Rejeita antes de converter.
+      if (typeof valorBruto !== 'number' && String(valorBruto ?? '').trim() === '') {
+        return { ok: false, erro: `valor vazio não vira zero na correção de ${campo}` };
+      }
       const n = typeof valorBruto === 'number' ? valorBruto : Number(String(valorBruto).replace(',', '.'));
       if (!Number.isFinite(n) || n < 0) return { ok: false, erro: `valor numérico inválido para ${campo}` };
       if (campo === 'volumes' && !Number.isInteger(n)) {

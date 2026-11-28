@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { A2uiSurface, createComponentImplementation } from '@a2ui/react';
 import { Catalog, MessageProcessor } from '@a2ui/web_core';
 import { CommonSchemas } from '@a2ui/web_core/v1_0';
@@ -20,6 +20,8 @@ const CobrancaApi = {
     surfaceKey: CommonSchemas.DynamicString,
     status: CommonSchemas.DynamicString,
     receipt: CommonSchemas.DynamicString,
+    versaoFatos: CommonSchemas.DynamicNumber,
+    versaoDecisao: z.number().optional(),
     onConfirm: CommonSchemas.Action,
   }),
 };
@@ -34,16 +36,29 @@ function idHtmlSurface(surfaceKey: unknown): string {
 }
 
 const CobrancaDocumento = createComponentImplementation(CobrancaApi, ({ props }) => {
+  // Estado de revisao explicita: so vive neste componente. Se os fatos
+  // andarem de novo, a versao revisada deixa de casar e o conflito volta.
+  const [versaoRevisada, setVersaoRevisada] = useState<number | null>(null);
   const aprovado = props.status === 'registrado';
   const vazio = typeof props.draft !== 'string' || !props.draft.trim();
   const longo = typeof props.draft === 'string' && props.draft.length > 300;
   const baseId = idHtmlSurface(props.surfaceKey);
   const textareaId = `a2ui-draft-${baseId}`;
   const ajudaId = `a2ui-draft-help-${baseId}`;
+  const editadoPeloUsuario = props.dirty === 'sim';
+  const conflitoVersao =
+    typeof props.versaoFatos === 'number' &&
+    typeof props.versaoDecisao === 'number' &&
+    props.versaoFatos !== props.versaoDecisao;
+  // Aviso de fatos externos: so quando a versao dos fatos diverge da decisao
+  // ou o texto sugerido mudou sem que o usuario tenha editado nada. Editar o
+  // rascunho, sozinho, nunca acende este aviso.
   const externoMudou =
-    typeof props.suggestedDraft === 'string' &&
-    typeof props.draft === 'string' &&
-    props.suggestedDraft !== props.draft;
+    conflitoVersao ||
+    (!editadoPeloUsuario &&
+      typeof props.suggestedDraft === 'string' &&
+      typeof props.draft === 'string' &&
+      props.suggestedDraft !== props.draft);
   return (
     <article className="despacho-card a2ui-cobranca" aria-label={`Cobrança A2UI para ${props.recipient}`}>
       <div className="domino-no-topo">
@@ -75,12 +90,34 @@ const CobrancaDocumento = createComponentImplementation(CobrancaApi, ({ props })
       )}
       {vazio && <p className="erro-campo">Escreva a mensagem antes de avisar.</p>}
       {longo && <p className="erro-campo">Reduza a mensagem para 300 caracteres.</p>}
+      {conflitoVersao && versaoRevisada !== props.versaoFatos && !aprovado && (
+        <div className="drawer-field" role="alert">
+          <p className="erro-campo">
+            Os fatos do pedido mudaram: esta decisão foi tomada na versão {props.versaoDecisao} e os dados atuais
+            estão na versão {typeof props.versaoFatos === 'number' ? props.versaoFatos : 'desconhecida'}. Revise o
+            texto contra os dados novos antes de confirmar.
+          </p>
+          <button
+            type="button"
+            className="botao"
+            onClick={() => setVersaoRevisada(typeof props.versaoFatos === 'number' ? props.versaoFatos : null)}
+          >
+            Revisei o texto com os dados atuais
+          </button>
+        </div>
+      )}
       <div className="despacho-acoes">
         <span className="meta">A2UI 1.0 · catálogo Forseti</span>
         <button
           type="button"
           className="cmd-btn-enviar"
-          disabled={aprovado || props.status === 'enviando' || vazio || longo}
+          disabled={
+            aprovado ||
+            props.status === 'enviando' ||
+            vazio ||
+            longo ||
+            (conflitoVersao && versaoRevisada !== props.versaoFatos)
+          }
           onClick={() => void props.onConfirm()}
         >
           {props.status === 'enviando' ? 'Avisando…' : aprovado ? 'Aviso registrado' : `Avisar ${props.recipient}`}
@@ -113,6 +150,10 @@ export function mensagensA2uiParaProcessar(
   if (!surfaceJaExiste) return mensagens;
   return mensagens.filter((mensagem) => {
     if (mensagem['createSurface']) return false;
+    // Componentes carregam a identidade da decisao (versaoDecisao/operacaoId
+    // pinnados na criacao): reemissao externa atualiza so fatos, nunca a
+    // decisao — promover versao exige revisao explicita do usuario.
+    if (mensagem['updateComponents']) return false;
     const dados = mensagem['updateDataModel'] as { path?: unknown } | undefined;
     if (!dados) return true;
     return dados.path === '/facts';

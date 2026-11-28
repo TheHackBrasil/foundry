@@ -404,12 +404,43 @@ async function notificarPedido(tx: LedgerStore, pedidoId: string, f: FiltrosMand
   const proj = projetar(await tx.eventosDoPedido(pedidoId));
   const tarefa =
     [...proj.tarefas].reverse().find((t) => t.parte === parte && (!f.campo || t.divergencia.campo === f.campo)) ?? null;
-  const ev = await notificarTarefa(tx, pedidoId, tarefa, { registrarSempre: true, parte });
+  // Convergencia com a maquina de /api/notificar (P1 da revisao): o mandato
+  // classico e um comando humano digitado, mas efeito externo continua
+  // exigindo intencao duravel antes do transporte. A operacao e derivada do
+  // pedido/parte/versao observada, entao repeticao do mesmo comando na mesma
+  // versao e idempotente e nao duplica efeito.
+  const operacaoId = `mc-${parte}-${proj.totalEventos}`.slice(0, 80);
+  const eventos = await tx.eventosDoPedido(pedidoId);
+  const intencaoExistente = eventos.find(
+    (ev) => ev.tipo === 'notificacao_intencao' && ev.payload['operacaoId'] === operacaoId,
+  );
+  const reciboExistente = eventos.find(
+    (ev) => ev.tipo === 'notificacao' && (ev.payload as unknown as Notificacao).operacaoId === operacaoId,
+  );
+  if (reciboExistente) {
+    const n0 = reciboExistente.payload as unknown as Notificacao;
+    return {
+      eventos: [],
+      resumo: { status: n0.status, repetida: true, ...(n0.motivo ? { motivo: n0.motivo } : {}) },
+      resultado: { pedidoId, parte, status: n0.status, repetida: true, operacaoId, ...(n0.motivo ? { motivo: n0.motivo } : {}) },
+    };
+  }
+  if (!intencaoExistente) {
+    await tx.append(pedidoId, 'notificacao_intencao', {
+      operacaoId,
+      parte,
+      ...(f.campo ? { campo: f.campo } : {}),
+      mensagem: '',
+      versaoObservada: proj.totalEventos,
+      estado: 'pendente',
+    });
+  }
+  const ev = await notificarTarefa(tx, pedidoId, tarefa, { registrarSempre: true, parte, operacaoId });
   const n = ev?.payload as unknown as Notificacao | undefined;
   return {
     eventos: ev ? [ev] : [],
     resumo: { status: n?.status ?? 'nao_entregue', ...(n?.motivo ? { motivo: n.motivo } : {}) },
-    resultado: { pedidoId, parte, status: n?.status ?? 'nao_entregue', ...(n?.motivo ? { motivo: n.motivo } : {}) },
+    resultado: { pedidoId, parte, status: n?.status ?? 'nao_entregue', operacaoId, ...(n?.motivo ? { motivo: n.motivo } : {}) },
   };
 }
 
