@@ -9,7 +9,16 @@ import {
   type DemoCenarioResposta,
   type DemoSessaoResposta,
 } from '../valor/api.ts';
-import { consumoQuota, estadoInternoDemo, passosDoCenario, relogioSimulado, rotuloPasso, rotuloProximaAcao } from '../valor/demo.ts';
+import {
+  consumoQuota,
+  estadoInternoDemo,
+  ORDEM_ETAPAS_DEMO,
+  passosDoCenario,
+  relogioSimulado,
+  rotuloEtapaDemo,
+  rotuloPasso,
+  rotuloProximaAcao,
+} from '../valor/demo.ts';
 
 const mensagemDe = (e: unknown): string => (e instanceof Error ? e.message : 'Erro inesperado.');
 
@@ -102,6 +111,17 @@ export function DemoInterativa({
   const passos = passosDoCenario(cenario);
   const estadoInterno = estadoInternoDemo(cenario);
   const quota = consumoQuota(sessao?.quota, cenario?.estado);
+  const concluida = estadoInterno?.['concluida'] === true;
+  const etapaAtual = typeof cenario?.proximaAcao === 'object' && cenario.proximaAcao !== null
+    ? String(cenario.proximaAcao.etapa ?? '')
+    : '';
+  const passoPorEtapa = new Map(passos.map((p) => [String(p.etapa ?? ''), p]));
+  const passoConclusao = passoPorEtapa.get('conclusao');
+  const casosEvidencia = Array.isArray(passoConclusao?.evidencias?.['casos'])
+    ? (passoConclusao.evidencias['casos'] as Array<Record<string, unknown>>)
+    : [];
+  const casoConcluidoId = typeof casosEvidencia[0]?.['id'] === 'string' ? String(casosEvidencia[0]['id']) : null;
+  const pedidoDemoId = typeof estadoInterno?.['pedidoId'] === 'string' ? String(estadoInterno['pedidoId']) : null;
 
   return (
     <section className="demo-interativa" id="demo-interativa" tabIndex={-1} aria-labelledby="demo-t">
@@ -135,21 +155,44 @@ export function DemoInterativa({
           <div className="demo-proxima">
             <strong>{rotuloProximaAcao(cenario.proximaAcao)}</strong>
             <div className="demo-acoes">
-              {cenario.proximaAcao && <button type="button" className="botao" disabled={ocupado !== null} onClick={() => void avancar()}>{ocupado === 'avancar' ? 'Executando…' : 'Executar próximo passo'}</button>}
+              {cenario.proximaAcao && <button type="button" className="botao" disabled={ocupado !== null} onClick={() => void avancar()}>{ocupado === 'avancar' ? `${rotuloProximaAcao(cenario.proximaAcao)}…` : rotuloProximaAcao(cenario.proximaAcao)}</button>}
               <button type="button" className="botao-sutil" disabled={ocupado !== null} onClick={() => void resetar()}>{ocupado === 'resetar' ? 'Reiniciando…' : 'Reiniciar demonstração'}</button>
             </div>
           </div>
-          {passos.length > 0 && (
-            <ol className="demo-passos">
-              {passos.map((p, i) => (
-                <li key={`${p.etapa ?? 'passo'}-${i}`} data-ok={p.ok === true ? 'true' : p.ok === false ? 'false' : undefined}>
-                  <span>{rotuloPasso(p, i)}</span>
-                  <small className="meta">{p.rotulo ?? 'dado sintético de demonstração'}{relogioSimulado(p) ? ` · ${relogioSimulado(p)}` : ''}</small>
+          <ol className="demo-passos demo-trilha" aria-label="Etapas da demonstração">
+            {ORDEM_ETAPAS_DEMO.map((etapa, i) => {
+              const executado = passoPorEtapa.get(etapa);
+              const atual = !concluida && etapa === etapaAtual;
+              return (
+                <li
+                  key={etapa}
+                  data-ok={executado?.ok === true ? 'true' : executado?.ok === false ? 'false' : undefined}
+                  data-atual={atual ? 'true' : undefined}
+                >
+                  <span>{rotuloEtapaDemo(etapa) ?? `Etapa ${i + 1} da demonstração`}</span>
+                  <small className="meta">
+                    {executado
+                      ? `${rotuloPasso(executado, i)} · ${executado.rotulo ?? 'dado sintético de demonstração'}${relogioSimulado(executado) ? ` · ${relogioSimulado(executado)}` : ''}`
+                      : atual
+                        ? 'etapa atual'
+                        : 'aguardando as etapas anteriores'}
+                  </small>
                 </li>
-              ))}
-            </ol>
+              );
+            })}
+          </ol>
+          {concluida && (
+            <section className="demo-resultado" aria-labelledby="demo-resultado-t">
+              <h3 id="demo-resultado-t">Demonstração concluída</h3>
+              <p>
+                Cobrança respondida, revisão zerada e caso concluído pelo motor. Os dados continuam marcados como sintéticos e fora das métricas reais.
+              </p>
+              <div className="demo-acoes">
+                {casoConcluidoId && <a className="botao" href={`#/casos/caso/${encodeURIComponent(casoConcluidoId)}`}>Ver caso</a>}
+                {pedidoDemoId && <a className="botao-sutil" href={`#/pedido/${encodeURIComponent(pedidoDemoId)}`}>Ver evidências</a>}
+              </div>
+            </section>
           )}
-          {estadoInterno?.['concluida'] === true && <p className="mesa-aviso" role="status">Demonstração concluída. Os dados continuam marcados como sintéticos e separados das métricas reais.</p>}
         </div>
       )}
     </section>

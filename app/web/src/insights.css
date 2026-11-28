@@ -503,7 +503,7 @@
   border-block-end: 2px solid currentColor;
   transform: rotate(-45deg);
   align-self: center;
-  transition: transform 0.15s ease;
+  transition: transform 160ms var(--ease-enter);
 }
 
 .mesa-sec-recolhivel[open] > summary::before {
@@ -531,6 +531,29 @@
   .mesa-sec-recolhivel > summary::before {
     transition: none;
   }
+  .demo-passos li,
+  .demo-resultado {
+    animation: fade-simples 100ms ease both;
+  }
+}
+
+
+/* A abertura do details é instantânea para teclado/leitor; o conteúdo ganha
+   só um fade curto. Em redução de movimento a transição some. */
+.mesa-sec-recolhivel[open] .mesa-sec,
+.op-metricas-recolhivel[open] .op-metricas,
+.op-custo-recolhivel[open] .op-custo {
+  animation: fade-simples 120ms ease both;
+}
+
+@keyframes demo-passo-entra {
+  from { opacity: 0; transform: translate3d(0, 8px, 0); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes demo-resultado-entra {
+  from { opacity: 0; transform: translate3d(0, 12px, 0) scale(0.985); }
+  to { opacity: 1; transform: none; }
 }
 
 /* Primeiro uso, demonstração e resultados auditáveis (spec 0020, onda 2). */
@@ -636,7 +659,11 @@
 }
 .demo-acoes { display: flex; flex-wrap: wrap; gap: 8px; }
 .demo-passos { margin: 0; padding-left: 22px; display: grid; gap: 8px; }
-.demo-passos li[data-ok="false"] { color: var(--warn); }
+.demo-passos li { animation: demo-passo-entra 180ms var(--ease-enter) backwards; }
+.demo-passos li::marker { color: var(--text2); }
+.demo-passos li[data-ok="true"]::marker { color: var(--ok); }
+.demo-passos li[data-ok="false"]::marker { color: var(--error); }
+.demo-passos li[data-ok="false"] { color: var(--error); }
 .demo-passos small { display: block; }
 
 .resultados-controles {

@@ -120,12 +120,12 @@
   padding: min(16vh, 9rem) 1rem 1rem;
   background: color-mix(in srgb, #091715 52%, transparent);
   opacity: 0;
-  transition: opacity var(--dur-veil) var(--ease-out);
+  transition: opacity 150ms var(--ease-out);
 }
 .paleta-veu[data-fase='aberto'] { opacity: 1; }
 .paleta-veu[data-fase='saindo'] {
   opacity: 0;
-  transition: opacity 160ms var(--ease-exit);
+  transition: opacity 100ms var(--ease-exit);
 }
 
 .paleta {
@@ -147,15 +147,15 @@
   opacity: 1;
   transform: translate3d(0, 0, 0) scale(1);
   transition:
-    opacity 190ms var(--ease-out),
-    transform 230ms var(--ease-enter);
+    opacity 160ms var(--ease-out),
+    transform 160ms var(--ease-enter);
 }
 .paleta[data-fase='saindo'] {
   opacity: 0;
   transform: translate3d(0, -6px, 0) scale(0.985);
   transition:
-    opacity 140ms var(--ease-exit),
-    transform 150ms var(--ease-exit);
+    opacity 100ms var(--ease-exit),
+    transform 100ms var(--ease-exit);
 }
 
 /* Entrada: icone + input grande + keycap esc. O input e o dono do foco e

@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DossieCaso as DossieCasoTipo } from '../../../shared/dossie.ts';
 import { criarCompartilhamentoDossie, obterDossieCaso } from '../valor/api.ts';
 import { DossieLegivel } from './DossieLegivel.tsx';
+import { IconeCopiar, IconeOk } from './icones.tsx';
 
 const mensagemDe = (e: unknown): string => (e instanceof Error ? e.message : 'Erro inesperado.');
 
@@ -15,6 +16,7 @@ export function DossieCaso({ casoId, autorInicial, somenteLeitura }: { casoId: s
   const [erroCompartilhar, setErroCompartilhar] = useState<string | null>(null);
   const [link, setLink] = useState<string | null>(null);
   const [copiado, setCopiado] = useState(false);
+  const timeoutCopia = useRef<number | null>(null);
 
   const carregar = useCallback(async () => {
     setEstado('carregando');
@@ -57,13 +59,22 @@ export function DossieCaso({ casoId, autorInicial, somenteLeitura }: { casoId: s
     try {
       await navigator.clipboard.writeText(absoluto);
       setCopiado(true);
+      if (timeoutCopia.current !== null) window.clearTimeout(timeoutCopia.current);
+      timeoutCopia.current = window.setTimeout(() => {
+        setCopiado(false);
+        timeoutCopia.current = null;
+      }, 1500);
     } catch {
       setCopiado(false);
     }
   }, [link]);
 
+  useEffect(() => () => {
+    if (timeoutCopia.current !== null) window.clearTimeout(timeoutCopia.current);
+  }, []);
+
   return (
-    <section className="op-dossie" aria-labelledby={`dossie-${casoId}`}>
+    <section className="op-dossie" data-dossie-caso={casoId} aria-labelledby={`dossie-${casoId}`}>
       <details open={aberto} onToggle={(e) => setAberto((e.target as HTMLDetailsElement).open)}>
         <summary>
           <span id={`dossie-${casoId}`}>Dossiê legível do caso</span>
@@ -104,7 +115,10 @@ export function DossieCaso({ casoId, autorInicial, somenteLeitura }: { casoId: s
                   {link && (
                     <p className="dossie-link">
                       <a href={link}>{link}</a>{' '}
-                      <button type="button" className="botao-sutil" onClick={() => void copiar()}>{copiado ? 'Copiado' : 'Copiar link'}</button>
+                      <button type="button" className="botao-sutil" data-copiado={copiado ? 'true' : undefined} onClick={() => void copiar()}>
+                        {copiado ? <IconeOk /> : <IconeCopiar />}
+                        {copiado ? 'Copiado' : 'Copiar link'}
+                      </button>
                     </p>
                   )}
                 </>

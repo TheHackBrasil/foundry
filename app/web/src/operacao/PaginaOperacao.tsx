@@ -447,6 +447,14 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
     alvo.scrollIntoView({ behavior: reduzir ? 'auto' : 'smooth', block: bloco });
   };
 
+  const abrirDossie = (casoId: string): void => {
+    const secao = [...document.querySelectorAll<HTMLElement>('[data-dossie-caso]')].find((el) => el.dataset.dossieCaso === casoId);
+    const detalhes = secao?.querySelector('details');
+    const sumario = secao?.querySelector('summary');
+    if (detalhes && !detalhes.open && sumario instanceof HTMLElement) sumario.click();
+    window.setTimeout(() => rolarAte(secao ?? null), 0);
+  };
+
   const executarPasso = (): void => {
     if (!casoDoPasso || !passo) return;
     if (passo.acao === 'acionar') void acionar(casoDoPasso.id);
@@ -477,7 +485,7 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
           <h1 id="op-titulo">Casos</h1>
           <p className="meta">
             Divergências e pendências que pedem ação, com o próximo passo de cada uma.
-            Exemplos da demonstração são somente leitura.
+            Exemplos públicos e dados sintéticos são somente leitura.
           </p>
         </div>
       </header>
@@ -743,6 +751,9 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
                     Perguntar ao assistente sobre este caso
                   </button>
                 )}
+                <button type="button" className="botao-sutil" onClick={() => abrirDossie(casoAtual.id)}>
+                  Ver dossiê
+                </button>
               </div>
 
               {casoAtual.divergencia && (
@@ -766,8 +777,34 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
                 </div>
                 <div>
                   <dt className="meta">Responsável</dt>
-                  <dd className="meta">
-                    {casoAtual.donoPapel ? rotuloParte(casoAtual.donoPapel) : 'Sem responsável'}
+                  <dd className="meta op-responsavel-valor">
+                    <span>{casoAtual.donoPapel ? rotuloParte(casoAtual.donoPapel) : 'Sem responsável'}</span>
+                    {ehDadoRealDaSessao(casoAtual) && casoAtual.status !== 'resolvido' && casoAtual.status !== 'atribuido' && (
+                      <span className="op-responsavel-acao">
+                        <select
+                          aria-label="Área que assume o caso"
+                          value={parteSel}
+                          onChange={(e) => setParteSel(e.target.value as Parte)}
+                        >
+                          {PARTES.map((p) => (
+                            <option key={p} value={p}>{rotuloParte(p)}</option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          className="botao-sutil"
+                          disabled={ocupada}
+                          onClick={() =>
+                            void executar(
+                              () => assumirCaso(casoAtual.id, parteSel),
+                              `Responsável marcado: ${rotuloParte(parteSel)}.`,
+                            )
+                          }
+                        >
+                          Assumir caso
+                        </button>
+                      </span>
+                    )}
                   </dd>
                 </div>
                 {prazo && (

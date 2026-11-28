@@ -974,6 +974,24 @@
   overflow-wrap: break-word;
 }
 
+
+.op-responsavel-valor {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.op-responsavel-acao {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.op-responsavel-acao select {
+  min-height: 2.25rem;
+  max-width: 100%;
+}
+
 /* métricas gerenciais recolhíveis: fora da hierarquia principal (RF8) */
 .op-metricas-recolhivel {
   margin-block-end: 0.5rem;

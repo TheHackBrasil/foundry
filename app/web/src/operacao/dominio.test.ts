@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest';
 import type { Caso, Compromisso } from '../../../shared/model.ts';
 import {
   cartoesMetricas,
+  ehDadoRealDaSessao,
+  rotuloProveniencia,
   contarOrigens,
   montarFila,
   nasceuDoOperador,
@@ -27,6 +29,21 @@ const caso = (id: string, status: Caso['status'], abertoEm: string, resolvidoEm?
   abertoEm,
   ciclos: 0,
   ...(resolvidoEm ? { resolvidoEm } : {}),
+});
+
+
+describe('proveniência operacional', () => {
+  it('dado sintético não vira operação real só porque está no workspace da sessão', () => {
+    const sintetico = { daSessao: true, proveniencia: 'demonstracao' as const };
+    expect(ehDadoRealDaSessao(sintetico)).toBe(false);
+    expect(rotuloProveniencia(sintetico)).toBe('demonstração sintética');
+  });
+
+  it('seed público e dado real da sessão têm rótulos distintos', () => {
+    expect(rotuloProveniencia({ daSessao: false, proveniencia: 'seed' })).toBe('exemplo público');
+    expect(rotuloProveniencia({ daSessao: true, proveniencia: 'real' })).toBe('sua sessão real');
+    expect(ehDadoRealDaSessao({ daSessao: true, proveniencia: 'real' })).toBe(true);
+  });
 });
 
 describe('ordenarCasos', () => {

@@ -185,6 +185,38 @@ export interface BuscaUniversalProps {
   aoPerguntarIA: (comando?: string) => void;
 }
 
+
+export function planosBuscaParaConsulta(
+  inventario: readonly ResultadoBusca[],
+  texto: string,
+): ResultadoBusca[] {
+  const norm = normalizarConsulta(texto);
+  const filtradosConsulta = !norm
+    ? [...inventario]
+    : inventario.filter((it) =>
+        normalizarConsulta(
+          `${it.titulo} ${it.resumo ?? ''} ${it.selo?.texto ?? ''} ${it.dica ?? ''} ${it.codigo ?? ''} ${it.extra ?? ''}`,
+        ).includes(norm),
+      );
+  const secoesConsulta = ORDEM_SECOES.map((id) => ({
+    id,
+    titulo: TITULO_SECAO[id],
+    itens: filtradosConsulta.filter((it) => it.secao === id).slice(0, LIMITE_POR_SECAO[id]),
+  })).filter((sec) => sec.itens.length > 0);
+  const alvo = texto.trim();
+  const comando: ResultadoBusca = {
+    chave: 'cmd:ia',
+    secao: 'comandos',
+    titulo: alvo ? `Perguntar à IA sobre “${alvo}”` : 'Perguntar à IA',
+    resumo: alvo
+      ? 'Abre o assistente executando essa busca'
+      : 'Abre o assistente sem comando inicial',
+    icone: 'assistente',
+    acaoIA: true,
+  };
+  return [...secoesConsulta.flatMap((sec) => sec.itens), comando];
+}
+
 export function BuscaUniversal({
   pedidos,
   contatos,
@@ -245,8 +277,14 @@ export function BuscaUniversal({
     return itens;
   }, [pedidos, contatos, rota]);
 
-  const consultaNorm = useMemo(() => normalizarConsulta(consultaAtiva), [consultaAtiva]);
+  // O cálculo é função pura da consulta para que Enter durante o debounce
+  // ative o resultado da consulta digitada agora, nunca a seleção atrasada.
+  const planosParaConsulta = useCallback(
+    (texto: string): ResultadoBusca[] => planosBuscaParaConsulta(inventario, texto),
+    [inventario],
+  );
 
+  const consultaNorm = useMemo(() => normalizarConsulta(consultaAtiva), [consultaAtiva]);
   const filtrados = useMemo(() => {
     if (!consultaNorm) return inventario;
     return inventario.filter((it) =>
@@ -269,28 +307,8 @@ export function BuscaUniversal({
       })).filter((sec) => sec.itens.length > 0),
     [filtrados],
   );
-  // O comando usa a consulta crua (nao a debounced): o que o titulo
-  // promete e exatamente o que sera enviado se o usuario der Enter antes
-  // dos 150ms do debounce.
-  const comandos = useMemo<ResultadoBusca[]>(() => {
-    const alvo = consulta.trim();
-    return [
-      {
-        chave: 'cmd:ia',
-        secao: 'comandos',
-        titulo: alvo ? `Perguntar à IA sobre “${alvo}”` : 'Perguntar à IA',
-        resumo: alvo
-          ? 'Abre o assistente executando essa busca'
-          : 'Abre o assistente sem comando inicial',
-        icone: 'assistente',
-        acaoIA: true,
-      },
-    ];
-  }, [consulta]);
-  const planos = useMemo(
-    () => [...secoes.flatMap((sec) => sec.itens), ...comandos],
-    [secoes, comandos],
-  );
+  const planos = useMemo(() => planosParaConsulta(consultaAtiva), [planosParaConsulta, consultaAtiva]);
+  const comandos = useMemo(() => planos.filter((it) => it.secao === 'comandos'), [planos]);
   const indicePorChave = useMemo(
     () => new Map(planos.map((it, i) => [it.chave, i])),
     [planos],
@@ -323,13 +341,13 @@ export function BuscaUniversal({
   }, []);
 
   const ativar = useCallback(
-    (idx: number) => {
-      const alvo = planos[idx];
+    (idx: number, lista: readonly ResultadoBusca[] = planos, consultaEfetiva = consulta) => {
+      const alvo = lista[idx];
       if (!alvo) return;
       fechar();
       if (alvo.acaoIA) {
         // O comando inicial executa sozinho na pagina do assistente.
-        aoPerguntarIA(consulta.trim() || undefined);
+        aoPerguntarIA(consultaEfetiva.trim() || undefined);
       } else if (alvo.abreAgenda) {
         aoAbrirAgenda();
       } else if (alvo.href) {
@@ -410,7 +428,16 @@ export function BuscaUniversal({
       }
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      if (total > 0) ativar(indiceAtivo);
+      // Enter antes dos 150ms do debounce não pode herdar o item destacado
+      // pela consulta anterior: recomputa a lista no texto digitado agora.
+      if (consulta !== consultaAtiva) {
+        const efetivos = planosParaConsulta(consulta);
+        setConsultaAtiva(consulta);
+        setIndiceAtivo(0);
+        if (efetivos.length > 0) ativar(0, efetivos, consulta);
+      } else if (total > 0) {
+        ativar(indiceAtivo);
+      }
     } else if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();

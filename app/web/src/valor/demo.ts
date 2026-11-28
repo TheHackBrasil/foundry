@@ -17,6 +17,33 @@ export function passosDoCenario(cenario: DemoCenarioResposta | null): DemoPasso[
   return Array.isArray(interno?.['passos']) ? (interno['passos'] as DemoPasso[]) : [];
 }
 
+
+// Sequência verificada em app/harness/demo-interativa.ts (ORDEM_ETAPAS e
+// TITULOS). A UI mostra as cinco etapas reais mesmo antes de executadas.
+export const ORDEM_ETAPAS_DEMO = [
+  'cobranca',
+  'resposta_insuficiente',
+  'retorno_prometido',
+  'revisao',
+  'conclusao',
+] as const;
+
+export type EtapaDemoRotulo = (typeof ORDEM_ETAPAS_DEMO)[number];
+
+export const ROTULO_ETAPA_DEMO: Record<EtapaDemoRotulo, string> = {
+  cobranca: 'Enviar cobrança sintética pelo SMTP local',
+  resposta_insuficiente: 'Receber promessa sem posição e abrir revisão',
+  retorno_prometido: 'Avançar o relógio da demo e receber o retorno',
+  revisao: 'Descartar a promessa superada e aprovar a posição recebida',
+  conclusao: 'Conferir cobrança respondida e caso concluído',
+};
+
+export function rotuloEtapaDemo(etapa: unknown): string | null {
+  return typeof etapa === 'string' && etapa in ROTULO_ETAPA_DEMO
+    ? ROTULO_ETAPA_DEMO[etapa as EtapaDemoRotulo]
+    : null;
+}
+
 export function rotuloProximaAcao(acao: DemoAcao | string | null | undefined): string {
   if (!acao) return 'Demonstração concluída';
   if (typeof acao === 'string') return acao;

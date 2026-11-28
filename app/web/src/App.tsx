@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react';
 import type { AlvoFocoGenUI, CampoVigiado, Parte } from '../../shared/model.ts';
 import { ErroApi } from './api.ts';
 import { ancorarPedido, notificarDireto } from './apiOps.ts';
@@ -16,12 +16,10 @@ import {
   IconeTorre,
 } from './components/icones.tsx';
 import { Marca } from './components/Marca.tsx';
-import { PaginaAssistenteIA } from './components/PaginaAssistenteIA.tsx';
 import { PainelPedido } from './components/PainelPedido.tsx';
 import { PedidoLista } from './components/PedidoLista.tsx';
 import { IconeOperacao } from './operacao/icones.tsx';
 import { PaginaOperacao } from './operacao/PaginaOperacao.tsx';
-import { PaginaLaboratorio } from './laboratorio/pagina.tsx';
 import { IconeLaboratorio } from './laboratorio/iconesLab.tsx';
 import {
   ehRotaRevisao,
@@ -39,6 +37,70 @@ import { useIndicadorDeslizante } from './useIndicadorDeslizante.ts';
 import { usePresencaAnimada } from './usePresencaAnimada.ts';
 import { useTorre } from './useTorre.ts';
 import { PaginaAdmin } from './operacao/PaginaAdmin.tsx';
+
+
+// Rotas pesadas fora do bloco inicial: laboratório e assistente carregam sob
+// demanda, com reserva de altura para não puxar a página e erro recuperável.
+const carregarAssistenteIA = () =>
+  import('./components/PaginaAssistenteIA.tsx').then((m) => ({ default: m.PaginaAssistenteIA }));
+const carregarLaboratorio = () =>
+  import('./laboratorio/pagina.tsx').then((m) => ({ default: m.PaginaLaboratorio }));
+
+class LimiteErroRota extends Component<
+  { children: ReactNode; tentativa: number; aoTentar: () => void; rotulo: string },
+  { erro: string | null }
+> {
+  state = { erro: null as string | null };
+
+  static getDerivedStateFromError(e: unknown) {
+    return { erro: e instanceof Error ? e.message : 'falha ao carregar a rota' };
+  }
+
+  componentDidUpdate(anterior: { tentativa: number }) {
+    if (anterior.tentativa !== this.props.tentativa && this.state.erro) this.setState({ erro: null });
+  }
+
+  render() {
+    if (this.state.erro) {
+      return (
+        <div className="rota-lazy rota-lazy-erro" role="alert">
+          <h1>Não foi possível abrir {this.props.rotulo}</h1>
+          <p className="meta">{this.state.erro}</p>
+          <button type="button" className="botao" onClick={this.props.aoTentar}>Tentar novamente</button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+function RotaSobDemanda<T extends object>({
+  rotulo,
+  carregar,
+  props,
+}: {
+  rotulo: string;
+  carregar: () => Promise<{ default: ComponentType<T> }>;
+  props: T;
+}) {
+  const [tentativa, setTentativa] = useState(0);
+  // Uma lazy component rejeitada fica rejeitada para sempre; refazer o lazy por
+  // tentativa é o que torna o erro de rede realmente recuperável.
+  const Componente = useMemo(() => lazy(carregar), [carregar, tentativa]);
+  return (
+    <LimiteErroRota rotulo={rotulo} tentativa={tentativa} aoTentar={() => setTentativa((n) => n + 1)}>
+      <Suspense
+        fallback={
+          <div className="rota-lazy" role="status">
+            <span className="cmd-spinner" aria-hidden="true" /> Carregando {rotulo}…
+          </div>
+        }
+      >
+        <Componente {...props} />
+      </Suspense>
+    </LimiteErroRota>
+  );
+}
 
 export function App() {
   const torre = useTorre();
@@ -509,25 +571,29 @@ export function App() {
               ) : pagina === 'parceiros' ? (
                 <PaginaParceiros contatos={torre.contatos} pedidos={torre.pedidos} aoAbrirAgenda={() => abrirAgenda()} />
               ) : pagina === 'laboratorio' ? (
-                <PaginaLaboratorio hash={hashAtual} />
+                <RotaSobDemanda rotulo="o laboratório" carregar={carregarLaboratorio} props={{ hash: hashAtual }} />
               ) : torre.rota === 'ia' ? (
-                <PaginaAssistenteIA
-                  pedidos={listaPedidos}
-                  pedidoId={torre.selecionado}
-                  projecao={torre.projecao}
-                  contatos={torre.contatos}
-                  comandoInicial={comandoInicialIA}
-                  aoConsumirComandoInicial={() => setComandoInicialIA(null)}
-                  aoSelecionarPedido={torre.selecionar}
-                  aoAbrirNaTorre={(pid, foco) => {
-                    setFocoPendenteTorre(foco ?? null);
-                    torre.irParaTorre(pid);
+                <RotaSobDemanda
+                  rotulo="o assistente"
+                  carregar={carregarAssistenteIA}
+                  props={{
+                    pedidos: listaPedidos,
+                    pedidoId: torre.selecionado,
+                    projecao: torre.projecao,
+                    contatos: torre.contatos,
+                    comandoInicial: comandoInicialIA,
+                    aoConsumirComandoInicial: () => setComandoInicialIA(null),
+                    aoSelecionarPedido: torre.selecionar,
+                    aoAbrirNaTorre: (pid, foco) => {
+                      setFocoPendenteTorre(foco ?? null);
+                      torre.irParaTorre(pid);
+                    },
+                    aoAbrirAgenda: abrirAgenda,
+                    aoGarantirSessao: torre.garantirPedidoNaSessao,
+                    aoNotificar: notificarComAutoFork,
+                    aoRecarregarPedido: torre.recarregarPedidoAtual,
+                    aoAnunciar: torre.anunciar,
                   }}
-                  aoAbrirAgenda={abrirAgenda}
-                  aoGarantirSessao={torre.garantirPedidoNaSessao}
-                  aoNotificar={notificarComAutoFork}
-                  aoRecarregarPedido={torre.recarregarPedidoAtual}
-                  aoAnunciar={torre.anunciar}
                 />
               ) : torre.selecionado ? (
                 <PainelPedido

@@ -13,14 +13,14 @@
 
   --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-exit: cubic-bezier(0.7, 0, 0.84, 0);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
   --ease-move: cubic-bezier(0.25, 1, 0.5, 1);
   --ease-drawer: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-spring: cubic-bezier(0.34, 1.42, 0.64, 1);
   --ease-press: cubic-bezier(0.25, 0.46, 0.45, 0.94);
   --ease-icon: cubic-bezier(0.2, 0, 0, 1);
 
-  --dur-tap: 90ms;
+  --dur-tap: 120ms;
   --dur-micro: 150ms;
   --dur-ui: 220ms;
   --dur-panel: 300ms;
@@ -285,7 +285,6 @@ s { text-decoration-thickness: 1px; }
 .cmd-btn-enviar:not(:disabled):active,
 .origem-btn:active,
 .mx-trilho-btn:active {
-  transition-duration: 0ms;
   transform: scale(0.98);
 }
 
@@ -643,7 +642,7 @@ s { text-decoration-thickness: 1px; }
   transition: background-color var(--dur-micro) ease, transform var(--dur-tap) var(--ease-press);
 }
 .rail-btn-enviar svg { width: 1rem; height: 1rem; flex: none; }
-.rail-btn-enviar:active { transition-duration: 0ms; transform: scale(0.98); }
+.rail-btn-enviar:active { transform: scale(0.98); }
 @media (hover: hover) and (pointer: fine) {
   .rail-btn-enviar:hover {
     background: color-mix(in srgb, var(--on-rail) 88%, var(--cord));
@@ -849,7 +848,6 @@ s { text-decoration-thickness: 1px; }
   transition: background-color var(--dur-micro) ease, transform var(--dur-tap) var(--ease-press);
 }
 .lista-itens a:active {
-  transition-duration: 0ms;
   transform: scale(0.99);
 }
 @media (hover: hover) and (pointer: fine) {
@@ -1054,7 +1052,7 @@ s { text-decoration-thickness: 1px; }
   transition: background-color var(--dur-micro) ease, border-color var(--dur-micro) ease, transform var(--dur-tap) var(--ease-press);
 }
 .envio-kit-btn:disabled { opacity: 0.55; cursor: not-allowed; }
-.envio-kit-btn:not(:disabled):active { transition-duration: 0ms; transform: scale(0.99); }
+.envio-kit-btn:not(:disabled):active { transform: scale(0.99); }
 .envio-kit-rotulo { font-size: var(--fs-ui); font-weight: 700; line-height: 1.35; }
 .envio-kit-detalhe { font-size: var(--fs-meta); color: var(--text2); line-height: 1.4; }
 @media (hover: hover) and (pointer: fine) {
@@ -1181,6 +1179,21 @@ main:focus { outline: none; }
 main[data-rota='ia'] {
   padding: 0;
   max-width: none;
+}
+
+.rota-lazy {
+  min-height: min(32rem, 62vh);
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 0.75rem;
+  padding: 2rem 1rem;
+  color: var(--text2);
+}
+
+.rota-lazy-erro {
+  color: var(--text);
+  text-align: center;
 }
 
 .rota-palco {
@@ -3425,7 +3438,7 @@ main[data-rota='ia'] {
   overscroll-behavior: contain;
   opacity: 0;
   transform: translate3d(28px, 0, 0);
-  transition: transform var(--dur-panel) var(--ease-drawer), opacity 220ms var(--ease-out);
+  transition: transform 220ms var(--ease-drawer), opacity 180ms var(--ease-out);
 }
 .drawer-panel[data-fase='aberto'] {
   opacity: 1;
@@ -3434,7 +3447,7 @@ main[data-rota='ia'] {
 .drawer-panel[data-fase='saindo'] {
   opacity: 0;
   transform: translate3d(22px, 0, 0);
-  transition: transform 190ms var(--ease-exit), opacity 170ms var(--ease-exit);
+  transition: transform 160ms var(--ease-exit), opacity 150ms var(--ease-exit);
 }
 
 /* ---------- keyframes produtivos (todos 60fps em transform / opacity / stroke-dashoffset) ---------- */
