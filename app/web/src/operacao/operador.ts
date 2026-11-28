@@ -186,6 +186,8 @@ const ROTULO_TIPO: Partial<Record<Evento['tipo'], string>> = {
   operador_assumiu: 'Operador assumiu o caso',
   operador_escalou: 'Operador subiu de degrau',
   operador_encerrou: 'Operador encerrou a escada',
+  operador_decidiu: 'Operador decidiu',
+  resposta_classificada: 'Resposta da transportadora lida',
   contato_optout: 'Pedido para não ser contatado pela IA',
   contato_planejado: 'Plano de contato proposto',
   contato_aprovado: 'Plano aprovado',

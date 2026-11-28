@@ -20,7 +20,7 @@ import {
 import { createLiteDb } from './db.js';
 import { buildServer } from './index.js';
 import { extrairEml } from './ingest/eml.js';
-import { processarRespostaEml } from './pipeline.js';
+import { processarRespostaEml, prazoPrometido, notaDaChave } from './pipeline.js';
 import { CanalSSE } from './sse.js';
 import { LedgerStore } from './store.js';
 import type { Remetente } from './smtp.js';
@@ -468,5 +468,97 @@ describe('spec 0010: rotas /api/cobrancas', () => {
     // Sem DKIM e sem LLM no teste: revisao, nunca claim silencioso.
     const fila = await sessao.listarRevisao();
     expect(fila.some((i) => i['motivo'] === 'dkim_nao_verificado')).toBe(true);
+  });
+});
+
+describe('spec 0019: resposta lida, classificada e com confiança composta', () => {
+  const MSG = '<cobranca-0019@foundry.dev>';
+  const hoje = () => '2026-01-20';
+  const extrator = async () => ({ campos: { previsaoEntrega: '2026-02-01', status: 'em_transito' as const }, confianca: 0.8 });
+
+  async function cenario(workspace: string) {
+    const store = await storeNova(workspace);
+    await contatoEmail(store);
+    const r = await criarCobrancaParaPendencia(store, CHAVE, 72);
+    await store.atualizarCobranca(r.cobranca.id, { status: 'enviada', messageId: MSG });
+    return store;
+  }
+
+  it('forte (cinco sinais) entra sem revisão e acorda o operador', async () => {
+    const store = await cenario('ws-0019-forte');
+    const raw = await assinarDkim(emlResposta({ inReplyTo: MSG, corpo: 'Entrega prevista para 01/02/2026, em transito.' }));
+    expect(await processarRespostaEml(store, new CanalSSE(), raw, await extrairEml(raw), { extrator, resolverDkim, hoje })).toBe(true);
+    const evs = await store.eventosDoPedido(CHAVE);
+    const lida = evs.find((e) => e.tipo === 'resposta_classificada')!;
+    expect(lida.payload).toMatchObject({ classe: 'status', forte: true, sinais: ['dkim', 'conversa', 'remetente', 'schema', 'concordancia'] });
+    expect(evs.some((e) => e.tipo === 'status_declarado')).toBe(true);
+    expect(await store.listarRevisao()).toHaveLength(0);
+    expect(await store.sinaisOperadorPendentes(CHAVE)).toHaveLength(1);
+  });
+
+  it('alerta escala para a revisão sem virar declaração', async () => {
+    const store = await cenario('ws-0019-alerta');
+    const raw = await assinarDkim(emlResposta({ inReplyTo: MSG, corpo: 'A carga chegou avariada, duas caixas amassadas.' }));
+    await processarRespostaEml(store, new CanalSSE(), raw, await extrairEml(raw), { extrator, resolverDkim, hoje });
+    const evs = await store.eventosDoPedido(CHAVE);
+    expect(evs.find((e) => e.tipo === 'resposta_classificada')!.payload).toMatchObject({ classe: 'alerta' });
+    expect(evs.some((e) => e.tipo === 'status_declarado')).toBe(false);
+    const fila = await store.listarRevisao();
+    expect(fila.map((i) => (i as { motivo?: unknown }).motivo)).toContain('escalado_alerta');
+  });
+
+  it('sem assinatura a mesma resposta vai para a revisão', async () => {
+    const store = await cenario('ws-0019-sem-dkim');
+    const raw = emlResposta({ inReplyTo: MSG, corpo: 'Entrega prevista para 01/02/2026, em transito.' });
+    await processarRespostaEml(store, new CanalSSE(), raw, await extrairEml(raw), { extrator, resolverDkim, hoje });
+    const evs = await store.eventosDoPedido(CHAVE);
+    expect(evs.find((e) => e.tipo === 'resposta_classificada')!.payload).toMatchObject({ classe: 'status', forte: false });
+    expect(evs.some((e) => e.tipo === 'status_declarado')).toBe(false);
+    expect(await store.listarRevisao()).toHaveLength(1);
+  });
+});
+
+describe('spec 0019: promessa, pergunta e documento novo', () => {
+  const MSG = '<cobranca-0019b@foundry.dev>';
+  const hoje = () => '2026-01-20';
+  const agora = () => Date.parse('2026-01-20T13:00:00Z'); // 10h em São Paulo
+  const extratorVazio = async () => ({ campos: {}, confianca: 0.2 });
+
+  async function cenario(workspace: string) {
+    const store = await storeNova(workspace);
+    await contatoEmail(store);
+    const r = await criarCobrancaParaPendencia(store, CHAVE, 72);
+    await store.atualizarCobranca(r.cobranca.id, { status: 'enviada', messageId: MSG });
+    return store;
+  }
+
+  it('promessa com hora grava o prazo prometido e não abre revisão', async () => {
+    const store = await cenario('ws-0019-promessa');
+    const raw = await assinarDkim(emlResposta({ inReplyTo: MSG, corpo: 'Vou verificar com o motorista e te retorno ate as 15h.' }));
+    await processarRespostaEml(store, new CanalSSE(), raw, await extrairEml(raw), { extrator: extratorVazio, resolverDkim, hoje, agora });
+    const lida = (await store.eventosDoPedido(CHAVE)).find((e) => e.tipo === 'resposta_classificada')!;
+    expect(lida.payload).toMatchObject({ classe: 'promessa_com_prazo', prometidoAte: '2026-01-20T18:00:00.000Z' });
+    expect(await store.listarRevisao()).toHaveLength(0);
+  });
+
+  it('pergunta recebe resposta na mesma conversa, com a nota, e a decisão fica registrada', async () => {
+    const store = await cenario('ws-0019-pergunta');
+    const enviados: Array<Record<string, unknown>> = [];
+    const remetente = { enviar: async (m: Record<string, unknown>) => void enviados.push(m) };
+    const raw = await assinarDkim(emlResposta({ inReplyTo: MSG, corpo: 'Qual nota fiscal?' }));
+    await processarRespostaEml(store, new CanalSSE(), raw, await extrairEml(raw), { extrator: extratorVazio, resolverDkim, hoje, agora, remetente: remetente as never });
+    expect(enviados).toHaveLength(1);
+    expect(enviados[0]).toMatchObject({ para: EMAIL_TRANSP, inReplyTo: '<resp-1@transp.dev>' });
+    expect(String(enviados[0]!['corpo'])).toContain(CHAVE);
+    const decidiu = (await store.eventosDoPedido(CHAVE)).find((e) => e.tipo === 'operador_decidiu')!;
+    expect(decidiu.payload).toMatchObject({ acao: 'responder', canal: 'email', motivo: 'respondeu_pergunta' });
+    expect(await store.listarRevisao()).toHaveLength(0);
+  });
+
+  it('prazoPrometido e notaDaChave', () => {
+    expect(prazoPrometido('09:00', Date.parse('2026-01-20T13:00:00Z'))).toBe('2026-01-21T12:00:00.000Z'); // 9h já passou: amanhã
+    expect(prazoPrometido(undefined, Date.parse('2026-01-20T13:00:00Z'))).toBe('2026-01-20T15:00:00.000Z');
+    expect(notaDaChave('35260211222333000181550010000048211000004821')).toEqual({ serie: '1', numero: '4821' });
+    expect(notaDaChave('123')).toBeNull();
   });
 });

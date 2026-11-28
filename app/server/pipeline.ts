@@ -5,6 +5,12 @@
 // bootstrap da agenda por fone fiscal (T142). Todos degradam: sem LLM,
 // sem provedora ou sem env, o fluxo fica igual ao da spec 0004.
 
+import { classificarResposta, CLASSES_QUE_ESCALAM } from '../operador/agente/classificador.js';
+import { emitirExcecao } from './resumo.js';
+import { criarRemetente, smtpConfigDoEnv, type Remetente } from './smtp.js';
+import { filtrarCompromisso } from '../operador/agente/filtro-compromisso.js';
+import { avaliarConfianca, enderecoDe, NOMES_SINAIS } from '../operador/agente/confianca.js';
+import { citaOutraNota, concordam, lerRespostaTransportadora, notasCitadas } from '../operador/agente/parser-resposta.js';
 import { createHash, randomUUID } from 'node:crypto';
 import Papa from 'papaparse';
 import { fechamentosDoMotor } from '../shared/casos.js';
@@ -220,6 +226,10 @@ async function processarDoc(
   }
 
   for (const ev of eventos) canal.evento(ev, store.workspace);
+  // Spec 0019 (T031): documento novo no pedido acorda o operador dele.
+  if (eventos.length > 0 && !FONTES_OPERADOR.has(doc.fonte) && doc.fonte !== 'email_transportadora') {
+    avisarOperador({ workspaceId: store.workspace, pedidoId: doc.pedidoId, revisaoId: 0, fonte: doc.fonte });
+  }
   return { eventos, revisaoId: null };
 }
 
@@ -292,6 +302,10 @@ async function extrairCamposDeclarados(corpo: string): Promise<ExtracaoDeclarada
 }
 
 export interface DepsResposta {
+  hoje?: () => string; // YYYY-MM-DD no fuso do operador (teste injeta)
+  agora?: () => number; // relógio (teste injeta)
+  // Spec 0019 (T024): quem envia a resposta na conversa; ausente, o SMTP do env.
+  remetente?: Remetente | null;
   extrator?: (corpo: string) => Promise<ExtracaoDeclarada | null>;
   resolverDkim?: ResolverDns;
   // Caixa IMAP do sistema (spec 0017, RF27): casa cobranca de qualquer
@@ -308,20 +322,62 @@ async function cobrancaDaResposta(
   store: LedgerStore,
   lido: EmlLido,
   global: boolean,
-): Promise<{ alvo: LedgerStore; cobranca: Cobranca | null; pedidoId: string } | null> {
+): Promise<RespostaAchada | null> {
   const cab = lido.cabecalho;
   for (const ref of [cab.inReplyTo, ...cab.references].filter((s): s is string => !!s)) {
     const cobranca = await cobrancaDaReferencia(store, ref, global ? 'todos' : 'workspace');
     if (cobranca) {
       const alvo = cobranca.workspaceId === store.workspace ? store : store.paraWorkspace(cobranca.workspaceId);
-      return { alvo, cobranca, pedidoId: cobranca.pedidoId };
+      return { alvo, cobranca, pedidoId: cobranca.pedidoId, porReferencia: true };
     }
   }
-  if (global) return null;
-  const chave = RE_CHAVE_44.exec(`${cab.assunto ?? ''}\n${lido.corpo}`)?.[0];
-  if (!chave || !(await store.pedidoExiste(chave))) return null;
-  const cobranca = await store.cobrancaAbertaDoPedido(chave);
-  return cobranca ? { alvo: store, cobranca, pedidoId: chave } : null;
+  if (!global) {
+    const chave = RE_CHAVE_44.exec(`${cab.assunto ?? ''}\n${lido.corpo}`)?.[0];
+    if (chave && (await store.pedidoExiste(chave))) {
+      const cobranca = await store.cobrancaAbertaDoPedido(chave);
+      if (cobranca) return { alvo: store, cobranca, pedidoId: chave, porReferencia: false };
+    }
+  }
+  return pedidoEspontaneo(store, lido, global);
+}
+
+interface RespostaAchada {
+  alvo: LedgerStore;
+  cobranca: Cobranca | null;
+  pedidoId: string;
+  porReferencia: boolean;
+  espontaneo?: true;
+}
+
+// Spec 0020, RF3: e-mail espontâneo, sem cobrança casada, de um endereço que
+// está na agenda da transportadora e que cita a chave ou o número da nota de
+// um pedido do mesmo workspace. Só vale quando aponta para um único pedido;
+// ambíguo volta ao fluxo genérico.
+async function pedidoEspontaneo(store: LedgerStore, lido: EmlLido, global: boolean): Promise<RespostaAchada | null> {
+  const email = enderecoDe(lido.cabecalho.remetente);
+  if (!email) return null;
+  const { chaves, numeros: notas } = notasCitadas(`${lido.cabecalho.assunto ?? ''}\n${lido.corpo}`);
+  if (chaves.size === 0 && notas.size === 0) return null;
+  let workspaces: string[];
+  if (global) {
+    workspaces = await store.workspacesComEmailDaTransportadora(email);
+  } else {
+    const contato = await store.contatoDaParte('transportadora', 'email');
+    workspaces = contato && enderecoDe(contato.destino) === email ? [store.workspace] : [];
+  }
+  const achados: Array<{ ws: string; pedidoId: string }> = [];
+  for (const ws of workspaces) {
+    const s = ws === store.workspace ? store : store.paraWorkspace(ws);
+    for (const p of await s.listarPedidos()) {
+      if (p.workspaceId !== ws) continue;
+      const nota = notaDaChave(p.pedidoId);
+      if (chaves.has(p.pedidoId) || (nota && notas.has(nota.numero))) achados.push({ ws, pedidoId: p.pedidoId });
+    }
+  }
+  if (achados.length !== 1) return null;
+  const { ws, pedidoId } = achados[0]!;
+  const alvo = ws === store.workspace ? store : store.paraWorkspace(ws);
+  return { alvo, cobranca: null, pedidoId, porReferencia: false, espontaneo: true };
 }
 
 // Devolve true quando o .eml e resposta de cobranca nossa (claim gravado ou
@@ -340,9 +396,11 @@ export async function processarRespostaEml(
   // Resposta automatica (out-of-office, bounce) nao e resposta da
   // transportadora: casa na thread, mas nao fecha a cobranca, nao vira
   // claim nem revisao. A escada segue pelo timeout normal.
-  if (cab.automatica) return true;
+  // Espontânea automática não é nossa: volta ao fluxo genérico.
+  if (cab.automatica) return achada.espontaneo !== true;
   // Daqui em diante tudo grava no workspace dono da cobranca.
-  const { alvo: store, cobranca, pedidoId } = achada;
+  const { alvo: store, cobranca, pedidoId, porReferencia } = achada;
+  const espontaneo = achada.espontaneo === true;
 
   const emlHash = createHash('sha256').update(raw).digest('hex');
   await store.guardarEvidencia(emlHash, 'eml', raw);
@@ -373,6 +431,85 @@ export async function processarRespostaEml(
     dados,
     confianca,
   };
+
+  // Spec 0019 (RF5, RF7, RF8): leitura por regra, classe da resposta e
+  // confiança composta por sinais, antes de decidir entre gravar e revisar.
+  const hoje = deps.hoje?.() ?? new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+  const leitura = lerRespostaTransportadora(lido.corpo, hoje);
+  const classe = classificarResposta({ texto: lido.corpo, leitura, ...(extraido ? { extraido: extraido.campos } : {}) });
+  const conf = avaliarConfianca({
+    dkim: dkim.resultado === 'pass',
+    conversa: porReferencia,
+    // No espontâneo o remetente já foi conferido contra a agenda.
+    remetente: espontaneo || (!!cobranca?.destinatario && enderecoDe(cab.remetente) === enderecoDe(cobranca.destinatario)),
+    schema: !!extraido && Object.keys(doc.campos).length > 0,
+    concordancia: concordam(leitura.campos, doc.campos),
+  });
+  const agoraMs = deps.agora?.() ?? Date.now();
+  const prometidoAte = classe.classe === 'promessa_com_prazo' ? prazoPrometido(leitura.horaPrometida, agoraMs) : undefined;
+  const lida = await store.append(pedidoId, 'resposta_classificada', {
+    ...(cobranca?.casoId ? { casoId: cobranca.casoId } : {}),
+    ...(cobranca ? { cobrancaId: cobranca.id } : {}),
+    canal: 'email',
+    classe: classe.classe,
+    motivo: classe.motivo,
+    sinais: NOMES_SINAIS.filter((s) => conf.sinais[s]),
+    forte: conf.forte,
+    ...(prometidoAte ? { prometidoAte } : {}),
+    ...(espontaneo ? { espontaneo: true } : {}),
+  });
+  canal.evento(lida, store.workspace);
+  const acordar = () => avisarOperador({ workspaceId: store.workspace, pedidoId, revisaoId: 0, fonte: 'email_transportadora' });
+  if (CLASSES_QUE_ESCALAM.has(classe.classe)) {
+    emitirExcecao({ workspaceId: store.workspace, pedidoId, motivo: classe.classe, ...(cobranca?.casoId ? { casoId: cobranca.casoId } : {}) });
+    await store.enfileirarRevisao('imap', `escalado_${classe.classe}`, {
+      pedidoId,
+      docTipo: 'status_declarado',
+      fonte: 'email_transportadora',
+      campos: doc.campos,
+      dados: { ...doc.dados, classe: classe.classe },
+      confianca,
+    });
+    return true;
+  }
+  // Spec 0019 (T030): promessa com prazo e resposta sem conteúdo não têm o
+  // que revisar; o operador acorda e decide (espera a promessa, pergunta de
+  // novo). Pergunta da transportadora (T024): resposta na mesma conversa.
+  if (classe.classe === 'promessa_com_prazo' || classe.classe === 'sem_conteudo') {
+    acordar();
+    return true;
+  }
+  if (classe.classe === 'pergunta') {
+    await responderNaConversa(store, canal, deps, { pedidoId, cobranca, lido }).catch(() => undefined);
+    acordar();
+    return true;
+  }
+  // Resposta que cita outra nota pode falar de outra carga: vai à revisão,
+  // nunca grava sozinha (bancada da 0019, cenário sem identificação).
+  if (classe.classe === 'status' && citaOutraNota(lido.corpo, pedidoId)) {
+    await store.enfileirarRevisao('imap', 'cita_outra_nota', {
+      pedidoId,
+      docTipo: 'status_declarado',
+      fonte: 'email_transportadora',
+      campos: doc.campos,
+      dados: doc.dados,
+      confianca,
+    });
+    return true;
+  }
+  if (conf.forte && classe.classe === 'status') {
+    // Declaração forte entra sem revisão (o número da IA não decide; os
+    // cinco sinais decidem) e acorda o operador como a aprovação faria.
+    const r = await processarDoc(store, canal, { ...doc, confianca: Math.max(confianca, 0.95), dados: { ...doc.dados, confiancaComposta: 'forte' } });
+    const declarada = r.eventos.find((e) => e.tipo === 'status_declarado');
+    if (declarada?.seq !== undefined) {
+      // Sem item de revisão: o sinal usa o seq da declaração, negativo, para
+      // não colidir com id de revisão no índice único.
+      await store.registrarSinalOperador(pedidoId, -declarada.seq, 'email_transportadora', declarada.seq);
+      avisarOperador({ workspaceId: store.workspace, pedidoId, revisaoId: -declarada.seq, fonte: 'email_transportadora' });
+    }
+    return true;
+  }
   if (!extraido || confianca < CONFIANCA_MIN_CLAIM || Object.keys(doc.campos).length === 0) {
     const motivo =
       dkim.resultado !== 'pass'
@@ -754,3 +891,75 @@ export async function ingerir(
 }
 
 export { ErroParser };
+
+// Prazo prometido pela transportadora (spec 0019, T030): a hora citada hoje
+// em São Paulo (amanhã, se já passou); sem hora, duas horas a partir de agora.
+export function prazoPrometido(hora: string | undefined, agoraMs: number): string {
+  if (!hora) return new Date(agoraMs + 2 * 3_600_000).toISOString();
+  const dia = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date(agoraMs));
+  let ms = Date.parse(`${dia}T${hora}:00-03:00`);
+  if (!Number.isFinite(ms)) return new Date(agoraMs + 2 * 3_600_000).toISOString();
+  if (ms <= agoraMs) ms += 86_400_000;
+  return new Date(ms).toISOString();
+}
+
+// Identificação da nota pela chave de 44 dígitos: série e número.
+export function notaDaChave(chave: string): { serie: string; numero: string } | null {
+  if (!/^\d{44}$/.test(chave)) return null;
+  return { serie: String(Number(chave.slice(22, 25))), numero: String(Number(chave.slice(25, 34))) };
+}
+
+// Resposta na mesma conversa (spec 0019, T024): quando a transportadora
+// pergunta, o operador responde com a identificação da nota e repete a
+// pergunta do status. Texto fixo, passado pelo filtro de compromisso, nunca
+// com dado de terceiro. Sem SMTP, nada sai e a decisão fica registrada.
+async function responderNaConversa(
+  store: LedgerStore,
+  canal: CanalSSE,
+  deps: DepsResposta,
+  ctx: { pedidoId: string; cobranca: Cobranca | null; lido: EmlLido },
+): Promise<void> {
+  const cab = ctx.lido.cabecalho;
+  const nota = notaDaChave(ctx.pedidoId);
+  const corpo = [
+    'Olá,',
+    '',
+    'Seguem os dados para identificar a carga:',
+    ...(nota ? [`- Nota fiscal nº ${nota.numero}, série ${nota.serie}`] : []),
+    `- Chave de acesso: ${ctx.pedidoId}`,
+    '',
+    'Pode nos informar o status atual da entrega e a data prevista?',
+    '',
+    'Obrigado.',
+    'Forseti (mensagem automática)',
+  ].join('\n');
+  const filtro = filtrarCompromisso(corpo);
+  const smtp = smtpConfigDoEnv();
+  const remetente = deps.remetente !== undefined ? deps.remetente : smtp ? criarRemetente(smtp) : null;
+  const para = cab.remetente;
+  let enviado = false;
+  if (filtro.ok && remetente && para && cab.messageId) {
+    const dominio = (smtp?.from.match(/@([^>\s]+)/)?.[1] ?? 'forseti.local').trim();
+    await remetente.enviar({
+      para,
+      assunto: cab.assunto?.startsWith('Re:') ? cab.assunto : `Re: ${cab.assunto ?? 'Status de entrega'}`,
+      corpo,
+      messageId: `<resposta-${Date.now()}@${dominio}>`,
+      de: smtp?.from ?? '',
+      inReplyTo: cab.messageId,
+      references: [...cab.references, cab.messageId],
+    });
+    enviado = true;
+  }
+  const ev = await store.append(ctx.pedidoId, 'operador_decidiu', {
+    ...(ctx.cobranca?.casoId ? { casoId: ctx.cobranca.casoId } : {}),
+    acao: 'responder',
+    canal: 'email',
+    motivo: enviado ? 'respondeu_pergunta' : 'resposta_nao_enviada',
+    racional: enviado
+      ? 'A transportadora perguntou na conversa; respondi com a identificação da nota e repeti o pedido de status.'
+      : 'A transportadora perguntou na conversa, mas a resposta não saiu (sem SMTP ou sem endereço).',
+  });
+  canal.evento(ev, store.workspace);
+}
+

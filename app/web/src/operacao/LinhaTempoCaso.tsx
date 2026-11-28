@@ -192,9 +192,27 @@ function CamposDeclarados({ item }: { item: ItemLinhaTempo }) {
 }
 
 const temFatos = (i: ItemLinhaTempo): boolean =>
-  [i.canal, i.fonte, i.versao, i.aprovador, i.fornecedor, i.motivo, i.resultado, i.custoEstimadoBrl, i.custoBrl, i.confianca].some(
+  [i.canal, i.fonte, i.versao, i.aprovador, i.fornecedor, i.motivo, i.resultado, i.custoEstimadoBrl, i.custoBrl, i.confianca, i.classe, i.sinais].some(
     (v) => v !== undefined,
   );
+
+const ROTULO_CLASSE: Record<string, string> = {
+  status: 'Declarou status ou data',
+  promessa_com_prazo: 'Prometeu retornar',
+  pergunta: 'Fez uma pergunta',
+  sem_conteudo: 'Sem o que foi pedido',
+  pedido_de_compromisso: 'Pediu compromisso (vai ao analista)',
+  alerta: 'Alerta (vai ao analista)',
+  automatica: 'Resposta automática',
+};
+
+const ROTULO_SINAL: Record<string, string> = {
+  dkim: 'assinatura',
+  conversa: 'conversa certa',
+  remetente: 'remetente esperado',
+  schema: 'formato válido',
+  concordancia: 'parser e IA concordam',
+};
 
 function ItemLinha({ casoId, item }: { casoId: string; item: ItemLinhaTempo }) {
   const hashes = item.hashes ?? [];
@@ -265,6 +283,18 @@ function ItemLinha({ casoId, item }: { casoId: string; item: ItemLinhaTempo }) {
               <dd className="num">{formatarBrl(item.custoBrl)}</dd>
             </div>
           )}
+          {item.classe && (
+            <div>
+              <dt className="meta">Leitura</dt>
+              <dd>{ROTULO_CLASSE[item.classe] ?? rotuloCodigo(item.classe)}</dd>
+            </div>
+          )}
+          {item.sinais && (
+            <div>
+              <dt className="meta">Confiança {item.forte ? '(forte: entrou sem revisão)' : '(foi para a revisão)'}</dt>
+              <dd>{item.sinais.map((s) => ROTULO_SINAL[s] ?? s).join(', ')}</dd>
+            </div>
+          )}
           {item.confianca !== undefined && (
             <div>
               <dt className="meta">Confiança da extração</dt>
@@ -272,6 +302,12 @@ function ItemLinha({ casoId, item }: { casoId: string; item: ItemLinhaTempo }) {
             </div>
           )}
         </dl>
+      )}
+      {item.racional && (
+        <p className="op-racional">
+          <span className="meta">Motivo: </span>
+          {item.racional}
+        </p>
       )}
       {item.categoria === 'declaracao' && <CamposDeclarados item={item} />}
       {hashes.length > 0 && (

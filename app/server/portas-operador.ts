@@ -173,9 +173,38 @@ export async function estadoCasoDoStore(raiz: LedgerStore, workspace: string, pe
   else {
     const sinais = await s.sinaisOperadorPendentes(pedidoId);
     for (const sinal of sinais) await s.marcarSinalLido(sinal.id);
-    if (sinais.length > 0) declaracao = 'aceita';
+    // Só conta declaração feita depois que o operador assumiu este caso: um
+    // aviso antigo do mesmo pedido (outro caso, outro fluxo) não encerra a
+    // coleta de agora.
+    const desde = seqAssumido(eventos, casoId);
+    if (sinais.some((sinal) => sinal.seqDeclaracao === null || sinal.seqDeclaracao > desde)) declaracao = 'aceita';
   }
-  return { casoFechado, optout, declaracao, ...fimDaLigacao(eventos, casoId) };
+  const promessa = promessaDoCaso(eventos, casoId);
+  return { casoFechado, optout, declaracao, ...fimDaLigacao(eventos, casoId), ...(promessa ? { promessaAteMs: promessa } : {}) };
+}
+
+// Prazo da promessa mais recente da transportadora depois que o operador
+// assumiu o caso (spec 0019, T030); undefined sem promessa.
+export function promessaDoCaso(eventos: readonly Evento[], casoId: string): number | undefined {
+  const desde = seqAssumido(eventos, casoId);
+  let ate: number | undefined;
+  for (const e of eventos) {
+    if (e.tipo !== 'resposta_classificada' || (e.seq ?? 0) <= desde) continue;
+    const p = e.payload as { classe?: unknown; prometidoAte?: unknown };
+    if (p.classe !== 'promessa_com_prazo' || typeof p.prometidoAte !== 'string') continue;
+    const ms = Date.parse(p.prometidoAte);
+    if (Number.isFinite(ms)) ate = ms;
+  }
+  return ate;
+}
+
+// Seq do operador_assumiu mais recente do caso; 0 sem fluxo.
+export function seqAssumido(eventos: readonly Evento[], casoId: string): number {
+  let seq = 0;
+  for (const e of eventos) {
+    if (e.tipo === 'operador_assumiu' && (e.payload as { casoId?: unknown }).casoId === casoId) seq = Math.max(seq, e.seq ?? 0);
+  }
+  return seq;
 }
 
 // Ligacao (RF17): o contato so termina quando a ligacao_concluida chega pelo
@@ -185,13 +214,20 @@ export async function estadoCasoDoStore(raiz: LedgerStore, workspace: string, pe
 // instante do aceite, como antes).
 export const ESPERA_MAX_LIGACAO_MS = 30 * 60_000;
 
-export function fimDaLigacao(eventos: readonly Evento[], casoId: string, agoraMs: number = Date.now()): { fimContatoMs?: number | null } {
+export function fimDaLigacao(
+  eventos: readonly Evento[],
+  casoId: string,
+  agoraMs: number = Date.now(),
+): { fimContatoMs?: number | null; resultadoContato?: string } {
   const aceites = eventos.filter((e) => e.tipo === 'contato_aceito' && (e.payload as { casoId?: unknown }).casoId === casoId);
   const ultimo = aceites.at(-1);
   if (!ultimo || (ultimo.payload as { canal?: unknown }).canal !== 'ligacao') return {};
   const chave = (ultimo.payload as { chave?: unknown }).chave;
   const fim = eventos.find((e) => e.tipo === 'ligacao_concluida' && (e.payload as { chave?: unknown }).chave === chave);
-  if (fim) return { fimContatoMs: Date.parse(fim.ts) };
+  if (fim) {
+    const resultado = (fim.payload as { resultado?: unknown }).resultado;
+    return { fimContatoMs: Date.parse(fim.ts), ...(typeof resultado === 'string' ? { resultadoContato: resultado } : {}) };
+  }
   const aceitoMs = Date.parse(ultimo.ts);
   return { fimContatoMs: agoraMs - aceitoMs >= ESPERA_MAX_LIGACAO_MS ? aceitoMs + ESPERA_MAX_LIGACAO_MS : null };
 }

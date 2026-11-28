@@ -4,6 +4,7 @@
 // seed_somente_leitura estruturado — o GenUI do exemplo ainda compoe, e o
 // modelo explica o bloqueio sem quebrar o loop.
 
+import { projetarCasos } from '../../shared/casos.js';
 import { divergenciasDaNovaFonte } from '../../shared/divergence.js';
 import { CANAIS_CONTATO, type CampoVigiado, type Divergencia, type Evento, type Notificacao, type Parte } from '../../shared/model.js';
 import { camposPorFonte } from '../../shared/projection.js';
@@ -209,6 +210,59 @@ export const TOOLS_ESCRITA: ToolAgente[] = [
         pedidoIdResolvido: pedidoId,
         blocosSugeridos: ['domino_impacto', 'checklist_papel'],
         eventos: exec.gravados,
+      };
+    },
+  }),
+
+  // Spec 0020 (RF6): aciona o operador pela mesma regra e política da rota.
+  // Sem caso informado, usa a única divergência aberta do pedido.
+  definirTool<{ pedido?: string; caso?: string }>({
+    nome: 'acionar_operador',
+    descricao:
+      'Aciona o operador autonomo numa divergencia aberta do pedido: ele cobra a transportadora sozinho dentro da politica (horario, tentativas, teto de custo). So em pedido da sessao.',
+    schema: {
+      type: 'object',
+      properties: { ...PROP_PEDIDO, caso: { type: 'string', description: 'Id do caso (pedido:seq); opcional quando ha uma so divergencia aberta' } },
+    },
+    validar: (args) => {
+      const obj = exigirObjeto(args);
+      return { pedido: textoOpcional(obj, 'pedido'), caso: textoOpcional(obj, 'caso') };
+    },
+    executar: async (ctx, args) => {
+      const r = await pedidoDaTool(ctx, args.pedido);
+      if ('falha' in r) return r.falha;
+      const { pedidoId, workspaceId } = r.resolvido;
+      if (workspaceId === ctx.seedWs) return recusaSeedSomenteLeitura({ pedidoId });
+      const falha = (codigo: string, mensagem: string, resumo: string) => ({
+        ok: false,
+        dados: { erro: codigo, mensagem },
+        resumo,
+        pedidoIdResolvido: pedidoId,
+      });
+      if (!ctx.acionarOperador) return falha('operador_indisponivel', 'O operador nao esta disponivel nesta conversa.', 'Operador indisponível');
+      let casoId = args.caso;
+      if (!casoId) {
+        const abertas = projetarCasos(await ctx.sessao.paraWorkspace(workspaceId).eventosDoPedido(pedidoId)).filter(
+          (c) => c.origem === 'divergencia' && c.status !== 'resolvido',
+        );
+        if (abertas.length !== 1) {
+          return falha(
+            abertas.length === 0 ? 'sem_divergencia_aberta' : 'caso_ambiguo',
+            abertas.length === 0
+              ? 'O pedido nao tem divergencia aberta para o operador cobrar.'
+              : `O pedido tem ${abertas.length} divergencias abertas: diga qual caso (${abertas.map((c) => c.id).join(', ')}).`,
+            abertas.length === 0 ? 'Sem divergência aberta' : 'Mais de uma divergência aberta',
+          );
+        }
+        casoId = abertas[0]!.id;
+      }
+      const res = await ctx.acionarOperador(casoId);
+      if (!res.ok) return falha(res.motivo ?? 'recusado', res.erro, `Operador não acionado: ${res.erro}`);
+      return {
+        ok: true,
+        dados: { pedidoId, casoId, parte: res.parte },
+        resumo: `Operador acionado no caso ${casoId.split(':').pop()} do pedido ${pedidoId.slice(-6)}`,
+        pedidoIdResolvido: pedidoId,
       };
     },
   }),

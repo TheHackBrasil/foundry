@@ -190,6 +190,9 @@ export interface AjustesAdmin {
   janelaInicio: number;
   janelaFim: number;
   janelaTodosDias: boolean;
+  nivelAutonomia: number;
+  horaResumo: number;
+  emailAnalista: string;
 }
 
 export interface ConfigAdmin {
@@ -216,3 +219,22 @@ export const salvarConfigAdmin = (
 
 // Público: a tela de aprovação só precisa saber se pede senha.
 export const lerAprovacaoAberta = (): Promise<{ aberta: boolean }> => pedirJson('/api/operador/aprovacao');
+
+// --- Painel do operador (spec 0020, RF5) ---
+
+export interface ResumoOperador {
+  desde: string;
+  casosAssumidos: number;
+  decisoes: number;
+  emails: number;
+  ligacoes: number;
+  ligacoesAtendidas: number;
+  respostasLidas: number;
+  declaracoesAutomaticas: number;
+  coletasConcluidas: number;
+  escaladas: Array<{ casoId: string; pedidoId: string; motivo: string; ts: string }>;
+  custoEstimadoBrl: number;
+  ultimasDecisoes: Array<{ casoId: string; acao: string; canal?: string; racional?: string; ts: string }>;
+}
+
+export const lerResumoOperador = (): Promise<ResumoOperador> => pedirJson('/api/operador/resumo');

@@ -32,10 +32,13 @@ export interface AjustesOperador {
   janelaInicio: number; // hora em que contatos por telefone podem começar
   janelaFim: number; // hora em que param
   janelaTodosDias: boolean; // também sábado e domingo
+  nivelAutonomia: number; // spec 0019: 0, 1 ou 2
+  horaResumo: number; // spec 0019 RF11 e 0020 RF7: hora do resumo diário
+  emailAnalista: string; // spec 0020 RF4: aviso de exceção e resumo; '' desliga
 }
 
 // [mínimo, máximo] de cada número; fora disso a rota recusa com o motivo.
-export const LIMITES_AJUSTES: Record<Exclude<keyof AjustesOperador, 'janelaTodosDias'>, [number, number]> = {
+export const LIMITES_AJUSTES: Record<Exclude<keyof AjustesOperador, 'janelaTodosDias' | 'emailAnalista'>, [number, number]> = {
   prazoEmailMin: [1, 4320],
   prazoWhatsappMin: [1, 2880],
   validadeAprovacaoMin: [1, 1440],
@@ -44,11 +47,21 @@ export const LIMITES_AJUSTES: Record<Exclude<keyof AjustesOperador, 'janelaTodos
   tetoDiaBrl: [0, 10000],
   janelaInicio: [0, 23],
   janelaFim: [1, 24],
+  nivelAutonomia: [0, 2],
+  horaResumo: [0, 23],
 };
 
 export function validarAjustes(atual: AjustesOperador, parcial: Record<string, unknown>): { ok: true; ajustes: AjustesOperador } | { ok: false; erro: string } {
   const novo: AjustesOperador = { ...atual };
   for (const [chave, valor] of Object.entries(parcial)) {
+    if (chave === 'emailAnalista') {
+      const e = typeof valor === 'string' ? valor.trim().toLowerCase() : null;
+      if (e === null || (e !== '' && !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(e)) || e.length > 200) {
+        return { ok: false, erro: 'emailAnalista deve ser um e-mail válido ou vazio.' };
+      }
+      novo.emailAnalista = e;
+      continue;
+    }
     if (chave === 'janelaTodosDias') {
       if (typeof valor !== 'boolean') return { ok: false, erro: 'janelaTodosDias deve ser verdadeiro ou falso.' };
       novo.janelaTodosDias = valor;
@@ -59,6 +72,7 @@ export function validarAjustes(atual: AjustesOperador, parcial: Record<string, u
     if (typeof valor !== 'number' || !Number.isFinite(valor) || valor < limite[0] || valor > limite[1]) {
       return { ok: false, erro: `${chave} deve ser um número entre ${limite[0]} e ${limite[1]}.` };
     }
+    if (chave === 'nivelAutonomia' && !Number.isInteger(valor)) return { ok: false, erro: 'nivelAutonomia deve ser 0, 1 ou 2.' };
     (novo as unknown as Record<string, number>)[chave] = valor;
   }
   if (novo.janelaInicio >= novo.janelaFim) return { ok: false, erro: 'O horário de início precisa ser antes do fim.' };

@@ -38,6 +38,7 @@ import {
 } from './api.ts';
 import { LinhaTempoCaso, type CargaLinha } from './LinhaTempoCaso.tsx';
 import { PainelAprovacao } from './PainelAprovacao.tsx';
+import { PainelOperador } from './PainelOperador.tsx';
 import { motivoDoPlano, ordenarPlanos, planoPedeDecisao, rotuloItemLinha } from './operador.ts';
 import {
   cartoesMetricas,
@@ -323,9 +324,12 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, pul
       setErroAcionar(null);
       try {
         await acionarOperador(casoId);
-        const ok = 'Operador acionado. Ele começa pelo e-mail; acompanhe na linha do tempo abaixo.';
+        const ok = 'Operador acionado. Acompanhe as decisões dele na linha do tempo abaixo.';
         setRetorno({ tipo: 'ok', texto: ok });
         aoAnunciar(ok);
+        // O fluxo grava os primeiros passos logo depois da resposta: relê o
+        // caso em seguida, sem depender só da conexão ao vivo (SSE).
+        for (const ms of [1500, 4000]) window.setTimeout(() => void carregarOperador(casoId, true), ms);
       } catch (e) {
         const msg = `Não foi possível acionar o operador: ${mensagemDe(e)}`;
         setErroAcionar(msg);
@@ -415,6 +419,17 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, pul
           </div>
         )}
       </dl>
+
+      <PainelOperador
+        pulso={pulsoEventoSeq}
+        aoAbrirCaso={(id) => {
+          setSel(id);
+          requestAnimationFrame(() => {
+            const alvo = document.getElementById('op-detalhe-t');
+            alvo?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+          });
+        }}
+      />
 
       <div className="op-grade">
         <section className="op-col" aria-labelledby="op-fila-t">

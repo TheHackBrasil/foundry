@@ -60,7 +60,10 @@ export type TipoEvento =
   | 'cobranca_enviada'
   | 'cobranca_expirada'
   | 'operador_escalou'
-  | 'operador_encerrou';
+  | 'operador_encerrou'
+  // Spec 0019: decisão do agente e leitura da resposta da transportadora.
+  | 'operador_decidiu'
+  | 'resposta_classificada';
 
 // Tipos que representam um documento recebido (o resto e evento derivado):
 // usados para contar documentos por workspace e para ler o fold da projecao.
@@ -85,6 +88,8 @@ export const TIPOS_OPERADOR = [
   'cobranca_expirada',
   'operador_escalou',
   'operador_encerrou',
+  'operador_decidiu',
+  'resposta_classificada',
 ] as const satisfies readonly TipoEvento[];
 
 // Todas as fontes que um pedido pode declarar ('manual' so aparece como

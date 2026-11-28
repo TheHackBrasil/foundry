@@ -57,9 +57,22 @@ import { assuntoECorpo, configCobrancaDoEnv, dentroDaJanela, enviarCobranca } fr
 import { configPendenciaDoEnv, detectarPendencias, iniciarTickPendencias } from './pendencia.js';
 import { assumirCasosPendentes, configOperadorDoEnv, registrarOperador, type AlvoOperador } from '../operador/index.js';
 import { criarCanalEmail } from '../operador/canais/email.js';
-import { criarClienteClaude, MODELO_EXTRACAO_PADRAO } from '../operador/agente/claude.js';
+import { criarClienteClaude, MODELO_AGENTE_PADRAO, MODELO_EXTRACAO_PADRAO } from '../operador/agente/claude.js';
+import { decidirProximaAcao, type ContextoDecisao } from '../operador/agente/decisor.js';
+import { calcularMemoria, TIPOS_MEMORIA } from '../operador/memoria.js';
 import { extrairDeclaracaoEmail } from '../operador/agente/extracao.js';
 import { ConfigBackoffice, registrarRotasBackoffice } from './backoffice.js';
+import {
+  calcularResumo,
+  emitirExcecao,
+  inicioDoDiaSaoPaulo,
+  MOTIVOS_ESCALADA,
+  ouvirExcecoes,
+  textoAvisoExcecao,
+  textoResumoDiario,
+  TIPOS_RESUMO,
+} from './resumo.js';
+import { criarRemetente, smtpConfigDoEnv } from './smtp.js';
 import { portaEvidenciasDoStore, portasDoServidor, portasWebhookDoStore } from './portas-operador.js';
 import {
   aoFimDaLigacaoRetell,
@@ -71,7 +84,7 @@ import {
 } from '../operador/canais/voz/retell.js';
 import { lerRoteiroGuardado } from '../operador/roteiro.js';
 import { registrarRotaWebhook } from '../operador/webhooks.js';
-import { registrarRotasOperador } from './rotas-operador.js';
+import { acionarCaso, registrarRotasOperador } from './rotas-operador.js';
 import { ehProcessoPrincipal } from './processo.js';
 import { ErroRequisicao, GuardaEspaco, JanelaFixa, mensagens } from './protecao.js';
 import { carregarSeed } from './seed.js';
@@ -293,6 +306,9 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
       janelaInicio: opEnv.politica.janela.inicioHora,
       janelaFim: opEnv.politica.janela.fimHora,
       janelaTodosDias: false,
+      nivelAutonomia: opEnv.politica.nivelAutonomia ?? 2,
+      horaResumo: ((h) => (Number.isInteger(h) && h >= 0 && h <= 23 ? h : 18))(Number(process.env['OPERADOR_HORA_RESUMO'] ?? 18)),
+      emailAnalista: (process.env['OPERADOR_EMAIL_ANALISTA'] ?? '').trim().toLowerCase(),
     },
   );
   await backoffice.carregar(store);
@@ -672,6 +688,7 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
           seedWs,
           onEvento: emitir,
           signal: ctrl.signal,
+          acionarOperador: (casoId) => acionarCaso({ store, seedWs, operador }, sessao.workspace, casoId),
         });
         for (const e of saida.eventos) canal.evento(e, sessao.workspace);
         const resultado: ResultadoAgente = {
@@ -852,6 +869,7 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
             tetoCasoBrl: a.tetoCasoBrl,
             tetoDiaBrl: a.tetoDiaBrl,
             janela: { inicioHora: a.janelaInicio, fimHora: a.janelaFim, todosOsDias: a.janelaTodosDias },
+            nivelAutonomia: a.nivelAutonomia,
           });
           Object.assign(config.prazos, {
             emailH: a.prazoEmailMin / 60,
@@ -859,7 +877,26 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
             aprovacaoValidadeMin: a.validadeAprovacaoMin,
           });
         });
-        return portasDoServidor({
+        // Spec 0019: o Claude Opus decide a próxima ação; sem chave, a escada.
+        const clienteAgente = criarClienteClaude(
+          { apiKey: process.env['ANTHROPIC_API_KEY'], modelo: process.env['OPERADOR_MODELO_AGENTE'] },
+          MODELO_AGENTE_PADRAO,
+        );
+        const decidir = clienteAgente.disponibilidade.disponivel
+          ? {
+              decidir: (ctx: ContextoDecisao) => decidirProximaAcao(clienteAgente, ctx),
+              // Spec 0020 (RF2): memória dos últimos 30 dias do workspace.
+              historico: async (ws: string) =>
+                calcularMemoria(
+                  await store
+                    .paraWorkspace(ws)
+                    .eventosDoWorkspaceDesde(new Date(Date.now() - 30 * 86_400_000).toISOString(), TIPOS_MEMORIA),
+                ),
+            }
+          : {};
+        return {
+          ...decidir,
+          ...portasDoServidor({
           raiz: store,
           base,
           destinosPermitidos: () => backoffice.destinos(),
@@ -884,8 +921,17 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
                 }
               : {}),
           },
-          aoEvento: (ev, ws) => canal.evento(ev, ws),
-        });
+          aoEvento: (ev, ws) => {
+            canal.evento(ev, ws);
+            // Spec 0020 (RF4): o operador devolveu o caso ao analista.
+            const motivo = String((ev.payload as { motivo?: unknown }).motivo ?? '');
+            if (ev.tipo === 'operador_encerrou' && MOTIVOS_ESCALADA.has(motivo)) {
+              const casoId = (ev.payload as { casoId?: unknown }).casoId;
+              emitirExcecao({ workspaceId: ws, pedidoId: ev.pedidoId, motivo, ...(typeof casoId === 'string' ? { casoId } : {}) });
+            }
+          },
+        }),
+        };
       },
     }));
   // Fim da ligacao (T762): a Retell avisa por webhook assinado com a chave
@@ -930,6 +976,49 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
     aprovacaoAberta: () => backoffice.aprovacaoAberta(),
   });
   registrarRotasBackoffice(app, { store, config: backoffice, senha: cfg.operadorAprovadorToken, limiteEscrita });
+
+  // Spec 0020 (RF5): painel do operador com o dia da sessão.
+  app.get('/api/operador/resumo', async (req) => {
+    const desde = inicioDoDiaSaoPaulo();
+    const eventos = await store.paraWorkspace(req.workspace).eventosDoWorkspaceDesde(desde, TIPOS_RESUMO);
+    return calcularResumo(eventos, desde);
+  });
+
+  // Spec 0020 (RF4 e RF7): aviso de exceção e resumo diário por e-mail ao
+  // analista do backoffice. Sem SMTP ou sem e-mail, só o painel.
+  const linkOperacao = `${(process.env['URL_PUBLICA'] ?? 'http://localhost:5173').replace(/\/$/, '')}/#/operacao`;
+  const enviarAoAnalista = async (assunto: string, corpo: string): Promise<void> => {
+    const para = backoffice.ajustes().emailAnalista;
+    const smtp = smtpConfigDoEnv();
+    if (!para || !smtp) return;
+    await criarRemetente(smtp).enviar({ para, assunto, corpo, messageId: `<aviso-${randomUUID()}@forseti.local>`, de: smtp.from });
+  };
+  const pararAvisos = ouvirExcecoes((a) => {
+    const t = textoAvisoExcecao(a, linkOperacao);
+    void enviarAoAnalista(t.assunto, t.corpo).catch((e) => app.log.warn({ err: e }, 'aviso de exceção não enviado'));
+  });
+  const resumosEnviados = new Set<string>();
+  const tickResumo = setInterval(() => {
+    const agora = Date.now();
+    const hora = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Sao_Paulo', hour: '2-digit', hour12: false }).format(new Date(agora)));
+    if (hora !== backoffice.ajustes().horaResumo) return;
+    const desde = inicioDoDiaSaoPaulo(agora);
+    void (async () => {
+      for (const ws of await store.workspacesComOperadorDesde(desde)) {
+        const chave = `${desde}:${ws}`;
+        if (resumosEnviados.has(chave)) continue;
+        resumosEnviados.add(chave);
+        const r = calcularResumo(await store.paraWorkspace(ws).eventosDoWorkspaceDesde(desde, TIPOS_RESUMO), desde);
+        const t = textoResumoDiario(r, linkOperacao);
+        await enviarAoAnalista(t.assunto, t.corpo);
+      }
+    })().catch((e) => app.log.warn({ err: e }, 'resumo diário não enviado'));
+  }, 5 * 60_000);
+  tickResumo.unref();
+  app.addHook('onClose', async () => {
+    clearInterval(tickResumo);
+    pararAvisos();
+  });
 
   // Fila de revisao (RF7/T035): docs sem pedido ou extracao incerta. A sessao
   // le a propria fila e a da seed, mas so decide os proprios itens.
@@ -1038,6 +1127,9 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
         const texto = typeof req.body?.texto === 'string' ? req.body.texto.slice(0, 2000) : undefined;
         const ev = await s.append(caso.pedidoId, tipo, { casoId: caso.id, ...(texto ? { texto } : {}) });
         canal.evento(ev, s.workspace);
+        // O fluxo do operador deste pedido acorda, vê o caso fechado e
+        // encerra na hora, em vez de esperar o próximo prazo (spec 0019).
+        void operador.fluxo()?.acordarPedido(s.workspace, caso.pedidoId).catch(() => undefined);
       } else {
         if (caso.status !== 'resolvido' && caso.status !== 'contestado') {
           return reply.code(409).send({ erro: 'só se reabre caso resolvido ou contestado' });

@@ -687,3 +687,23 @@ frente, o harness de operações passa a ser a spec 0018
 (`specs/0018-harness-operador/`). Comentários de código, commits e as
 decisões D-063 a D-066 que citam "spec 0017" para o harness se referem
 a esta spec 0018.
+
+## Sessão 26: operador autônomo e proativo, specs 0019 e 0020 (28/11)
+
+D-068: integração da branch `feat/0019-operador-autonomo` na main (22
+commits, revisão do diff sem segredo nem dado pessoal, guard e
+prose-evals verdes, 698 testes do servidor e 276 da interface). Entram
+o operador autônomo por política com níveis 0 a 2 no backoffice
+(DF-13), a leitura da resposta em classes com confiança composta e
+gravação direta das fortes, a varredura proativa de previsão (DF-15),
+a memória por transportadora no contexto do decisor, o e-mail
+espontâneo pelo caminho da resposta (DF-16), as ferramentas do
+operador no Assistente IA (DF-17), os avisos e o resumo diário ao
+analista (DF-18), o painel "Operador hoje" na Operação e a bancada com
+gabarito e gate de 70% e 5% (DF-19). A bancada achou e a entrega
+corrigiu o bug da resposta que cita outra nota (DF-14); a conferência
+de acessibilidade achou e corrigiu o alvo de 44px do "Abrir caso"
+(DF-21). O WhatsApp segue fora por depender do app da Meta (DF-20).
+Pendente fora do repo: trocar `OPERADOR_VERSAO` para `prod-2` na
+Railway, porque o passo do fluxo mudou e a versão antiga não retoma
+fluxos novos.

@@ -359,6 +359,25 @@ export class LedgerStore {
     });
   }
 
+  // Spec 0020: eventos do workspace desde um instante, por tipo (resumo do
+  // dia e painel do operador). Só leitura.
+  async eventosDoWorkspaceDesde(desde: string, tipos: readonly string[]): Promise<Evento[]> {
+    const rows = await this.db.query<EventoRow>(
+      `SELECT * FROM events WHERE workspace_id = $1 AND ts >= $2 AND tipo = ANY($3) ORDER BY ts, seq`,
+      [this.workspace, desde, [...tipos]],
+    );
+    return rows.map(paraEvento);
+  }
+
+  // Workspaces com atividade do operador desde um instante (resumo diário).
+  async workspacesComOperadorDesde(desde: string): Promise<string[]> {
+    const rows = await this.db.query<{ workspace_id: string }>(
+      `SELECT DISTINCT workspace_id FROM events WHERE ts >= $1 AND tipo = 'operador_assumiu'`,
+      [desde],
+    );
+    return rows.map((r) => r.workspace_id);
+  }
+
   async eventosDoPedido(pedidoId: string): Promise<Evento[]> {
     const rows = await this.db.query<EventoRow>(
       `SELECT * FROM events WHERE workspace_id = $1 AND pedido_id = $2 ORDER BY seq`,
@@ -773,6 +792,18 @@ export class LedgerStore {
   // sessao nao tem nenhum (mesma regra da agenda visivel). Com mais de um
   // canal aceito vale o contato salvo por ultimo, que e o que a agenda de
   // um contato por parte mostrava antes da chave por canal.
+  // Spec 0020, RF3: workspaces que têm na própria agenda (fora da seed) o
+  // e-mail da transportadora. A caixa global usa para achar o dono de um
+  // e-mail espontâneo; contato só da seed não identifica ninguém.
+  async workspacesComEmailDaTransportadora(email: string): Promise<string[]> {
+    const rows = await this.db.query<{ ws: string }>(
+      `SELECT DISTINCT workspace_id AS ws FROM contatos
+       WHERE parte = 'transportadora' AND canal = 'email' AND lower(destino) = lower($1) AND workspace_id <> $2`,
+      [email, this.seedWorkspace],
+    );
+    return rows.map((r) => r.ws);
+  }
+
   async contatoDaParte(parte: Parte, canais: CanalContato | readonly CanalContato[]): Promise<ContatoDaAgenda | null> {
     const lista = typeof canais === 'string' ? [canais] : [...canais];
     const rows = await this.db.query<ContatoDaAgenda>(
@@ -974,7 +1005,7 @@ export class LedgerStore {
     const rows = await this.db.query<Record<string, unknown>>(
       `SELECT workspace_id, payload->>'casoId' AS caso_id, payload->>'canal' AS canal,
               payload->>'contatoId' AS contato_id, payload->>'custoEstimadoBrl' AS custo, ts
-       FROM events WHERE tipo = 'contato_iniciado'
+       FROM events WHERE tipo IN ('contato_iniciado', 'operador_decidiu')
        AND (ts >= $1 OR (workspace_id = $2 AND payload->>'casoId' = $3))`,
       [desde, workspaceId, casoId],
     );
