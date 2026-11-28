@@ -18,16 +18,16 @@ em execução só via spec (`speckit/specify.md`). Status: `todo` /
 | 54 | Laboratório visual: execuções, esperado x observado, evidências, falhas e comparação entre configurações | done | entregue na spec 0021; relatórios reais e recuperação publicados |
 | 55 | Recuperação de falhas demonstrável: interrupção, retomada, envio incerto, aprovação e recorte de cargas | done | entregue na spec 0021; 2/2 cenários ok, evidência de aprovação/recorte parcial documentada |
 | 56 | Contexto estruturado por caso e compactação incremental, comparados ao truncamento atual | done | entregue na spec 0021; truncamento segue padrão e estruturado experimental |
-| 57 | UI premium: sistema visual, ícones, microinterações e acabamento por tela conforme briefing de 28/11 | spec (→ 0022) | pedido explícito do usuário; implementar em três ondas com revisão visual independente |
-| 58 | UI-01 P1: overflow mobile em 320/390 por largura intrínseca de grids/flex e IDs longos | spec (→ 0022) | corrigir sem `overflow-x: hidden` global; medir `scrollWidth <= clientWidth` |
-| 59 | UI-02 P1: demo contada como primeiro uso real por confundir `daSessao` com origem e perda do rótulo sintético | spec (→ 0022) | separar propriedade da sessão de origem real/sintética em contrato e UI |
-| 60 | UI-03 P1: contraste 2,76:1 no onboarding escuro e tokens ausentes | spec (→ 0022) | usar tokens semânticos; medir texto comum em 4,5:1 nos dois temas |
-| 61 | UI-04 P1: botões de tema e ícone sem nome acessível no mobile | spec (→ 0022) | nomear controles, expor estado selecionado e manter toque de 44 px |
-| 62 | UI-05 P1: conclusão da demo deixa fila pendente até Atualizar | spec (→ 0022) | invalidar/recarregar dados afetados e impedir resposta antiga de sobrescrever estado novo |
-| 63 | UI-06 P2: primeiro uso demora a mostrar benefício e esconde caminhos de exemplo/documento | spec (→ 0022) | mostrar os dois caminhos no primeiro viewport 390x844 e ligar demo ao caso/evidência |
-| 64 | UI-07 P2: responsável, prazo, próxima ação e dossiê ficam escondidos no caso | spec (→ 0022) | trazer consequência, erro e resultado para junto da ação |
-| 65 | UI-08 P2: Enter durante debounce da busca pode abrir resultado anterior | spec (→ 0022) | vincular ativação à consulta atual e descartar respostas obsoletas |
-| 66 | UI-09 P2: bundle JS único grande na entrada | spec (→ 0022) | medir antes/depois e separar rotas pesadas quando o grafo permitir |
+| 57 | UI premium: sistema visual, ícones, microinterações e acabamento por tela conforme briefing de 28/11 | done | entregue na spec 0022; revisão independente e correções integradas |
+| 58 | UI-01 P1: overflow mobile em 320/390 por largura intrínseca de grids/flex e IDs longos | done | medido 320/390/768/1440 sem scroll horizontal e sem `overflow-x` global |
+| 59 | UI-02 P1: demo contada como primeiro uso real por confundir `daSessao` com origem e perda do rótulo sintético | done | contrato aditivo `proveniencia`; demo fica sintética e fora do uso real |
+| 60 | UI-03 P1: contraste 2,76:1 no onboarding escuro e tokens ausentes | done | medido 10,81:1 claro e 14,71:1 escuro para texto principal |
+| 61 | UI-04 P1: botões de tema e ícone sem nome acessível no mobile | done | nomes, `aria-pressed`, foco e alvos de 44 px verificados em browser |
+| 62 | UI-05 P1: conclusão da demo deixa fila pendente até Atualizar | done | cinco passos concluídos sem refresh; invalidação com guarda contra resposta obsoleta |
+| 63 | UI-06 P2: primeiro uso demora a mostrar benefício e esconde caminhos de exemplo/documento | done | primeiro uso compacto; documento e demo no primeiro viewport; conclusão liga caso/evidência |
+| 64 | UI-07 P2: responsável, prazo, próxima ação e dossiê ficam escondidos no caso | done | resumo operacional com responsável, prazo, ação e acesso ao dossiê |
+| 65 | UI-08 P2: Enter durante debounce da busca pode abrir resultado anterior | done | teste e browser confirmam consulta atual antes do debounce |
+| 66 | UI-09 P2: bundle JS único grande na entrada | done | entrada caiu de 864,35 kB/247,39 gzip para 706,81 kB/202,34 gzip; laboratório e assistente separados |
 | 12 | Vídeo do produto (até 3 min) para a entrega de 30/11 | todo | regulamento 7.3; o `pitch-v10` existe mas é anterior ao produto funcionando |
 | 14 | Faixa `.vtt` de legendas no vídeo `pitch-v10` do site | todo | axe `video-caption` |
 | 20 | `og:url`/`og:image` em `site/src/layouts/Base.astro` apontam o domínio antigo da marca (resíduo no `<head>` do site da equipe) | todo | achado do reviewer da `hardening`, 23/11; path é da `escopo-produto` |
