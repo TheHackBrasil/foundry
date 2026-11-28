@@ -148,7 +148,15 @@ export function registrarRotasOperador(app: FastifyInstance, o: OpcoesRotasOpera
       if (!fluxo) throw new Recusa(503, 'O operador não está no ar nesta instância. Tente de novo em instantes.', 'operador_indisponivel');
       const parte: Parte = propagar(d)[0]?.parte ?? 'transportadora';
       const r = await fluxo.abrir(o.operador.entradaDoCaso(s.workspace, caso, 'acionar_operador', parte));
-      if (!r.aberto) throw new Recusa(409, 'O operador já foi acionado nesta divergência.', r.motivo);
+      if (!r.aberto) {
+        throw new Recusa(
+          409,
+          r.motivo === 'fluxo_ativo'
+            ? 'Já há um operador trabalhando outro caso deste pedido com a mesma parte. Aguarde ele terminar ou resolva aquele caso.'
+            : 'O operador já foi acionado nesta divergência.',
+          r.motivo,
+        );
+      }
       return { ok: true, fluxoId: r.fluxoId, parte };
     }),
   );

@@ -1052,6 +1052,9 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
         const texto = typeof req.body?.texto === 'string' ? req.body.texto.slice(0, 2000) : undefined;
         const ev = await s.append(caso.pedidoId, tipo, { casoId: caso.id, ...(texto ? { texto } : {}) });
         canal.evento(ev, s.workspace);
+        // O fluxo do operador deste pedido acorda, vê o caso fechado e
+        // encerra na hora, em vez de esperar o próximo prazo (spec 0019).
+        void operador.fluxo()?.acordarPedido(s.workspace, caso.pedidoId).catch(() => undefined);
       } else {
         if (caso.status !== 'resolvido' && caso.status !== 'contestado') {
           return reply.code(409).send({ erro: 'só se reabre caso resolvido ou contestado' });
