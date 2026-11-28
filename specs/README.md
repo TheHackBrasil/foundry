@@ -26,8 +26,9 @@ imutável (A9).
 | [0017](0017-chrome-simples/spec.md) | Chrome simples: toolbar enxuta, menu compacto, seletor com filtro e resize descobrivel | em execucao | 2026-11-26 |
 | [0018](0018-harness-operador/spec.md) | Harness de operações: operador que resolve casos por e-mail, WhatsApp e ligação com aprovação humana | aprovada | 2026-11-26 |
 | [0019](0019-operador-autonomo/spec.md) | Operador autônomo por política: o agente decide e age sozinho dentro dos limites do backoffice, e só exceções vão ao analista | aprovada | 2026-11-27 |
+| [0020](0020-operador-proativo/spec.md) | Operador proativo: varredura da carteira, memória por transportadora, entrada espontânea por e-mail, aviso de exceções, painel e conversa pelo Assistente IA | aprovada | 2026-11-28 |
 
-**Próximo número livre:** `0020`
+**Próximo número livre:** `0021`
 
 ## Lacunas conhecidas
 
