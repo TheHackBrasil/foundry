@@ -8,7 +8,7 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { dkimSign } from 'mailauth';
-import { messageIdDaSolicitacaoViagem, prepararSolicitacaoViagem, solicitarPosicaoViagem } from './cobranca.js';
+import { enviarCobranca, messageIdDaSolicitacaoViagem, prepararSolicitacaoViagem, solicitarPosicaoViagem } from './cobranca.js';
 import { createLiteDb } from './db.js';
 import { extrairEml } from './ingest/eml.js';
 import { processarRespostaEml } from './pipeline.js';
@@ -20,6 +20,7 @@ import { ValorStore } from './valor-store.js';
 
 const CHAVE_A = '35260123456789000123550010000000011000000031';
 const CHAVE_B = '35260123456789000123550010000000011000000032';
+const CHAVE_C = '35260123456789000123550010000000011000000033';
 const EMAIL_A = 'ops-a@transp-sim.dev';
 const EMAIL_B = 'ops-b@transp-sim.dev';
 const EMAIL_LEGADO = 'legado@agenda-antiga.dev';
@@ -170,6 +171,50 @@ describe('spec 0020 RF33: envio agrupado por viagem', () => {
     expect(sol.messageId).toBe(enviadas[0]!.messageId);
   });
 
+  it('duas chamadas concorrentes produzem uma unica mensagem e um unico evento por carga', async () => {
+    const c = await cenario('ws-viagem-corrida');
+    const enviadas: Array<{ para: string; assunto: string; corpo: string; messageId?: string }> = [];
+    const remetenteLento: Remetente = {
+      async enviar(m) {
+        await new Promise((resolve) => setTimeout(resolve, 75));
+        enviadas.push(m);
+      },
+    };
+
+    const [r1, r2] = await Promise.all([
+      solicitarPosicaoViagem(c.store, c.viagem.id, { remetente: remetenteLento, smtp: smtpTeste }),
+      solicitarPosicaoViagem(c.store, c.viagem.id, { remetente: remetenteLento, smtp: smtpTeste }),
+    ]);
+
+    if (r1.status !== 'executada' || r2.status !== 'executada') throw new Error('preparacao da corrida falhou');
+    expect(enviadas).toHaveLength(1);
+    expect([r1.ok, r2.ok].filter(Boolean)).toHaveLength(1);
+    for (const chave of [CHAVE_A, CHAVE_B]) {
+      const eventos = await c.store.eventosDoPedido(chave);
+      expect(eventos.filter((e) => e.tipo === 'cobranca_enviada')).toHaveLength(1);
+    }
+    expect((await c.valor.solicitacaoViagem(r1.solicitacao.id))!.tentativas).toBe(1);
+    expect((await c.valor.solicitacoesDaViagem(c.viagem.id))).toHaveLength(1);
+  });
+
+  it('cobranca ligada a viagem aberta nao sai pelo envio individual nem usa contato legado', async () => {
+    const c = await cenario('ws-viagem-bloqueio-individual');
+    const prep = await prepararSolicitacaoViagem(c.store, c.viagem.id, 72);
+    if (prep.status !== 'preparada') throw new Error('preparacao falhou');
+    const cobranca = prep.cobrancas[0]!;
+
+    expect(cobranca.contatoId).toBeNull();
+    expect(cobranca.destinatario).toBe(EMAIL_A);
+    expect(cobranca.destinatario).not.toBe(EMAIL_LEGADO);
+    const enviadas: Array<{ para: string; assunto: string; corpo: string; messageId?: string }> = [];
+    const r = await enviarCobranca(c.store, cobranca, remetenteFalso(enviadas), smtpTeste);
+
+    expect(r.ok).toBe(false);
+    expect(r.codigo).toBe('cobranca_em_viagem');
+    expect(r.motivo).toContain('solicitação agrupada');
+    expect(enviadas).toHaveLength(0);
+  });
+
   it('derivacao do Message-ID e estavel e verificavel', () => {
     const id = messageIdDaSolicitacaoViagem(7, 2, '0123456789abcdef', 'foundry.dev');
     expect(id).toBe('<viagem.7.2.0123456789abcdef@foundry.dev>');
@@ -197,6 +242,60 @@ describe('spec 0020 RF34/RF35: resposta forte e resposta ambigua', () => {
     expect(evB.some((e) => e.tipo === 'status_declarado')).toBe(false);
     const cobB = resultado.cobrancas.find((c) => c.pedidoId === CHAVE_B)!;
     expect((await store.cobrancaPorId(cobB.id))!.status).toBe('enviada');
+  });
+
+  it('chave de carga fora da viagem na thread vai para revisao e nao aplica nada', async () => {
+    const { store, enviadas } = await enviarViagem('ws-viagem-crossload');
+    await store.append(CHAVE_C, 'nfe', { fonte: 'nfe', campos: { status: 'emitida' }, dados: {} });
+    const cobC = (await store.criarCobrancaPendente(CHAVE_C, null, null, new Date(Date.now() + 3_600_000))).cobranca;
+    const raw = await assinarDkim(emlResposta({
+      inReplyTo: enviadas[0]!.messageId!,
+      corpo: `chave:${CHAVE_C} em transito`,
+    }));
+    const lido = await extrairEml(raw);
+
+    expect(await processarRespostaEml(store, new CanalSSE(), raw, lido, { extrator: extratorAlto, resolverDkim })).toBe(true);
+
+    expect((await store.eventosDoPedido(CHAVE_C)).map((e) => e.tipo)).toEqual(['nfe']);
+    expect((await store.cobrancaPorId(cobC.id))!.status).toBe('pendente');
+    expect((await store.eventosDoPedido(CHAVE_A)).some((e) => e.tipo === 'status_declarado')).toBe(false);
+    expect((await store.eventosDoPedido(CHAVE_B)).some((e) => e.tipo === 'status_declarado')).toBe(false);
+    expect((await store.listarRevisao()).some((r) => r.motivo === 'referencia_ambigua')).toBe(true);
+  });
+
+  it('multiplas chaves na thread da viagem sao ambiguidade, nunca escolha da primeira', async () => {
+    const { store, enviadas } = await enviarViagem('ws-viagem-duas-chaves');
+    const raw = await assinarDkim(emlResposta({
+      inReplyTo: enviadas[0]!.messageId!,
+      corpo: `chave:${CHAVE_A} em transito; chave:${CHAVE_B} entregue`,
+    }));
+    const lido = await extrairEml(raw);
+
+    expect(await processarRespostaEml(store, new CanalSSE(), raw, lido, { extrator: extratorAlto, resolverDkim })).toBe(true);
+
+    expect((await store.eventosDoPedido(CHAVE_A)).some((e) => e.tipo === 'status_declarado')).toBe(false);
+    expect((await store.eventosDoPedido(CHAVE_B)).some((e) => e.tipo === 'status_declarado')).toBe(false);
+    expect((await store.listarRevisao()).some((r) => r.motivo === 'referencia_ambigua')).toBe(true);
+  });
+
+  it('cobranca aberta divergente da vinculada a viagem tambem vira revisao', async () => {
+    const { store, enviadas, resultado } = await enviarViagem('ws-viagem-cobranca-divergente');
+    const cobA = resultado.cobrancas.find((c) => c.pedidoId === CHAVE_A)!;
+    await store.atualizarCobranca(cobA.id, { status: 'cancelada' });
+    const divergente = (await store.criarCobrancaPendente(CHAVE_A, null, null, new Date(Date.now() + 3_600_000))).cobranca;
+    expect(divergente.id).not.toBe(cobA.id);
+    const raw = await assinarDkim(emlResposta({
+      inReplyTo: enviadas[0]!.messageId!,
+      corpo: `chave:${CHAVE_A} em transito`,
+    }));
+    const lido = await extrairEml(raw);
+
+    expect(await processarRespostaEml(store, new CanalSSE(), raw, lido, { extrator: extratorAlto, resolverDkim })).toBe(true);
+
+    expect((await store.eventosDoPedido(CHAVE_A)).some((e) => e.tipo === 'status_declarado')).toBe(false);
+    expect((await store.cobrancaPorId(cobA.id))!.status).toBe('cancelada');
+    expect((await store.cobrancaPorId(divergente.id))!.status).toBe('pendente');
+    expect((await store.listarRevisao()).some((r) => r.motivo === 'referencia_ambigua')).toBe(true);
   });
 
   it('resposta so com o Message-ID da viagem e ambigua: revisao, nunca aplica em todas', async () => {

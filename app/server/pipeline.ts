@@ -414,6 +414,31 @@ async function cargaUnicaDoTexto(
   return r.destino === 'aplicar' ? { pedidoId: r.pedidoId } : null;
 }
 
+type CargaForteDaSolicitacao =
+  | { destino: 'aplicar'; pedidoId: string; cobranca: Cobranca | null }
+  | { destino: 'ambiguo' }
+  | { destino: 'sem_referencia' };
+
+// A thread da viagem delimita o recorte da chave forte: a carga precisa
+// estar ligada a esta solicitacao e, quando existe cobranca aberta, ela
+// precisa ser a mesma cobranca vinculada. Chave de outro pedido, mais de
+// uma chave ou cobranca divergente nunca aplicam; voltam como ambiguidade.
+async function cargaForteNaSolicitacao(
+  alvo: LedgerStore,
+  solicitacao: SolicitacaoViagem,
+  texto: string,
+  ligadas?: readonly { pedidoId: string; cobrancaId: number }[],
+): Promise<CargaForteDaSolicitacao> {
+  const forte = await cargaUnicaDoTexto(alvo, texto);
+  if (!forte) return { destino: 'sem_referencia' };
+  const vinculos = ligadas ?? (await new ValorStore(alvo.banco, alvo.workspace).cargasDaSolicitacao(solicitacao.id));
+  const vinculo = vinculos.find((l) => l.pedidoId === forte.pedidoId);
+  if (!vinculo) return { destino: 'ambiguo' };
+  const cobranca = await alvo.cobrancaAbertaDoPedido(forte.pedidoId);
+  if (cobranca && cobranca.id !== vinculo.cobrancaId) return { destino: 'ambiguo' };
+  return { destino: 'aplicar', pedidoId: forte.pedidoId, cobranca };
+}
+
 // Cobranca e workspace da resposta. Pelo Message-ID do In-Reply-To ou do
 // References, no escopo pedido — inclusive o Message-ID da mensagem logica
 // de viagem, que ancora a thread mas nao escolhe carga: resposta so com a
@@ -449,18 +474,18 @@ async function cobrancaDaResposta(
   if (solRef) {
     const alvo = solRef.workspaceId === store.workspace ? store : store.paraWorkspace(solRef.workspaceId);
     const valorAlvo = new ValorStore(alvo.banco, alvo.workspace);
+    const ligadas = await valorAlvo.cargasDaSolicitacao(solRef.id);
     if (cobrancaRef) {
       if (cobrancaRef.workspaceId !== solRef.workspaceId) return { ambiguo: true };
-      const ligadas = await valorAlvo.cargasDaSolicitacao(solRef.id);
       if (!ligadas.some((l) => l.cobrancaId === cobrancaRef.id)) return { ambiguo: true };
       return { alvo, cobranca: cobrancaRef, pedidoId: cobrancaRef.pedidoId };
     }
-    const forte = await cargaUnicaDoTexto(alvo, texto);
-    if (forte) {
-      const cobranca = await alvo.cobrancaAbertaDoPedido(forte.pedidoId);
-      return { alvo, cobranca, pedidoId: forte.pedidoId };
+    const forte = await cargaForteNaSolicitacao(alvo, solRef, texto, ligadas);
+    if (forte.destino === 'aplicar') {
+      return { alvo, cobranca: forte.cobranca, pedidoId: forte.pedidoId };
     }
-    // So a referencia da viagem: ambigua por desenho (RF35), revisao decide.
+    // So a referencia da viagem, chave fora do recorte, multiplas chaves ou
+    // cobranca divergente: ambiguidade por desenho (RF35), revisao decide.
     return { ambiguo: true };
   }
   if (cobrancaRef) {
@@ -477,10 +502,9 @@ async function cobrancaDaResposta(
     const abertas = await valorEntrada.solicitacoesAbertasPorCodigoViagem(codigoViagem);
     if (abertas.length > 1) return { ambiguo: true };
     if (abertas.length === 1) {
-      const forte = await cargaUnicaDoTexto(store, texto);
-      if (forte) {
-        const cobranca = await store.cobrancaAbertaDoPedido(forte.pedidoId);
-        return { alvo: store, cobranca, pedidoId: forte.pedidoId };
+      const forte = await cargaForteNaSolicitacao(store, abertas[0]!, texto);
+      if (forte.destino === 'aplicar') {
+        return { alvo: store, cobranca: forte.cobranca, pedidoId: forte.pedidoId };
       }
       return { ambiguo: true };
     }

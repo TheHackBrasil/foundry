@@ -20,6 +20,9 @@ export interface EntradaPrioridade {
     inicio: string | null;
     fim: string | null;
   } | null;
+  // Minutos de tolerancia operacional confirmados no pedido. Ausente ou
+  // invalido vale zero; a regra nunca inventa folga.
+  toleranciaMinutos?: number | null;
   cta: string;
   fontesIncompletas: string[];
 }
@@ -69,27 +72,65 @@ function msIso(valor: string | null): number | null {
   return Number.isFinite(ms) ? ms : null;
 }
 
-export function estadoDoPrazo(prazo: string | null, agoraMs: number): PrioridadeCalculada['prazoEstado'] {
+function toleranciaMs(minutos: number | null | undefined): number {
+  return typeof minutos === 'number' && Number.isFinite(minutos) && minutos > 0 ? minutos * 60_000 : 0;
+}
+
+function rotuloTolerancia(ms: number): string {
+  return `${Math.round(ms / 60_000)} minutos`;
+}
+
+interface AvaliacaoTemporal<TEstado> {
+  estado: TEstado;
+  emTolerancia: boolean;
+  toleranciaMs: number;
+}
+
+function avaliarPrazo(prazo: string | null, agoraMs: number, minutosTolerancia: number | null | undefined = 0): AvaliacaoTemporal<PrioridadeCalculada['prazoEstado']> {
   const ms = msIso(prazo);
-  if (ms === null) return 'desconhecido';
-  if (ms < agoraMs) return 'vencido';
-  return ms - agoraMs <= PRAZO_PROXIMO_MS ? 'proximo' : 'futuro';
+  const folga = toleranciaMs(minutosTolerancia);
+  if (ms === null) return { estado: 'desconhecido', emTolerancia: false, toleranciaMs: folga };
+  const efetivo = ms + folga;
+  if (efetivo < agoraMs) return { estado: 'vencido', emTolerancia: false, toleranciaMs: folga };
+  const emTolerancia = folga > 0 && ms < agoraMs;
+  if (emTolerancia || efetivo - agoraMs <= PRAZO_PROXIMO_MS) return { estado: 'proximo', emTolerancia, toleranciaMs: folga };
+  return { estado: 'futuro', emTolerancia: false, toleranciaMs: folga };
+}
+
+export function estadoDoPrazo(prazo: string | null, agoraMs: number, minutosTolerancia: number | null | undefined = 0): PrioridadeCalculada['prazoEstado'] {
+  return avaliarPrazo(prazo, agoraMs, minutosTolerancia).estado;
+}
+
+function avaliarJanela(
+  janela: EntradaPrioridade['janelaOperacional'],
+  agoraMs: number,
+  minutosTolerancia: number | null | undefined = 0,
+): AvaliacaoTemporal<EstadoJanelaOperacional> {
+  const folga = toleranciaMs(minutosTolerancia);
+  if (!janela) return { estado: 'desconhecida', emTolerancia: false, toleranciaMs: folga };
+  const inicio = msIso(janela.inicio);
+  const fim = msIso(janela.fim);
+  if (inicio === null && fim === null) return { estado: 'desconhecida', emTolerancia: false, toleranciaMs: folga };
+  const fimEfetivo = fim === null ? null : fim + folga;
+  if (fimEfetivo !== null && fimEfetivo < agoraMs) return { estado: 'vencida', emTolerancia: false, toleranciaMs: folga };
+  const emTolerancia = folga > 0 && fim !== null && fim < agoraMs && fimEfetivo !== null && fimEfetivo >= agoraMs;
+  if (inicio !== null && inicio <= agoraMs && (fimEfetivo === null || fimEfetivo >= agoraMs)) {
+    return {
+      estado: emTolerancia || (fimEfetivo !== null && fimEfetivo - agoraMs <= JANELA_PROXIMA_MS) ? 'proxima' : 'aberta',
+      emTolerancia,
+      toleranciaMs: folga,
+    };
+  }
+  if (inicio !== null && inicio - agoraMs <= JANELA_PROXIMA_MS) return { estado: 'proxima', emTolerancia: false, toleranciaMs: folga };
+  return { estado: 'futura', emTolerancia: false, toleranciaMs: folga };
 }
 
 export function estadoDaJanela(
   janela: EntradaPrioridade['janelaOperacional'],
   agoraMs: number,
+  minutosTolerancia: number | null | undefined = 0,
 ): EstadoJanelaOperacional {
-  if (!janela) return 'desconhecida';
-  const inicio = msIso(janela.inicio);
-  const fim = msIso(janela.fim);
-  if (inicio === null && fim === null) return 'desconhecida';
-  if (fim !== null && fim < agoraMs) return 'vencida';
-  if (inicio !== null && inicio <= agoraMs && (fim === null || fim >= agoraMs)) {
-    return fim !== null && fim - agoraMs <= JANELA_PROXIMA_MS ? 'proxima' : 'aberta';
-  }
-  if (inicio !== null && inicio - agoraMs <= JANELA_PROXIMA_MS) return 'proxima';
-  return 'futura';
+  return avaliarJanela(janela, agoraMs, minutosTolerancia).estado;
 }
 
 function fator(codigo: FatorPrioridade['codigo'], descricao: string): FatorPrioridade {
@@ -108,24 +149,34 @@ export function calcularPrioridade(item: EntradaPrioridade, agoraMs: number): Pr
     fatores.push(fator('decisao_humana_pendente', 'há uma decisão humana pendente'));
   }
 
-  const prazoEstado = estadoDoPrazo(item.prazo, agoraMs);
+  const prazoAvaliacao = avaliarPrazo(item.prazo, agoraMs, item.toleranciaMinutos);
+  const prazoEstado = prazoAvaliacao.estado;
   if (prazoEstado === 'vencido') {
     pontuacao += 80;
-    fatores.push(fator('prazo_vencido', 'o prazo está vencido'));
+    fatores.push(fator('prazo_vencido', prazoAvaliacao.toleranciaMs > 0
+      ? `o prazo está vencido mesmo com a tolerância de ${rotuloTolerancia(prazoAvaliacao.toleranciaMs)}`
+      : 'o prazo está vencido'));
   } else if (prazoEstado === 'proximo') {
     pontuacao += 45;
-    fatores.push(fator('prazo_proximo', 'o prazo vence nas próximas 24 horas'));
+    fatores.push(fator('prazo_proximo', prazoAvaliacao.emTolerancia
+      ? `o prazo nominal venceu, mas a tolerância de ${rotuloTolerancia(prazoAvaliacao.toleranciaMs)} ainda está aberta`
+      : 'o prazo vence nas próximas 24 horas'));
   } else if (prazoEstado === 'desconhecido') {
     fatores.push(fator('prazo_desconhecido', 'o prazo é desconhecido'));
   }
 
-  const janelaEstado = estadoDaJanela(item.janelaOperacional, agoraMs);
+  const janelaAvaliacao = avaliarJanela(item.janelaOperacional, agoraMs, item.toleranciaMinutos);
+  const janelaEstado = janelaAvaliacao.estado;
   if (janelaEstado === 'vencida') {
     pontuacao += 40;
-    fatores.push(fator('janela_vencida', 'a janela operacional está vencida'));
+    fatores.push(fator('janela_vencida', janelaAvaliacao.toleranciaMs > 0
+      ? `a janela operacional está vencida além da tolerância de ${rotuloTolerancia(janelaAvaliacao.toleranciaMs)}`
+      : 'a janela operacional está vencida'));
   } else if (janelaEstado === 'proxima') {
     pontuacao += 20;
-    fatores.push(fator('janela_proxima', 'a janela operacional está perto do fim'));
+    fatores.push(fator('janela_proxima', janelaAvaliacao.emTolerancia
+      ? `a janela operacional está dentro da tolerância de ${rotuloTolerancia(janelaAvaliacao.toleranciaMs)}`
+      : 'a janela operacional está perto do fim'));
   } else if (janelaEstado === 'desconhecida') {
     fatores.push(fator('janela_desconhecida', 'a janela operacional é desconhecida'));
   }

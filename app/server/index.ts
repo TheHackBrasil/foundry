@@ -1192,6 +1192,17 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
         return reply.code(409).send({ erro: 'caso fechado: não permite contato novo' });
       }
     }
+    // O bloqueio de canal errado precede ate a janela anti-spam: para carga
+    // ligada a viagem, a resposta operacional correta e sempre apontar a
+    // solicitacao agrupada, nao sugerir retry individual depois da janela.
+    const valorDono = new ValorStore(dono.banco, dono.workspace);
+    if (await valorDono.solicitacaoAbertaDaCobranca(cobranca.id)) {
+      return reply.code(409).send({
+        erro: 'cobrança ligada a uma solicitação de viagem aberta: use a solicitação agrupada da viagem',
+        codigo: 'cobranca_em_viagem',
+        cobranca,
+      });
+    }
     const cobCfg = configCobrancaDoEnv();
     if (cobranca.status === 'enviada' && dentroDaJanela(cobranca, cobCfg.intervaloHoras)) {
       return reply.code(409).send({ erro: 'janela anti-spam: aguarde antes de reenviar' });
@@ -1199,6 +1210,9 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
     const r = await enviarCobranca(dono, cobranca);
     if (r.evento) canal.evento(r.evento, dono.workspace);
     const atual = await dono.cobrancaPorId(cobranca.id);
+    if (!r.ok && r.codigo === 'cobranca_em_viagem') {
+      return reply.code(409).send({ erro: r.motivo, codigo: r.codigo, cobranca: atual });
+    }
     return r.ok ? { ok: true, cobranca: atual } : reply.code(503).send({ erro: r.motivo, cobranca: atual });
   });
 

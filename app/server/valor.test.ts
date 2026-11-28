@@ -50,6 +50,26 @@ describe('prioridade operacional', () => {
     expect(fila[2]!.motivoPrioridade.join(' ')).toContain('desconhecido');
     expect(montarFilaOperacional([baseItem], agora)).toEqual(fila.filter((i) => i.id === 'b'));
   });
+  it('tolerancia em minutos estende janela e prazo com motivo explicito', () => {
+    const agora = Date.parse('2026-01-20T12:00:00Z');
+    const baseItem = {
+      id: 'tol', casoId: 'tol', pedidoId: 'p', identificador: 'p', empresa: null, destino: null,
+      problema: 'x', prazo: null, responsavel: null, ultimaAcao: null, decisaoHumanaPendente: null,
+      janelaOperacional: { inicio: '2026-01-20T08:00:00Z', fim: '2026-01-20T11:30:00Z' }, cta: 'acompanhar_caso', fontesIncompletas: [],
+    };
+    const filaSem = montarFilaOperacional([{ ...baseItem, id: 'sem' }], agora);
+    const filaDentro = montarFilaOperacional([{ ...baseItem, id: 'dentro', toleranciaMinutos: 45 }], agora);
+    const filaAlem = montarFilaOperacional([{ ...baseItem, id: 'alem', toleranciaMinutos: 15 }], agora);
+    expect(filaSem[0]!.prioridade.janelaEstado).toBe('vencida');
+    expect(filaDentro[0]!.prioridade.janelaEstado).toBe('proxima');
+    expect(filaDentro[0]!.motivoPrioridade.join(' ')).toContain('dentro da tolerância de 45 minutos');
+    expect(filaAlem[0]!.prioridade.janelaEstado).toBe('vencida');
+    expect(filaAlem[0]!.motivoPrioridade.join(' ')).toContain('além da tolerância de 15 minutos');
+
+    const prazoTolerado = montarFilaOperacional([{ ...baseItem, janelaOperacional: null, prazo: '2026-01-20T11:50:00Z', toleranciaMinutos: 20 }], agora);
+    expect(prazoTolerado[0]!.prioridade.prazoEstado).toBe('proximo');
+    expect(prazoTolerado[0]!.motivoPrioridade.join(' ')).toContain('tolerância de 20 minutos');
+  });
 });
 
 describe('entrega declarada, ciencia e comprovada', () => {
@@ -101,17 +121,66 @@ describe('api de decisoes, dossie, transportadoras e fila', () => {
     // Ciencia nunca conclui: a acao segue sem conclusao e a entrega sem prova.
     const acaoCiente = (ciencia.json() as { acao: { estado: string } }).acao;
     expect(acaoCiente.estado).toBe('ciente');
+    const durante = await app.inject({ method: 'GET', url: `/api/casos/${encodeURIComponent(casoId)}/decisoes` });
+    const decisaoAbertaId = (durante.json() as { decisoes: Array<{ id: string; estado: string }> }).decisoes[0]!.id;
+    expect((durante.json() as { decisoes: Array<{ estado: string }> }).decisoes[0]!.estado).toBe('em_andamento');
+    const concluirComAcaoAberta = await app.inject({ method: 'POST', url: `/api/decisoes/${decisaoAbertaId}/concluir`, payload: { autor: 'Ana' } });
+    expect(concluirComAcaoAberta.statusCode).toBe(409);
+    const cancelarComAcao = await app.inject({ method: 'POST', url: `/api/decisoes/${decisaoAbertaId}/cancelar`, payload: { autor: 'Ana' } });
+    expect(cancelarComAcao.statusCode).toBe(409);
     let casos = projetarCasos(await store.eventosDoPedido(PEDIDO));
     expect(casos.find((c) => c.id === casoId)!.status).not.toBe('resolvido');
     const fim = await app.inject({ method: 'POST', url: `/api/acoes/${acaoId}/concluir`, payload: { autor: 'Ana', evidenciaHash: canhoto.hash } });
     expect(fim.statusCode).toBe(200);
     const eventos = await store.eventosDoPedido(PEDIDO);
     expect(eventos.some((e) => e.tipo === 'comprovante_vinculado')).toBe(true);
+    expect(eventos.some((e) => e.tipo === 'decisao_concluida')).toBe(true);
+    const depois = await app.inject({ method: 'GET', url: `/api/casos/${encodeURIComponent(casoId)}/decisoes` });
+    expect((depois.json() as { decisoes: Array<{ estado: string }> }).decisoes[0]!.estado).toBe('concluida');
     // A entrega estava declarada (o proprio canhoto declara) e o comprovante
     // valido foi vinculado: a regra deterministica fecha o caso.
     casos = projetarCasos(eventos);
     expect(casos.find((c) => c.id === casoId)!.status).toBe('resolvido');
     expect(eventos.some((e) => e.tipo === 'caso_resolvido' && (e.payload as { resolvidoPor?: unknown }).resolvidoPor === 'motor')).toBe(true);
+  });
+
+  it('decisao sem acao tem conclusao e cancelamento humanos explicitos sem fechar pendencia fisica', async () => {
+    const db = await createLiteDb();
+    const r = await buildServer(db, { workspacePadrao: WS });
+    const s = r.store.paraWorkspace(WS);
+    await s.append(PEDIDO, 'nfe', { fonte: 'nfe', campos: { status: 'emitida' }, dados: {} });
+    await s.append(PEDIDO, 'pendencia_aberta', { motivo: 'entrega_sem_confirmacao', detalhe: 'x' });
+    const casoId = `${PEDIDO}:2`;
+    const criar = () => r.app.inject({ method: 'POST', url: `/api/casos/${encodeURIComponent(casoId)}/decisoes`, payload: {
+      tipo: 'encaminhamento_responsavel', motivo: 'alinhar responsavel', autor: 'Ana', setor: 'cd',
+    }});
+    const primeira = await criar();
+    expect(primeira.statusCode).toBe(200);
+    const decisaoId = (primeira.json() as { decisao: { id: string; estado: string } }).decisao.id;
+    expect((primeira.json() as { decisao: { estado: string } }).decisao.estado).toBe('registrada');
+
+    const filaAntes = await r.app.inject({ method: 'GET', url: '/api/fila-operacional' });
+    expect((filaAntes.json() as { itens: Array<{ decisaoHumanaPendente: boolean | null }> }).itens[0]!.decisaoHumanaPendente).toBe(true);
+    const fim = await r.app.inject({ method: 'POST', url: `/api/decisoes/${decisaoId}/concluir`, payload: { autor: 'Ana' } });
+    expect(fim.statusCode).toBe(200);
+    expect((fim.json() as { decisao: { estado: string } }).decisao.estado).toBe('concluida');
+    const filaDepois = await r.app.inject({ method: 'GET', url: '/api/fila-operacional' });
+    expect((filaDepois.json() as { itens: Array<{ decisaoHumanaPendente: boolean | null }> }).itens[0]!.decisaoHumanaPendente).toBe(false);
+    const dossie = await r.app.inject({ method: 'GET', url: `/api/casos/${encodeURIComponent(casoId)}/dossie` });
+    const corpoDossie = dossie.json() as { dossie: { decisoes: Array<{ estado: string }>; pendencias: string[] } };
+    expect(corpoDossie.dossie.decisoes[0]!.estado).toBe('concluida');
+    expect(corpoDossie.dossie.pendencias.join(' ')).not.toContain('decisão humana pendente');
+    expect(projetarCasos(await s.eventosDoPedido(PEDIDO)).find((c) => c.id === casoId)!.status).not.toBe('resolvido');
+
+    const segunda = await criar();
+    const cancelarId = (segunda.json() as { decisao: { id: string } }).decisao.id;
+    const cancelada = await r.app.inject({ method: 'POST', url: `/api/decisoes/${cancelarId}/cancelar`, payload: { autor: 'Ana', motivo: 'desnecessaria' } });
+    expect(cancelada.statusCode).toBe(200);
+    expect((cancelada.json() as { decisao: { estado: string } }).decisao.estado).toBe('cancelada');
+    const eventos = await s.eventosDoPedido(PEDIDO);
+    expect(eventos.some((e) => e.tipo === 'decisao_concluida')).toBe(true);
+    expect(eventos.some((e) => e.tipo === 'decisao_cancelada')).toBe(true);
+    await r.app.close();
   });
 
   it('recusa hash arbitrario, documento de outro pedido, evento interno e tipo inadequado', async () => {
@@ -327,6 +396,12 @@ describe('api de decisoes, dossie, transportadoras e fila', () => {
     expect(rep.cobrancas.map((c) => c.id).sort()).toEqual(corpo.cobrancas.map((c) => c.id).sort());
     expect((await store.cobrancaAbertaDoPedido(PEDIDO))!.id).toBe(corpo.cobrancas.find((c) => c.pedidoId === PEDIDO)!.id);
     expect((await store.cobrancaAbertaDoPedido(PEDIDO2))!.id).toBe(corpo.cobrancas.find((c) => c.pedidoId === PEDIDO2)!.id);
+    const ligada = corpo.cobrancas.find((c) => c.pedidoId === PEDIDO)!;
+    expect((await store.cobrancaPorId(ligada.id))!.destinatario).toBe('ops@transp.dev');
+    const individual = await app.inject({ method: 'POST', url: `/api/cobrancas/${ligada.id}/enviar` });
+    expect(individual.statusCode).toBe(409);
+    expect(individual.body).toContain('solicitação agrupada');
+    expect((individual.json() as { codigo?: string }).codigo).toBe('cobranca_em_viagem');
   });
 
   it('fila expõe motivo, CTA e aviso de configuração consolidado', async () => {
@@ -391,6 +466,10 @@ describe('api de decisoes, dossie, transportadoras e fila', () => {
     const tolOk = await r.app.inject({ method: 'PUT', url: `/api/pedidos/${encodeURIComponent(PEDIDO)}/dados-operacionais/tolerancia`, payload: { valor: { quantidade: 2, unidade: 'horas' } } });
     expect(tolOk.statusCode).toBe(200);
     expect((tolOk.json() as { dado: { valor: unknown } }).dado.valor).toEqual({ minutos: 120 });
+    const filaTolerada = await r.app.inject({ method: 'GET', url: '/api/fila-operacional' });
+    const itemTolerado = (filaTolerada.json() as { itens: Array<{ casoId: string; motivoPrioridade: string[]; prioridade: { janelaEstado: string } }> }).itens.find((i) => i.casoId === casoId);
+    expect(itemTolerado!.prioridade.janelaEstado).toBe('proxima');
+    expect(itemTolerado!.motivoPrioridade.join(' ')).toContain('dentro da tolerância de 120 minutos');
     const tolRuim = await r.app.inject({ method: 'PUT', url: `/api/pedidos/${encodeURIComponent(PEDIDO)}/dados-operacionais/tolerancia`, payload: { valor: '30' } });
     expect(tolRuim.statusCode).toBe(400);
     // Prazo de resposta operacional e data/hora, nao frase solta.

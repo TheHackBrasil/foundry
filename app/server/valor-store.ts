@@ -152,6 +152,11 @@ CREATE TABLE IF NOT EXISTS solicitacoes_viagem_cargas (
   associado_em TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (workspace_id, solicitacao_id, pedido_id)
 );
+-- Trava de envio persistida: a chamada SMTP fica fora de transacao longa,
+-- mas duas execucoes concorrentes nao atravessam o UPDATE atomico de aquisicao.
+-- O lease expira para destravar uma queda de processo sem intervenção manual.
+ALTER TABLE solicitacoes_viagem ADD COLUMN IF NOT EXISTS envio_trava TEXT NULL;
+ALTER TABLE solicitacoes_viagem ADD COLUMN IF NOT EXISTS envio_trava_em TIMESTAMPTZ NULL;
 `;
 
 function iso(v: unknown): string | null {
@@ -310,10 +315,47 @@ export class ValorStore {
        WHERE workspace_id=$1 AND id=$2 AND estado IN ('pendente','ciente') RETURNING *`,
       [this.workspace, id, autor],
     );
-    return rows[0] ? paraAcao(rows[0]) : null;
+    const acao = rows[0] ? paraAcao(rows[0]) : null;
+    if (acao) await this.sincronizarEstadoDaDecisao(acao.decisaoId);
+    return acao;
   }
 
-  async concluirAcao(id: string, autor: string, evidenciaHash: string | null): Promise<{ acao: AcaoSetor | null; erro?: string }> {
+  private async contagemAcoesDaDecisao(decisaoId: string): Promise<{ total: number; abertas: number; movidas: number }> {
+    const rows = await this.db.query<{ total: number; abertas: number; movidas: number }>(
+      `SELECT COUNT(*)::int AS total,
+              COALESCE(SUM(CASE WHEN estado NOT IN ('concluida','cancelada') THEN 1 ELSE 0 END),0)::int AS abertas,
+              COALESCE(SUM(CASE WHEN estado <> 'pendente' THEN 1 ELSE 0 END),0)::int AS movidas
+       FROM acoes_setor WHERE workspace_id=$1 AND decisao_id=$2`,
+      [this.workspace, decisaoId],
+    );
+    const r = rows[0];
+    return { total: Number(r?.total ?? 0), abertas: Number(r?.abertas ?? 0), movidas: Number(r?.movidas ?? 0) };
+  }
+
+  // Estado persistido da decisao e projecao das acoes: qualquer acao movida
+  // coloca a decisao em andamento; quando nao sobra acao aberta, a decisao
+  // fecha como concluida. Decisao sem acao nunca fecha por inferencia — para
+  // ela existe o caminho humano explicito de finalizarDecisao.
+  async sincronizarEstadoDaDecisao(decisaoId: string): Promise<{ decisao: DecisaoOperacional | null; transicao: 'em_andamento' | 'concluida' | null }> {
+    const contagem = await this.contagemAcoesDaDecisao(decisaoId);
+    const estadoDesejado =
+      contagem.total > 0 && contagem.abertas === 0
+        ? 'concluida'
+        : contagem.total > 0 && contagem.movidas > 0
+          ? 'em_andamento'
+          : null;
+    if (!estadoDesejado) return { decisao: await this.decisao(decisaoId), transicao: null };
+    const rows = await this.db.query<Record<string, unknown>>(
+      `UPDATE decisoes_operacionais SET estado=$3,atualizado_em=now()
+       WHERE workspace_id=$1 AND id=$2 AND estado IN ('registrada','em_andamento') AND estado <> $3
+       RETURNING *`,
+      [this.workspace, decisaoId, estadoDesejado],
+    );
+    if (rows[0]) return { decisao: paraDecisao(rows[0]), transicao: estadoDesejado as 'em_andamento' | 'concluida' };
+    return { decisao: await this.decisao(decisaoId), transicao: null };
+  }
+
+  async concluirAcao(id: string, autor: string, evidenciaHash: string | null): Promise<{ acao: AcaoSetor | null; erro?: string; decisaoConcluida?: DecisaoOperacional }> {
     const atual = await this.acao(id);
     if (!atual) return { acao: null };
     const dec = await this.decisao(atual.decisaoId);
@@ -323,7 +365,32 @@ export class ValorStore {
        WHERE workspace_id=$1 AND id=$2 AND estado <> 'concluida' RETURNING *`,
       [this.workspace, id, autor, evidenciaHash],
     );
-    return { acao: rows[0] ? paraAcao(rows[0]) : null };
+    const acao = rows[0] ? paraAcao(rows[0]) : null;
+    if (!acao) return { acao: null };
+    const sincronizada = await this.sincronizarEstadoDaDecisao(acao.decisaoId);
+    return {
+      acao,
+      ...(sincronizada.transicao === 'concluida' && sincronizada.decisao ? { decisaoConcluida: sincronizada.decisao } : {}),
+    };
+  }
+
+  // Fechamento humano explicito. Sem acoes, concluir e cancelar sao validos;
+  // com acoes, concluir so fecha o que ja esta todo terminal e cancelar nao
+  // passa por cima do ciclo das acoes.
+  async finalizarDecisao(id: string, destino: 'concluida' | 'cancelada'): Promise<{ decisao: DecisaoOperacional | null; erro?: string }> {
+    const contagem = await this.contagemAcoesDaDecisao(id);
+    if (destino === 'cancelada' && contagem.total > 0) {
+      return { decisao: null, erro: 'decisão com ações não pode ser cancelada por este caminho' };
+    }
+    if (destino === 'concluida' && contagem.abertas > 0) {
+      return { decisao: null, erro: 'decisão tem ações abertas' };
+    }
+    const rows = await this.db.query<Record<string, unknown>>(
+      `UPDATE decisoes_operacionais SET estado=$3,atualizado_em=now()
+       WHERE workspace_id=$1 AND id=$2 AND estado IN ('registrada','em_andamento') RETURNING *`,
+      [this.workspace, id, destino],
+    );
+    return { decisao: rows[0] ? paraDecisao(rows[0]) : null };
   }
 
   async transportadoras(): Promise<Transportadora[]> {
@@ -506,6 +573,58 @@ export class ValorStore {
       vals,
     );
     return rows.length > 0;
+  }
+
+  // Aquisicao atomica da vez de envio. O UPDATE e a propria guarda: em
+  // corrida, o segundo espera o primeiro terminar o statement, rele a linha
+  // ja travada e retorna sem linha. Nao depende de memoria do processo nem
+  // deixa uma transacao aberta durante a chamada SMTP (lease de 15 minutos
+  // cobre queda; o timeout SMTP real fica muito abaixo disso).
+  async adquirirTravaEnvioSolicitacao(id: number, trava: string): Promise<SolicitacaoViagem | null> {
+    const rows = await this.db.query<Record<string, unknown>>(
+      `UPDATE solicitacoes_viagem SET envio_trava=$3,envio_trava_em=now()
+       WHERE workspace_id=$1 AND id=$2
+         AND status IN ('pendente','pendente_envio','enviada')
+         AND (envio_trava IS NULL OR envio_trava=$3 OR envio_trava_em < now() - interval '15 minutes')
+       RETURNING *`,
+      [this.workspace, id, trava],
+    );
+    return rows[0] ? paraSolicitacaoViagem(rows[0]) : null;
+  }
+
+  async liberarTravaEnvioSolicitacao(id: number, trava: string): Promise<boolean> {
+    const rows = await this.db.query(
+      `UPDATE solicitacoes_viagem SET envio_trava=NULL,envio_trava_em=NULL
+       WHERE workspace_id=$1 AND id=$2 AND envio_trava=$3 RETURNING id`,
+      [this.workspace, id, trava],
+    );
+    return rows.length > 0;
+  }
+
+  // Confirmacao do envio agrupado na mesma tx dos eventos por carga. A trava
+  // no WHERE impede que um lease expirado ou substituido confirme por engano
+  // a tentativa de outra execucao.
+  async confirmarEnvioSolicitacao(id: number, trava: string): Promise<boolean> {
+    const rows = await this.db.query(
+      `UPDATE solicitacoes_viagem
+       SET status='enviada',tentativas=tentativas+1,enviada_em=now(),motivo=NULL,envio_trava=NULL,envio_trava_em=NULL
+       WHERE workspace_id=$1 AND id=$2 AND envio_trava=$3 RETURNING id`,
+      [this.workspace, id, trava],
+    );
+    return rows.length > 0;
+  }
+
+  async solicitacaoAbertaDaCobranca(cobrancaId: number): Promise<SolicitacaoViagem | null> {
+    const rows = await this.db.query<Record<string, unknown>>(
+      `SELECT s.* FROM solicitacoes_viagem s
+       JOIN solicitacoes_viagem_cargas sc
+         ON sc.workspace_id=s.workspace_id AND sc.solicitacao_id=s.id
+       WHERE s.workspace_id=$1 AND sc.cobranca_id=$2
+         AND s.status IN ('pendente','pendente_envio','enviada')
+       ORDER BY s.id DESC LIMIT 1`,
+      [this.workspace, cobrancaId],
+    );
+    return rows[0] ? paraSolicitacaoViagem(rows[0]) : null;
   }
 
   async encerrarSolicitacaoViagem(id: number): Promise<boolean> {

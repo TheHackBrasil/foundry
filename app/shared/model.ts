@@ -72,6 +72,8 @@ export type TipoEvento =
   // Valor operacional (spec 0020): decisoes, ciencia/conclusao de acoes e
   // evidencia documental entram na trilha append-only do caso.
   | 'decisao_registrada'
+  | 'decisao_concluida'
+  | 'decisao_cancelada'
   | 'acao_setor'
   | 'acao_ciencia'
   | 'acao_concluida'

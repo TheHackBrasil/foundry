@@ -5,6 +5,7 @@
 // Spec 0017 (T712): o Message-ID e derivado da cobranca e da tentativa e
 // gravado antes do envio; envio e expiracao viram eventos no ledger.
 
+import { randomUUID } from 'node:crypto';
 import { CANAIS_CONTATO, type Cobranca, type Evento } from '../shared/model.js';
 import { ehWorkspaceDemonstracao } from '../shared/namespaces.js';
 import type { ContatoTransportadora, SolicitacaoViagem } from '../shared/transportadoras.js';
@@ -146,6 +147,9 @@ export interface ResultadoEnvio {
   ok: boolean;
   status: Cobranca['status'];
   motivo?: string;
+  // Codigo estavel para a rota distinguir bloqueio de regra operacional de
+  // indisponibilidade de infraestrutura sem casar texto livre.
+  codigo?: 'cobranca_em_viagem';
   // cobranca_enviada gravado no pedido; quem chama repassa ao SSE.
   evento?: Evento;
 }
@@ -190,6 +194,19 @@ export async function enviarCobranca(
   remetente?: Remetente | null,
   smtp?: SmtpConfig | null,
 ): Promise<ResultadoEnvio> {
+  // Cobranca ligada a uma solicitacao de viagem aberta pertence a mensagem
+  // logica agrupada. O corte fica nesta funcao (e nao so na rota legada)
+  // porque o degrau de e-mail do operador tambem passa por aqui; nenhum dos
+  // dois pode reencostar a carga pelo contato da agenda antiga.
+  const valor = new ValorStore(store.banco, store.workspace);
+  if (await valor.solicitacaoAbertaDaCobranca(cobranca.id)) {
+    return {
+      ok: false,
+      status: cobranca.status,
+      codigo: 'cobranca_em_viagem',
+      motivo: 'cobrança ligada a uma solicitação de viagem aberta: use a solicitação agrupada da viagem',
+    };
+  }
   const transporte = resolverTransporte(store.workspace, remetente, smtp);
   if (!transporte.ok) {
     if (transporte.motivo === 'SMTP nao configurado') {
@@ -384,11 +401,21 @@ export async function prepararSolicitacaoViagem(
     }
   }
 
+  const contatoViagem = (await valor.contatosTransportadora(viagem.transportadoraId)).find((c) => c.canal === 'email' && !c.naoContatarIa) ?? null;
   const cobrancas: Cobranca[] = [];
   for (const carga of cargas) {
     const r = await criarCobrancaParaPendencia(store, carga.pedidoId, expiraHoras);
     await valor.vincularCargaSolicitacao(solicitacao.id, carga.pedidoId, r.cobranca.id);
-    cobrancas.push(r.cobranca);
+    let cobranca = r.cobranca;
+    // Antes do primeiro envio agrupado, a cobranca visivel nao pode apontar
+    // para a agenda legada nem para outra transportadora. Cobranca ja enviada
+    // preserva o destinatario historico ate a mensagem da viagem substitui-lo.
+    if ((cobranca.status === 'pendente' || cobranca.status === 'pendente_envio') &&
+      (cobranca.contatoId !== null || cobranca.destinatario !== (contatoViagem?.destino ?? undefined))) {
+      await store.atualizarCobranca(cobranca.id, { contatoId: null, destinatario: contatoViagem?.destino ?? null });
+      cobranca = (await store.cobrancaPorId(cobranca.id)) ?? cobranca;
+    }
+    cobrancas.push(cobranca);
   }
   return { status: 'preparada', solicitacao, criada, cobrancas, cargas };
 }
@@ -427,82 +454,124 @@ export async function enviarSolicitacaoViagem(
   } = {},
 ): Promise<ResultadoEnvioViagem> {
   const valor = new ValorStore(store.banco, store.workspace);
-  const falha = async (motivo: string, marcaCobrancas: boolean): Promise<ResultadoEnvioViagem> => {
-    await valor.atualizarSolicitacaoViagem(solicitacao.id, { status: 'pendente_envio', motivo });
-    if (marcaCobrancas) {
-      for (const c of cobrancas) {
-        if (c.status === 'pendente' || c.status === 'pendente_envio') {
-          await store.atualizarCobranca(c.id, { status: 'pendente_envio', motivo });
+  const trava = randomUUID();
+  const travada = await valor.adquirirTravaEnvioSolicitacao(solicitacao.id, trava);
+  if (!travada) {
+    const atual = (await valor.solicitacaoViagem(solicitacao.id)) ?? solicitacao;
+    return {
+      ok: false,
+      motivo: 'solicitação indisponível para envio agora: outro envio está em andamento ou a thread foi encerrada',
+      naJanela: false,
+      solicitacao: atual,
+      eventos: [],
+    };
+  }
+
+  // O SMTP fica fora de transacao longa. A trava persistida serializa a vez;
+  // depois que o e-mail sai, confirmacao da thread, cobrancas e eventos entram
+  // numa unica tx. Se essa tx falhar, a trava fica retida ate o lease expirar
+  // e o retry reusa o mesmo Message-ID deterministico da tentativa.
+  let smtpSaiu = false;
+  try {
+    const cobrancasAtuais: Cobranca[] = [];
+    for (const c of cobrancas) {
+      cobrancasAtuais.push((await store.cobrancaPorId(c.id)) ?? c);
+    }
+    const falha = async (motivo: string, marcaCobrancas: boolean): Promise<ResultadoEnvioViagem> => {
+      await valor.atualizarSolicitacaoViagem(solicitacao.id, { status: 'pendente_envio', motivo });
+      if (marcaCobrancas) {
+        for (const c of cobrancasAtuais) {
+          if (c.status === 'pendente' || c.status === 'pendente_envio') {
+            await store.atualizarCobranca(c.id, { status: 'pendente_envio', motivo });
+          }
         }
       }
+      const atual = (await valor.solicitacaoViagem(solicitacao.id)) ?? travada;
+      return { ok: false, motivo, naJanela: false, solicitacao: atual, eventos: [] };
+    };
+
+    const agora = opcoes.agora ?? new Date();
+    const intervalo = opcoes.intervaloHoras ?? configCobrancaDoEnv().intervaloHoras;
+    const ultimos = [isoOuNull(travada.enviadaEm), ...cobrancasAtuais.map((c) => isoOuNull(c.enviadaEm))].filter((v): v is number => v !== null);
+    const maisRecente = ultimos.length > 0 ? Math.max(...ultimos) : null;
+    if (maisRecente !== null && agora.getTime() - maisRecente < intervalo * 3_600_000) {
+      return { ok: false, motivo: 'janela anti-spam: aguarde antes de reenviar', naJanela: true, solicitacao: travada, eventos: [] };
     }
-    const atual = (await valor.solicitacaoViagem(solicitacao.id)) ?? solicitacao;
-    return { ok: false, motivo, naJanela: false, solicitacao: atual, eventos: [] };
-  };
 
-  const agora = opcoes.agora ?? new Date();
-  const intervalo = opcoes.intervaloHoras ?? configCobrancaDoEnv().intervaloHoras;
-  const ultimos = [isoOuNull(solicitacao.enviadaEm), ...cobrancas.map((c) => isoOuNull(c.enviadaEm))].filter((v): v is number => v !== null);
-  const maisRecente = ultimos.length > 0 ? Math.max(...ultimos) : null;
-  if (maisRecente !== null && agora.getTime() - maisRecente < intervalo * 3_600_000) {
-    return { ok: false, motivo: 'janela anti-spam: aguarde antes de reenviar', naJanela: true, solicitacao, eventos: [] };
-  }
+    const viagem = await valor.viagem(travada.viagemId);
+    if (!viagem) return { ok: false, motivo: 'viagem nao encontrada', naJanela: false, solicitacao: travada, eventos: [] };
+    // Destinatario so da agenda da transportadora dona da viagem: sem fallback
+    // para a agenda legada, senao duas transportadoras no mesmo workspace se
+    // misturam. Sem e-mail nela, a solicitacao fica pendente_envio visivel.
+    const contatos = await valor.contatosTransportadora(viagem.transportadoraId);
+    const contato = contatos.find((c) => c.canal === 'email' && !c.naoContatarIa) ?? null;
+    if (!contato) return falha('transportadora da viagem sem canal de e-mail', true);
 
-  const viagem = await valor.viagem(solicitacao.viagemId);
-  if (!viagem) return { ok: false, motivo: 'viagem nao encontrada', naJanela: false, solicitacao, eventos: [] };
-  // Destinatario so da agenda da transportadora dona da viagem: sem fallback
-  // para a agenda legada, senao duas transportadoras no mesmo workspace se
-  // misturam. Sem e-mail nela, a solicitacao fica pendente_envio visivel.
-  const contatos = await valor.contatosTransportadora(viagem.transportadoraId);
-  const contato = contatos.find((c) => c.canal === 'email' && !c.naoContatarIa) ?? null;
-  if (!contato) return falha('transportadora da viagem sem canal de e-mail', true);
+    const transporte = resolverTransporte(store.workspace, opcoes.remetente, opcoes.smtp);
+    if (!transporte.ok) return falha(transporte.motivo === 'SMTP nao configurado' ? 'SMTP nao configurado (SMTP_HOST/SMTP_FROM)' : transporte.motivo, transporte.motivo === 'SMTP nao configurado');
 
-  const transporte = resolverTransporte(store.workspace, opcoes.remetente, opcoes.smtp);
-  if (!transporte.ok) return falha(transporte.motivo === 'SMTP nao configurado' ? 'SMTP nao configurado (SMTP_HOST/SMTP_FROM)' : transporte.motivo, transporte.motivo === 'SMTP nao configurado');
-
-  const segredo = await valor.segredoDaSolicitacaoViagem(solicitacao.id);
-  if (!segredo) return { ok: false, motivo: 'solicitacao nao encontrada', naJanela: false, solicitacao, eventos: [] };
-  const tentativa = solicitacao.tentativas + 1;
-  const messageId = messageIdDaSolicitacaoViagem(solicitacao.id, tentativa, segredo, transporte.cfg.dominio);
-  // Gravado antes do envio (T712): resposta a um envio que saiu e nao foi
-  // confirmado ainda casa na thread.
-  await valor.atualizarSolicitacaoViagem(solicitacao.id, { messageId });
-  const cargas = await valor.cargasDaViagem(solicitacao.viagemId);
-  const { assunto, corpo } = assuntoECorpoViagem(viagem, cargas);
-  try {
-    await transporte.enviar.enviar({ para: contato.destino, assunto, corpo, messageId, de: transporte.cfg.from });
-  } catch (e) {
-    const motivo = (e as Error).message.slice(0, 200);
-    // pendente_envio e nao erro_envio: a falha e da mensagem logica inteira
-    // e o operador decide o reenvio, nunca retry cego. A thread nao morre.
-    await valor.atualizarSolicitacaoViagem(solicitacao.id, { status: 'pendente_envio', motivo });
-    const atual = (await valor.solicitacaoViagem(solicitacao.id)) ?? solicitacao;
-    return { ok: false, motivo, naJanela: false, solicitacao: atual, eventos: [] };
-  }
-  await valor.atualizarSolicitacaoViagem(solicitacao.id, { status: 'enviada', incrementarTentativa: true, enviada: true });
-
-  // Cada carga tem a propria cobranca tocada pela mesma mensagem logica: o
-  // destinatario gravado e o da transportadora da viagem (contatoId nulo:
-  // nao e id da agenda legada). Cobranca terminal nao renasce.
-  const eventos: Evento[] = [];
-  for (const c of cobrancas) {
-    if (c.status === 'pendente' || c.status === 'pendente_envio') {
-      await store.atualizarCobranca(c.id, { status: 'enviada', contatoId: null, destinatario: contato.destino });
-    } else if (c.status === 'enviada') {
-      await store.atualizarCobranca(c.id, { contatoId: null, destinatario: contato.destino });
+    const segredo = await valor.segredoDaSolicitacaoViagem(solicitacao.id);
+    if (!segredo) return { ok: false, motivo: 'solicitacao nao encontrada', naJanela: false, solicitacao: travada, eventos: [] };
+    const tentativa = travada.tentativas + 1;
+    const messageId = messageIdDaSolicitacaoViagem(solicitacao.id, tentativa, segredo, transporte.cfg.dominio);
+    // Gravado antes do envio (T712): resposta a um envio que saiu e nao foi
+    // confirmado ainda casa na thread.
+    await valor.atualizarSolicitacaoViagem(solicitacao.id, { messageId });
+    const cargas = await valor.cargasDaViagem(travada.viagemId);
+    const { assunto, corpo } = assuntoECorpoViagem(viagem, cargas);
+    try {
+      await transporte.enviar.enviar({ para: contato.destino, assunto, corpo, messageId, de: transporte.cfg.from });
+      smtpSaiu = true;
+    } catch (e) {
+      const motivo = (e as Error).message.slice(0, 200);
+      // pendente_envio e nao erro_envio: a falha e da mensagem logica inteira
+      // e o operador decide o reenvio, nunca retry cego. A thread nao morre.
+      await valor.atualizarSolicitacaoViagem(solicitacao.id, { status: 'pendente_envio', motivo });
+      const atual = (await valor.solicitacaoViagem(solicitacao.id)) ?? travada;
+      return { ok: false, motivo, naJanela: false, solicitacao: atual, eventos: [] };
     }
-    eventos.push(
-      await store.append(c.pedidoId, 'cobranca_enviada', {
-        cobrancaId: c.id,
-        ...(c.casoId ? { casoId: c.casoId } : {}),
-        tentativa,
-        solicitacaoViagemId: solicitacao.id,
-        viagemId: solicitacao.viagemId,
-      }),
-    );
+
+    // Confirmacao, cobrancas e fatos do ledger sao atomicos. Um erro aqui nao
+    // grava meia mensagem logica: tudo volta junto e a trava retida impede
+    // corrida ate o lease expirar.
+    const eventos = await store.transaction(async (txStore) => {
+      const valorTx = new ValorStore(txStore.banco, txStore.workspace);
+      if (!(await valorTx.confirmarEnvioSolicitacao(solicitacao.id, trava))) {
+        throw new Error('trava de envio da solicitação foi perdida antes da confirmação');
+      }
+      const eventosTx: Evento[] = [];
+      for (const c of cobrancasAtuais) {
+        // Cada carga tem a propria cobranca tocada pela mesma mensagem logica:
+        // o destinatario gravado e o da transportadora da viagem (contatoId
+        // nulo: nao e id da agenda legada). Cobranca terminal nao renasce.
+        const naTx = (await txStore.cobrancaPorId(c.id)) ?? c;
+        if (naTx.status === 'pendente' || naTx.status === 'pendente_envio') {
+          await txStore.atualizarCobranca(c.id, { status: 'enviada', contatoId: null, destinatario: contato.destino });
+        } else if (naTx.status === 'enviada') {
+          await txStore.atualizarCobranca(c.id, { contatoId: null, destinatario: contato.destino });
+        }
+        eventosTx.push(
+          await txStore.append(c.pedidoId, 'cobranca_enviada', {
+            cobrancaId: c.id,
+            ...(c.casoId ? { casoId: c.casoId } : {}),
+            tentativa,
+            solicitacaoViagemId: solicitacao.id,
+            viagemId: solicitacao.viagemId,
+          }),
+        );
+      }
+      return eventosTx;
+    });
+    const atual = (await valor.solicitacaoViagem(solicitacao.id)) ?? travada;
+    return { ok: true, naJanela: false, solicitacao: atual, eventos };
+  } finally {
+    if (!smtpSaiu) {
+      // Antes do SMTP nao ha efeito externo incerto: liberar imediatamente
+      // deixa a operacao re tentar sem esperar o lease. A liberacao e
+      // condicional ao token, entao nunca solta a trava de outra execucao.
+      await valor.liberarTravaEnvioSolicitacao(solicitacao.id, trava).catch(() => false);
+    }
   }
-  const atual = (await valor.solicitacaoViagem(solicitacao.id)) ?? solicitacao;
-  return { ok: true, naJanela: false, solicitacao: atual, eventos };
 }
 
 export interface ResultadoSolicitacaoViagem {

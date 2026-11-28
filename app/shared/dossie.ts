@@ -132,6 +132,8 @@ function resumoEvento(ev: Evento): string {
     case 'caso_reaberto': return 'Caso reaberto.';
     case 'caso_resposta_parceiro': return 'Resposta do parceiro registrada.';
     case 'decisao_registrada': return `Decisão humana registrada para ${String(p.setor ?? 'setor desconhecido')}.`;
+    case 'decisao_concluida': return 'Decisão humana concluída.';
+    case 'decisao_cancelada': return 'Decisão humana cancelada.';
     case 'acao_setor': return `Ação operacional criada para ${String(p.setor ?? 'setor desconhecido')}.`;
     case 'acao_ciencia': return 'Ciência da ação registrada.';
     case 'acao_concluida': return 'Ação concluída com evidência registrada quando exigida.';

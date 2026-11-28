@@ -78,6 +78,14 @@ function janelaDoDado(v: unknown): EntradaPrioridade['janelaOperacional'] {
   return null;
 }
 
+function toleranciaDoDado(v: unknown): number | null {
+  if (v !== null && typeof v === 'object' && !Array.isArray(v)) {
+    const minutos = (v as Record<string, unknown>)['minutos'];
+    if (typeof minutos === 'number' && Number.isFinite(minutos) && minutos > 0) return minutos;
+  }
+  return null;
+}
+
 function ctaDoCaso(caso: Caso, entrega: ReturnType<typeof estadoEntrega>, decisaoPendente: boolean): string {
   if (decisaoPendente) return 'decidir_caso';
   if (caso.pendencia?.motivo === 'entrega_sem_confirmacao' && entrega.comprovantePendente) return 'vincular_comprovante';
@@ -175,6 +183,7 @@ export function registrarRotasValor(app: FastifyInstance, ctx: Ctx): void {
           ultimaAcao: eventos.at(-1)?.tipo ?? null,
           decisaoHumanaPendente: decisoes.length === 0 ? null : pendente,
           janelaOperacional: janelaDoDado(dado('janelaRecebimento')),
+          toleranciaMinutos: toleranciaDoDado(dado('tolerancia')),
           cta: ctaDoCaso(caso, entrega, pendente),
           fontesIncompletas,
         });
@@ -279,6 +288,31 @@ export function registrarRotasValor(app: FastifyInstance, ctx: Ctx): void {
     return { decisao: criado.decisao, acoes: criado.acoes };
   });
 
+  const finalizarDecisao = async (req: { workspace: string; params: { id: string }; body?: { autor?: unknown; motivo?: unknown } }, destino: 'concluida' | 'cancelada') => {
+    const valor = ctx.valorStore.paraWorkspace(req.workspace);
+    const atual = await valor.decisao(req.params.id);
+    if (!atual) throw new ErroRequisicao(404, 'decisão não encontrada');
+    exigirNaoSeed(ctx, atual.workspaceId, 'fechar decisão de exemplo');
+    const autor = exigirTexto(req.body?.autor, 'autor', 160);
+    const motivo = typeof req.body?.motivo === 'string' ? exigirTexto(req.body.motivo, 'motivo') : null;
+    const r = await valor.finalizarDecisao(req.params.id, destino);
+    if (r.erro) throw new ErroRequisicao(409, r.erro);
+    if (!r.decisao) throw new ErroRequisicao(409, 'decisão já está fechada');
+    // A decisao operacional fecha o ciclo humano dela, nunca a pendencia
+    // fisica do caso: essa continua exigindo a regra probatoria propria.
+    await ctx.store.paraWorkspace(atual.workspaceId).append(atual.pedidoId, destino === 'concluida' ? 'decisao_concluida' : 'decisao_cancelada', {
+      casoId: atual.casoId,
+      decisaoId: atual.id,
+      autor,
+      ...(motivo ? { motivo } : {}),
+      origem: 'humana',
+    });
+    return { decisao: r.decisao };
+  };
+
+  app.post<{ Params: { id: string }; Body: { autor?: unknown; motivo?: unknown } }>('/api/decisoes/:id/concluir', { config: ctx.limiteEscrita }, async (req) => finalizarDecisao(req, 'concluida'));
+  app.post<{ Params: { id: string }; Body: { autor?: unknown; motivo?: unknown } }>('/api/decisoes/:id/cancelar', { config: ctx.limiteEscrita }, async (req) => finalizarDecisao(req, 'cancelada'));
+
   app.post<{ Params: { id: string }; Body: { autor?: unknown } }>('/api/acoes/:id/ciencia', { config: ctx.limiteEscrita }, async (req) => {
     const valor = ctx.valorStore.paraWorkspace(req.workspace);
     const atual = await valor.acao(req.params.id);
@@ -317,6 +351,12 @@ export function registrarRotasValor(app: FastifyInstance, ctx: Ctx): void {
     const eventos: Array<{ tipo: Evento['tipo']; payload: Record<string, unknown> }> = [
       { tipo: 'acao_concluida', payload: { casoId: atual.casoId, decisaoId: atual.decisaoId, acaoId: atual.id, autor, evidenciaHash } },
     ];
+    if (r.decisaoConcluida) {
+      eventos.push({
+        tipo: 'decisao_concluida',
+        payload: { casoId: atual.casoId, decisaoId: atual.decisaoId, autor, origem: 'acoes' },
+      });
+    }
     // So a conclusao de uma solicitacao de comprovante com documento que
     // prova entrega vira POD: a validacao humana explicita e o proprio ato
     // de concluir vinculando. Concluir acao generica registra a evidencia na
