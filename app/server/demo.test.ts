@@ -35,7 +35,8 @@ describe('api demo server-side', () => {
         url: '/api/demo/cenario',
         headers: { cookie: `foundry_ws=${forjado}` },
       });
-      expect(res.statusCode).toBe(403);
+      expect(res.statusCode).toBe(200);
+      expect((res.json() as { ausente?: boolean }).ausente).toBe(true);
       const cookie = cookieDaResposta(res);
       expect(cookie.startsWith('foundry_ws=demo-')).toBe(false);
     } finally {
@@ -149,7 +150,8 @@ describe('api demo server-side', () => {
         url: '/api/demo/cenario',
         headers: { cookie: 'foundry_ws=demo-qualquer-coisa' },
       });
-      expect(solto.statusCode).toBe(403);
+      expect(solto.statusCode).toBe(200);
+      expect((solto.json() as { ausente?: boolean }).ausente).toBe(true);
     } finally {
       await srv.fechar();
     }

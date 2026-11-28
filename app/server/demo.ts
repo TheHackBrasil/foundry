@@ -221,9 +221,13 @@ export function registrarRotasDemo(
   });
 
   app.get('/api/demo/cenario', async (req) => {
-    const sessao = await sessaoDaRequisicao(service, req);
+    if (!ehWorkspaceDemonstracao(req.workspace) || !analisarNamespaceDemo(req.workspace).valido) {
+      return { ausente: true, sintetico: true, rotulo: ROTULO_SINTETICO_DEMO };
+    }
+    const sessao = await service.sessao(req.workspace);
+    if (!sessao) throw new ErroRequisicao(403, 'namespace demo nao foi criado pelo servidor');
     const demo = await service.cenario(sessao);
-    if (!demo) throw new ErroRequisicao(404, 'cenario demo nao encontrado');
+    if (!demo) return { ausente: true, sintetico: true, rotulo: ROTULO_SINTETICO_DEMO };
     return { ...payloadCenario(sessao, demo), passos: demo.estado().passos };
   });
 

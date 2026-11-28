@@ -247,7 +247,10 @@ export interface DemoAvancoResposta {
 
 export const criarSessaoDemo = (): Promise<DemoSessaoResposta> => post('/api/demo/sessoes');
 export const criarCenarioDemo = (): Promise<DemoCenarioResposta> => post('/api/demo/cenarios');
-export const obterCenarioDemo = (): Promise<DemoCenarioResposta> => pedirJson('/api/demo/cenario');
+export const obterCenarioDemo = async (): Promise<DemoCenarioResposta | null> => {
+  const r = await pedirJson<DemoCenarioResposta & { ausente?: boolean }>('/api/demo/cenario');
+  return r.ausente === true ? null : r;
+};
 export const avancarCenarioDemo = (): Promise<DemoAvancoResposta> => post('/api/demo/cenario/avancar');
 export const resetarDemo = (): Promise<{ namespace: string; estado: DemoEstado | string; sintetico?: true; rotulo?: string }> =>
   post('/api/demo/reset');

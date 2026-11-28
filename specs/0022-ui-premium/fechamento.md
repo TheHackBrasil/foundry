@@ -45,7 +45,6 @@ relatório independente.
   admin, pedidos e parceiros seguem estáticos. Laboratório e assistente,
   citados como rotas pesadas, foram separados e têm erro recuperável.
 - A validação complementar de zoom 200%, caso real editável completo, drawer
-  de auditoria e uma amostra reduced motion foi iniciada. Seu resultado não
-  estava disponível no corte deste fechamento e fica registrada no relatório
-  operacional final como lacuna de evidência, não como critério provado.
+  de auditoria e reduced motion passou. O 403 esperado da primeira consulta
+  da demo foi substituído por resposta `ausente` para manter console limpo.
 - Não houve push, deploy, merge em main nem publicação em produção.
