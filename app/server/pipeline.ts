@@ -10,7 +10,7 @@ import { emitirExcecao } from './resumo.js';
 import { criarRemetente, smtpConfigDoEnv, type Remetente } from './smtp.js';
 import { filtrarCompromisso } from '../operador/agente/filtro-compromisso.js';
 import { avaliarConfianca, enderecoDe, NOMES_SINAIS } from '../operador/agente/confianca.js';
-import { concordam, lerRespostaTransportadora, semCitacao } from '../operador/agente/parser-resposta.js';
+import { citaOutraNota, concordam, lerRespostaTransportadora, notasCitadas } from '../operador/agente/parser-resposta.js';
 import { createHash, randomUUID } from 'node:crypto';
 import Papa from 'papaparse';
 import { fechamentosDoMotor } from '../shared/casos.js';
@@ -349,10 +349,6 @@ interface RespostaAchada {
   espontaneo?: true;
 }
 
-// Número da nota citado no texto: "NF 4821", "NF-e nº 000004821", "nota
-// fiscal 4821".
-const RE_NUMERO_NOTA = /\b(?:nf-?e?|nota(?:\s+fiscal)?)\s*(?:n[º°o.]*\s*)?(\d{1,9})\b/gi;
-
 // Spec 0020, RF3: e-mail espontâneo, sem cobrança casada, de um endereço que
 // está na agenda da transportadora e que cita a chave ou o número da nota de
 // um pedido do mesmo workspace. Só vale quando aponta para um único pedido;
@@ -360,9 +356,7 @@ const RE_NUMERO_NOTA = /\b(?:nf-?e?|nota(?:\s+fiscal)?)\s*(?:n[º°o.]*\s*)?(\d{
 async function pedidoEspontaneo(store: LedgerStore, lido: EmlLido, global: boolean): Promise<RespostaAchada | null> {
   const email = enderecoDe(lido.cabecalho.remetente);
   if (!email) return null;
-  const texto = `${lido.cabecalho.assunto ?? ''}\n${semCitacao(lido.corpo)}`;
-  const chaves = new Set(texto.match(new RegExp(RE_CHAVE_44.source, 'g')) ?? []);
-  const notas = new Set([...texto.matchAll(RE_NUMERO_NOTA)].map((m) => String(Number(m[1]))));
+  const { chaves, numeros: notas } = notasCitadas(`${lido.cabecalho.assunto ?? ''}\n${lido.corpo}`);
   if (chaves.size === 0 && notas.size === 0) return null;
   let workspaces: string[];
   if (global) {
@@ -488,6 +482,19 @@ export async function processarRespostaEml(
   if (classe.classe === 'pergunta') {
     await responderNaConversa(store, canal, deps, { pedidoId, cobranca, lido }).catch(() => undefined);
     acordar();
+    return true;
+  }
+  // Resposta que cita outra nota pode falar de outra carga: vai à revisão,
+  // nunca grava sozinha (bancada da 0019, cenário sem identificação).
+  if (classe.classe === 'status' && citaOutraNota(lido.corpo, pedidoId)) {
+    await store.enfileirarRevisao('imap', 'cita_outra_nota', {
+      pedidoId,
+      docTipo: 'status_declarado',
+      fonte: 'email_transportadora',
+      campos: doc.campos,
+      dados: doc.dados,
+      confianca,
+    });
     return true;
   }
   if (conf.forte && classe.classe === 'status') {

@@ -68,4 +68,13 @@ describe('spec 0020 RF3: e-mail espontâneo', () => {
     await sessao('ws-esp-3b', seed);
     expect(await responderImap(seed, new CanalSSE(), eml(`Chave ${CHAVE} em transito.`), { resolverDkim, extrator })).toBe(false);
   });
+
+  it('resposta que cita outra nota vai à revisão com o motivo próprio', async () => {
+    const { seed, ws } = await sessao('ws-esp-4');
+    const raw = eml(`Sobre a chave ${CHAVE}: a NF 4838 esta em transito, entrega amanha.`);
+    expect(await responderImap(seed, new CanalSSE(), raw, { resolverDkim, extrator })).toBe(true);
+    const fila = await ws.listarRevisao();
+    expect(fila).toHaveLength(1);
+    expect(fila[0]!['motivo']).toBe('cita_outra_nota');
+  });
 });

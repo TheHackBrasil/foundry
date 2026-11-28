@@ -137,3 +137,29 @@ export function concordam(parser: CamposObservados, extraido: CamposObservados):
   if (comuns.length === 0) return false;
   return comuns.every((k) => String(parser[k]) === String(extraido[k]));
 }
+
+// Notas citadas no texto, fora da citação: chaves de 44 dígitos e números de
+// nota ("NF 4821", "NF-e nº 000004821", "nota fiscal 4821"), sem zeros à
+// esquerda. Serve ao e-mail espontâneo (spec 0020, RF3) e à conferência de
+// que a resposta fala do pedido certo (bancada da 0019).
+const RE_CHAVE = /\b\d{44}\b/g;
+const RE_NUMERO_NOTA = /\b(?:nf-?e?|nota(?:\s+fiscal)?)\s*(?:n[º°o.]*\s*)?(\d{1,9})\b/gi;
+
+export function notasCitadas(texto: string): { chaves: Set<string>; numeros: Set<string> } {
+  const limpo = semCitacao(texto);
+  const chaves = new Set(limpo.match(RE_CHAVE) ?? []);
+  // Chave inteira não conta como número de nota solto.
+  const semChaves = limpo.replace(RE_CHAVE, ' ');
+  const numeros = new Set([...semChaves.matchAll(RE_NUMERO_NOTA)].map((m) => String(Number(m[1]))));
+  return { chaves, numeros };
+}
+
+// A resposta cita uma nota que não é a do pedido: fala de outra carga, ou
+// pode falar, e não entra sem revisão.
+export function citaOutraNota(texto: string, pedidoId: string): boolean {
+  const { chaves, numeros } = notasCitadas(texto);
+  if ([...chaves].some((c) => c !== pedidoId)) return true;
+  if (!/^\d{44}$/.test(pedidoId)) return numeros.size > 0;
+  const numero = String(Number(pedidoId.slice(25, 34)));
+  return [...numeros].some((n) => n !== numero);
+}
