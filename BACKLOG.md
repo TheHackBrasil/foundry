@@ -44,6 +44,12 @@ em execução só via spec (`speckit/specify.md`). Status: `todo` /
 | 80 | Identidade/versionamento de surface e atualização sem pilha de cards repetidos | spec (→ 0023) | onda 3; SSE, cancelamento, erro e reconexão |
 | 81 | Segurança do catálogo A2UI: rejeitar componente, ação, HTML, JS, URL ou ferramenta arbitrária | spec (→ 0023) | onda 4; testes de segurança no servidor/adaptador |
 | 82 | Acabamento visual e microinterações dos cards com reduced motion e identidade Forseti | spec (→ 0023) | uma ação principal por card, sem métricas ou glow decorativo |
+| 83 | P0: mandatos versionados, autorização durável, execução automática e serviço comum de efeitos | spec (→ 0024) | usuário aprova o mandato; ações cobertas dispensam confirmação intermediária; guards determinísticas |
+| 84 | P1: SSE versionado, reset localizado, cards de mandato e acompanhamento da execução | spec (→ 0025) | preservar rascunho/foco; reconexão sem repetir efeito; pausa/revogação explícitas |
+| 85 | P1: registry de tools, capacidades, orçamento total, fan-out, concorrência e fallback | spec (→ 0026) | incluir chamadas LLM internas, reparo, compactação e síntese nos limites |
+| 86 | P1: guards factuais, contexto por capacidade e memória com TTL/privacidade | spec (→ 0027) | memória não concede autorização; fallback determinístico; ledger operacional preservado |
+| 87 | P1: evals de autonomia, efeitos/recibos, telemetria por execução e identidade do build | spec (→ 0028) | provar ações cobertas sem cliques intermediários e bloqueio fora do mandato |
+| 88 | P2: adaptador AI SDK, conformidade e decisão de adoção com baseline | spec (→ 0029) | experimento reversível; um único loop; domínio e mandatos permanecem próprios |
 | 12 | Vídeo do produto (até 3 min) para a entrega de 30/11 | todo | regulamento 7.3; o `pitch-v10` existe mas é anterior ao produto funcionando |
 | 14 | Faixa `.vtt` de legendas no vídeo `pitch-v10` do site | todo | axe `video-caption` |
 | 20 | `og:url`/`og:image` em `site/src/layouts/Base.astro` apontam o domínio antigo da marca (resíduo no `<head>` do site da equipe) | todo | achado do reviewer da `hardening`, 23/11; path é da `escopo-produto` |
@@ -76,6 +82,16 @@ em execução só via spec (`speckit/specify.md`). Status: `todo` /
 | 4 | Publicar `slides/` do deck de descoberta Enviagora | todo | arquivos já portados; subir no mesmo deploy |
 | 6 | Capítulo pós-call Enviagora no diário | blocked | call remarcada sem data: escrever só com resultado real |
 | 10 | Capítulo "MVP no ar" no site | todo | demo pública no ar desde 23/11 (D-038) |
+
+## Especificação por mandatos em 28/11: itens 83 a 88
+
+O usuário esclareceu que a aprovação acontece via mandato e a harness
+executa dentro do escopo sob guardrails determinísticas. As specs 0024 a
+0029 cobrem os 12 conceitos do blueprint e a avaliação de AI SDK. O
+[brief de integração](specs/0024-mandatos-autonomia/brief-integracao.md)
+registra contratos, prioridades, dependências e mudança da aprovação por
+contato para autorização por mandato nos novos fluxos. Esta rodada cria
+specs, planos e tasks; a implementação permanece pendente.
 
 ## Rodada técnica autorizada em 28/11: itens 53 a 56
 
