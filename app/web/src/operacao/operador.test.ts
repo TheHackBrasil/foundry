@@ -15,6 +15,7 @@ import { LinhaTempoCaso, lerFalas } from './LinhaTempoCaso.tsx';
 import { PainelAprovacao, mensagemErroDecisao, type EstadoRoteiro } from './PainelAprovacao.tsx';
 import {
   camposAlterados,
+  compararPlanosContato,
   lerRoteiro,
   mascararTelefone,
   motivoDoPlano,
@@ -360,5 +361,29 @@ describe('DrawerAgenda por canal (T772)', () => {
     expect(html).toMatch(/<input[^>]*type="checkbox"[^>]*name="naoContatarIa"|name="naoContatarIa"[^>]*type="checkbox"/);
     expect(html).toContain('Não contatar pela IA');
     expect(html).toContain('Marcado, o operador não envia WhatsApp nem liga');
+  });
+});
+
+describe('comparação de planos de contato', () => {
+  it('compara apenas planos que pedem decisão e delimita custo/aprovação reais', () => {
+    const base = {
+      versao: 1,
+      contatoId: 1,
+      hashRoteiro: 'h',
+      prazo: '2026-11-30T12:00:00.000Z',
+      custoEstimadoBrl: 0.4,
+      pedidoId: 'p',
+      atualizadoEm: '2026-11-28T12:00:00.000Z',
+    };
+    const linhas = compararPlanosContato([
+      { ...base, planoId: 'w', canal: 'whatsapp', estado: 'proposto' },
+      { ...base, planoId: 'l', canal: 'ligacao', estado: 'proposto', custoEstimadoBrl: 1.2 },
+      { ...base, planoId: 'fechado', canal: 'whatsapp', estado: 'aprovado' },
+    ]);
+    expect(linhas.map((l) => l.planoId)).toEqual(['w', 'l']);
+    expect(linhas[0]?.efeitoAprovacao).toContain('envia o WhatsApp');
+    expect(linhas[1]?.efeitoAprovacao).toContain('inicia a ligação');
+    expect(linhas[0]?.limite).toContain('estimativa');
+    expect(JSON.stringify(linhas)).not.toContain('melhor plano');
   });
 });

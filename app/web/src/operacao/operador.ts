@@ -165,6 +165,36 @@ export function ordenarPlanos(planos: readonly PlanoContatoProjetado[]): PlanoCo
   );
 }
 
+
+export interface ComparacaoPlano {
+  planoId: string;
+  canal: string;
+  versao: number;
+  custoEstimadoBrl: number;
+  prazo: string;
+  efeitoAprovacao: string;
+  limite: string;
+}
+
+// Comparação de planos de contato (spec 0023, RF17): só fatos do plano
+// projetado e efeitos que a aprovação realmente tem no operador. Não há
+// recomendação automática nem score: custo é estimativa e prazo é limite de
+// decisão humana.
+export function compararPlanosContato(planos: readonly PlanoContatoProjetado[]): ComparacaoPlano[] {
+  return planos.filter(planoPedeDecisao).map((plano) => ({
+    planoId: plano.planoId,
+    canal: rotuloCanalOperador(plano.canal),
+    versao: plano.versao,
+    custoEstimadoBrl: plano.custoEstimadoBrl,
+    prazo: plano.prazo,
+    efeitoAprovacao:
+      plano.canal === 'ligacao'
+        ? 'Aprovar inicia a ligação roteirizada; aceite, incerteza ou falha voltam à linha do tempo.'
+        : 'Aprovar envia o WhatsApp roteirizado; aceite, resposta, incerteza ou falha voltam à linha do tempo.',
+    limite: 'Custo é estimativa; a decisão exige credencial e a versão atual do plano.',
+  }));
+}
+
 const ROTULO_CATEGORIA: Record<CategoriaLinhaTempo, string> = {
   caso: 'Caso',
   operador: 'Operador',

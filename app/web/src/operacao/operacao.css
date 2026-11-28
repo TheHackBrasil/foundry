@@ -1152,3 +1152,48 @@
     text-align: start;
   }
 }
+
+/* Comparação factual de planos pendentes: apoio à decisão, sem ranking artificial. */
+.op-comparacao-planos {
+  display: grid;
+  gap: 0.5rem;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+  padding: 0.75rem;
+  background: color-mix(in srgb, var(--surface2) 44%, transparent);
+}
+.op-comparacao-planos-cab {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.op-comparacao-planos-cab h4 {
+  margin: 0;
+  font: 680 1rem/1.25 var(--font-title);
+}
+.op-comparacao-scroll {
+  overflow-x: auto;
+}
+.op-tabela-comparacao {
+  width: 100%;
+  min-width: 42rem;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+.op-tabela-comparacao th,
+.op-tabela-comparacao td {
+  padding: 0.5rem 0.5625rem;
+  border-top: 1px solid var(--hairline);
+  text-align: start;
+  vertical-align: top;
+}
+.op-tabela-comparacao thead th {
+  border-top: 0;
+  color: var(--text2);
+  font-size: 0.8125rem;
+}
+.op-comparacao-limite {
+  display: block;
+  margin-top: 0.25rem;
+}
