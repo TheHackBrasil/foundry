@@ -59,6 +59,7 @@ import { assumirCasosPendentes, configOperadorDoEnv, registrarOperador, type Alv
 import { criarCanalEmail } from '../operador/canais/email.js';
 import { criarClienteClaude, MODELO_AGENTE_PADRAO, MODELO_EXTRACAO_PADRAO } from '../operador/agente/claude.js';
 import { decidirProximaAcao, type ContextoDecisao } from '../operador/agente/decisor.js';
+import { calcularMemoria, TIPOS_MEMORIA } from '../operador/memoria.js';
 import { extrairDeclaracaoEmail } from '../operador/agente/extracao.js';
 import { ConfigBackoffice, registrarRotasBackoffice } from './backoffice.js';
 import {
@@ -881,7 +882,16 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
           MODELO_AGENTE_PADRAO,
         );
         const decidir = clienteAgente.disponibilidade.disponivel
-          ? { decidir: (ctx: ContextoDecisao) => decidirProximaAcao(clienteAgente, ctx) }
+          ? {
+              decidir: (ctx: ContextoDecisao) => decidirProximaAcao(clienteAgente, ctx),
+              // Spec 0020 (RF2): memória dos últimos 30 dias do workspace.
+              historico: async (ws: string) =>
+                calcularMemoria(
+                  await store
+                    .paraWorkspace(ws)
+                    .eventosDoWorkspaceDesde(new Date(Date.now() - 30 * 86_400_000).toISOString(), TIPOS_MEMORIA),
+                ),
+            }
           : {};
         return {
           ...decidir,

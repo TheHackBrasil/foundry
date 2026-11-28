@@ -42,6 +42,8 @@ export interface ContextoDecisao {
   canalUltimoContato?: CanalDecisao | null;
   prazoRespostaMin?: number | null;
   minutosDesdeUltimoContato?: number | null;
+  // Spec 0020 (RF2): como essa transportadora costuma responder, por canal.
+  historicoTransportadora?: Partial<Record<CanalDecisao, { tentativas: number; respostas: number; minutosMedioResposta: number | null }>>;
 }
 
 export type ResultadoDecisao =
@@ -56,6 +58,7 @@ export const SISTEMA_DECISOR =
   'o prazo de resposta de cada canal é definido pela empresa (prazoRespostaMin) e vale mais que a sua intuição de tempo: quando minutosDesdeUltimoContato passou desse prazo, a transportadora não respondeu no tempo combinado, então não aguarde de novo sem motivo forte; ' +
   'aguarde só quando o prazo configurado ainda não venceu ou quando não houver outro canal útil; ' +
   'em ultimosResultados, "ligacao:invalid_destination", "ligacao:dial_failed" e parecidos são falhas da rede telefônica, não recusa da transportadora: vale tentar de novo depois de alguns minutos antes de escalar; ' +
+  'use historicoTransportadora quando houver: prefira o canal em que essa transportadora costuma responder (mais respostas por tentativa) e cite isso no motivo; ' +
   'escale quando não houver canal útil ou quando já houve muitas decisões sem progresso. ' +
   'O motivo é uma frase curta, em português, citando os fatos do contexto. Nunca prometa nada a ninguém.';
 

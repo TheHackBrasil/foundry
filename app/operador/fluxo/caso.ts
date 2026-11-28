@@ -137,6 +137,8 @@ export interface PortasFluxo {
   // Spec 0019: decisão do agente no ponto de escolha. Ausente ou sem IA, o
   // fluxo segue a escada da spec 0018 (RF13).
   decidir?(ctx: ContextoDecisao): Promise<ResultadoDecisao>;
+  // Spec 0020 (RF2): memória da transportadora do workspace, sem texto.
+  historico?(workspace: string, parte: Parte): Promise<ContextoDecisao['historicoTransportadora']>;
 }
 
 // Revalidacao sob a trava, antes do efeito (RF11, invariante 2): o caso
@@ -570,6 +572,10 @@ export function registrarFluxoCaso(portas: PortasFluxo): FluxoCaso {
         prazoRespostaMin: ultimoContato ? Math.round(config.prazoMs[ultimoContato.canal] / 60_000) : null,
         minutosDesdeUltimoContato: ultimoContato ? Math.max(0, Math.round((agoraMs - ultimoContato.ms) / 60_000)) : null,
       };
+      if (portas.historico) {
+        const h = await DBOS.runStep(() => portas.historico!(entrada.workspace, entrada.parte), { name: 'historico' });
+        if (h && Object.keys(h).length > 0) ctx.historicoTransportadora = h;
+      }
       const r = await DBOS.runStep(() => portas.decidir!(ctx), { name: 'decidir' });
       const custoUso = (r.uso as { custoEstimadoBrl?: unknown } | undefined)?.custoEstimadoBrl;
       const custo = typeof custoUso === 'number' ? { custoEstimadoBrl: custoUso } : {};
