@@ -27,6 +27,7 @@ import {
   rotuloFonte,
 } from '../format.ts';
 import { usePresencaAnimada } from '../usePresencaAnimada.ts';
+import { useFocoInicialDialogo } from '../useFocoInicialDialogo.ts';
 import { EvidenciaHash } from '../operacao/LinhaTempoCaso.tsx';
 import { IconeConfere, IconeDiverge, IconeErro, IconeFechar, IconeOk } from './icones.tsx';
 
@@ -241,6 +242,7 @@ export function DrawerRevisao({
   // para a coluna "No pedido agora"; null quando a leitura falha.
   const [atuais, setAtuais] = useState<ReadonlyMap<string, CamposObservados | null>>(new Map());
   const presenca = usePresencaAnimada(aberto, 200);
+  useFocoInicialDialogo(aberto && presenca.montado, painelRef, fecharBtnRef);
 
   useEffect(() => {
     garantirEstilosOps();
@@ -272,10 +274,6 @@ export function DrawerRevisao({
     const anteriorOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 
-    const focoFrame = window.requestAnimationFrame(() => {
-      fecharBtnRef.current?.focus();
-    });
-
     const aoTecla = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -299,7 +297,6 @@ export function DrawerRevisao({
 
     document.addEventListener('keydown', aoTecla);
     return () => {
-      window.cancelAnimationFrame(focoFrame);
       document.removeEventListener('keydown', aoTecla);
       document.body.style.overflow = anteriorOverflow;
       triggerAnteriorRef.current?.focus({ preventScroll: true });
@@ -749,6 +746,7 @@ export function DrawerRevisao({
         className="drawer-panel slab-mineral"
         data-fase={presenca.fase}
         role="dialog"
+        tabIndex={-1}
         aria-modal="true"
         aria-labelledby={tituloId}
       >

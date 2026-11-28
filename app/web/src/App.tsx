@@ -35,6 +35,7 @@ import { rotuloMotivoNotificacao, rotuloParte } from './format.ts';
 import { aplicarTema, temaInicial, type Tema } from './tema.ts';
 import { useIndicadorDeslizante } from './useIndicadorDeslizante.ts';
 import { usePresencaAnimada } from './usePresencaAnimada.ts';
+import { useFocoInicialDialogo } from './useFocoInicialDialogo.ts';
 import { useTorre } from './useTorre.ts';
 import { PaginaAdmin } from './operacao/PaginaAdmin.tsx';
 
@@ -137,6 +138,8 @@ export function App() {
 
   const navIndicador = useIndicadorDeslizante(railNavRef, '[aria-current="page"]', rotaEfetiva);
   const presencaEnvio = usePresencaAnimada(envioAberto, 200);
+  const modalEnvioRef = useRef<HTMLDivElement | null>(null);
+  useFocoInicialDialogo(envioAberto && presencaEnvio.montado, modalEnvioRef, fecharEnvioBtnRef);
 
   const trocarTema = (t: Tema) => {
     aplicarTema(t);
@@ -205,11 +208,11 @@ export function App() {
   // Gerencia foco, Escape e bloqueio de rolagem do modal de envio de documentos.
   useEffect(() => {
     if (!envioAberto) return;
+    const acionadorAnterior = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : envioBtnRef.current;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    const frame = window.requestAnimationFrame(() => {
-      fecharEnvioBtnRef.current?.focus();
-    });
     const aoTecla = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -218,10 +221,9 @@ export function App() {
     };
     document.addEventListener('keydown', aoTecla);
     return () => {
-      window.cancelAnimationFrame(frame);
       document.removeEventListener('keydown', aoTecla);
       document.body.style.overflow = prevOverflow;
-      envioBtnRef.current?.focus({ preventScroll: true });
+      acionadorAnterior?.focus({ preventScroll: true });
     };
   }, [envioAberto]);
 
@@ -656,7 +658,9 @@ export function App() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="modal-envio-titulo"
+            ref={modalEnvioRef}
             className="modal-envio slab-mineral"
+            tabIndex={-1}
             data-fase={presencaEnvio.fase}
           >
             <header className="modal-envio-cab">

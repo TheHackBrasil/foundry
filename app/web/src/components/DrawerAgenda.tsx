@@ -23,6 +23,7 @@ import {
 import { garantirEstilosOps, listarContatos, salvarContato } from '../apiOps.ts';
 import { rotuloCanalContato, rotuloParte } from '../format.ts';
 import { usePresencaAnimada } from '../usePresencaAnimada.ts';
+import { useFocoInicialDialogo } from '../useFocoInicialDialogo.ts';
 import { IconeAviso, IconeConfere, IconeErro, IconeFechar, IconeOk } from './icones.tsx';
 
 export interface DrawerAgendaProps {
@@ -164,6 +165,7 @@ export function DrawerAgenda({
   const [erroSalvar, setErroSalvar] = useState<string | null>(null);
   const [salvoMsg, setSalvoMsg] = useState<string | null>(null);
   const presenca = usePresencaAnimada(aberto, 200);
+  useFocoInicialDialogo(aberto && presenca.montado, painelRef, fecharBtnRef);
 
   useEffect(() => {
     garantirEstilosOps();
@@ -219,10 +221,6 @@ export function DrawerAgenda({
     const anteriorOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 
-    const focoFrame = window.requestAnimationFrame(() => {
-      fecharBtnRef.current?.focus();
-    });
-
     const aoTecla = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -246,7 +244,6 @@ export function DrawerAgenda({
 
     document.addEventListener('keydown', aoTecla);
     return () => {
-      window.cancelAnimationFrame(focoFrame);
       document.removeEventListener('keydown', aoTecla);
       document.body.style.overflow = anteriorOverflow;
       triggerAnteriorRef.current?.focus({ preventScroll: true });
@@ -334,6 +331,7 @@ export function DrawerAgenda({
         className="drawer-panel slab-mineral"
         data-fase={presenca.fase}
         role="dialog"
+        tabIndex={-1}
         aria-modal="true"
         aria-labelledby={tituloId}
       >
