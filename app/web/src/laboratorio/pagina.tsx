@@ -7,8 +7,9 @@ import { useLaboratorio, type Carga } from './carregar.ts';
 import { VisaoComparacao } from './comparacao.tsx';
 import { PilulaSintetico } from './comum.tsx';
 import type { EntradaIndice, ParseRelatorio } from './modelo.ts';
-import { organizarEvals, organizarOperacional } from './organizar.ts';
-import { TrilhaRelatorio, VisaoOperacional, VisaoRelatorioEvals } from './relatorio.tsx';
+import { organizarEvals, organizarOperacional, organizarRecuperacao } from './organizar.ts';
+import { VisaoRecuperacao } from './recuperacao.tsx';
+import { AvisoLinhasIgnoradas, TrilhaRelatorio, VisaoOperacional, VisaoRelatorioEvals } from './relatorio.tsx';
 import { lerRotaLab, hashIndiceLab, hashRelatorioLab } from './rotaLab.ts';
 import { VisaoTentativa } from './tentativa.tsx';
 import './laboratorio.css';
@@ -52,6 +53,11 @@ function conteudoIndex(_entrada: EntradaIndice, carga: Carga<ParseRelatorio> | u
   if (d.formato === 'operacional') {
     const verificacoes = d.linhas.filter((l) => l.tipo === 'verificacao').length;
     return <span className="meta num">{verificacoes} verificações operacionais · {d.erros.length} linhas ignoradas</span>;
+  }
+  if (d.formato === 'recuperacao') {
+    const cenarios = d.linhas.filter((l) => l.tipo === 'cenario_recuperacao').length;
+    const evidencias = d.linhas.filter((l) => l.tipo === 'evidencia_recuperacao').length;
+    return <span className="meta num">{cenarios} cenários de recuperação · {evidencias} evidências · {d.erros.length} linhas ignoradas</span>;
   }
   return <span className="meta">formato não reconhecido</span>;
 }
@@ -122,6 +128,14 @@ function RelatorioPorArquivo({ arquivo, estado }: { arquivo: string; estado: Ret
   }
   if (d.formato === 'operacional') {
     return <VisaoOperacional cenarios={organizarOperacional(d.linhas)} errosParse={d.erros} />;
+  }
+  if (d.formato === 'recuperacao') {
+    return (
+      <>
+        <AvisoLinhasIgnoradas erros={d.erros} />
+        <VisaoRecuperacao runs={organizarRecuperacao(d.linhas)} />
+      </>
+    );
   }
   const runs = organizarEvals(d.linhas);
   if (runs.length === 0) {

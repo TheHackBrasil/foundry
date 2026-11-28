@@ -10,23 +10,29 @@ import {
   FORMATO_EVALS,
   FORMATO_INDEX,
   FORMATO_OPERACIONAL,
+  FORMATO_RECUPERACAO,
   STATUS_TENTATIVA,
+  type CenarioRecuperacao,
   type ClassificacaoEvidencia,
   type ClassificacaoRun,
   type EntradaIndice,
   type EntradaPublica,
   type ErroEvals,
   type ErroLinha,
+  type ErroRecuperacao,
   type EventoProduzido,
   type Evidencia,
+  type EvidenciaRecuperacao,
   type EvidenciaRefOp,
   type LinhaRelatorio,
   type ParseRelatorio,
   type ResumoEvals,
   type ResumoOp,
+  type ResumoRecuperacao,
   type ResultadoCriterio,
   type ResultadoIndice,
   type RunEvals,
+  type RunRecuperacao,
   type StatusTentativa,
   type Tentativa,
   type ToolChamada,
@@ -369,14 +375,124 @@ function lerResumoOp(o: Obj, runId: string, commit: string): ResumoOp {
   };
 }
 
+// ---------- recuperação DBOS/Postgres/SMTP ----------
+
+function valorLegivel(v: unknown, profundidade = 0): string {
+  if (typeof v === 'string') return v;
+  if (typeof v === 'number' || typeof v === 'boolean' || v === null || v === undefined) return String(v);
+  if (Array.isArray(v)) return `[${v.map((x) => valorLegivel(x, profundidade + 1)).join(', ')}]`;
+  if (ehObjeto(v)) {
+    if (profundidade >= 2) return JSON.stringify(v);
+    return `{${Object.entries(v).map(([k, x]) => `${k}: ${valorLegivel(x, profundidade + 1)}`).join(', ')}}`;
+  }
+  return String(v);
+}
+
+function resumoDadosRecuperacao(dados: unknown): string {
+  const bruto = ehObjeto(dados)
+    ? Object.entries(dados).map(([k, v]) => `${k}: ${valorLegivel(v)}`).join(' · ')
+    : valorLegivel(dados);
+  return bruto.length > 900 ? `${bruto.slice(0, 900)}…` : bruto;
+}
+
+function lerRunRecuperacao(o: Obj, runId: string, commit: string): RunRecuperacao {
+  return {
+    tipo: 'run_recuperacao',
+    runId,
+    commit,
+    iniciadoIso: textoOu(o['iniciadoEm']) ?? textoOu(o['inicio']),
+    database: textoOu(o['database']),
+    transporte: textoOu(o['transporte']),
+    limite: textoOu(o['limite']),
+  };
+}
+
+function lerCenarioRecuperacao(o: Obj, runId: string, commit: string): CenarioRecuperacao | string {
+  const cenario = textoOu(o['cenario']);
+  if (!cenario) return 'cenário de recuperação sem "cenario"';
+  const esperado = textoOu(o['esperado']);
+  if (!esperado) return `cenário ${cenario} sem "esperado"`;
+  const observado = ehObjeto(o['observado']) ? o['observado'] : null;
+  if (!observado) return `cenário ${cenario} sem objeto "observado"`;
+  const resultado = ehObjeto(observado['resultado']) ? observado['resultado'] : null;
+  return {
+    tipo: 'cenario_recuperacao',
+    runId,
+    commit,
+    cenario,
+    workspace: textoOu(o['workspace']),
+    pedidoId: textoOu(o['pedidoId']),
+    fluxoId: textoOu(o['fluxoId']),
+    esperado,
+    ok: boolOu(observado['ok']),
+    resultadoMotivo: textoOu(resultado?.['motivo']),
+    smtpAntes: numeroOu(observado['smtpAntes']),
+    smtpDepois: numeroOu(observado['smtpDepois']),
+    contatoIniciado: numeroOu(observado['contatoIniciado']),
+    contatoAceito: numeroOu(observado['contatoAceito']),
+    contatoIncerto: numeroOu(observado['contatoIncerto']),
+    cobrancaStatus: textoOu(observado['cobrancaStatus']),
+    cobrancaEnviadaEventos: numeroOu(observado['cobrancaEnviadaEventos']),
+    tiposEventos: textoLista(observado['tiposEventos']),
+    falhas: textoLista(observado['falhas']),
+  };
+}
+
+function lerEvidenciaRecuperacao(o: Obj, runId: string, commit: string): EvidenciaRecuperacao | string {
+  const classificacaoBruta = o['classificacao'];
+  const classificacao = CLASSIFICACOES_EVIDENCIA.find(
+    (c) => c === classificacaoBruta,
+  ) as ClassificacaoEvidencia | undefined;
+  if (!classificacao) return 'evidência de recuperação com "classificacao" desconhecida ou ausente';
+  if (!('dados' in o)) return 'evidência de recuperação sem "dados" replayáveis';
+  const dados = o['dados'];
+  return {
+    tipo: 'evidencia_recuperacao',
+    runId,
+    commit,
+    cenario: textoOu(o['cenario']),
+    classificacao,
+    origem: textoOu(o['origem']),
+    dados,
+    dadosResumo: resumoDadosRecuperacao(dados),
+  };
+}
+
+function lerResumoRecuperacao(o: Obj, runId: string, commit: string): ResumoRecuperacao {
+  return {
+    tipo: 'resumo_recuperacao',
+    runId,
+    commit,
+    ok: boolOu(o['ok']),
+    cenarios: numeroOu(o['cenarios']),
+    passes: numeroOu(o['passes']),
+    smtpTotal: numeroOu(o['smtpTotal']),
+    exactlyOnceSmtp: boolOu(o['exactlyOnceSmtp']),
+    leitura: textoOu(o['leitura']),
+  };
+}
+
+function lerErroRecuperacao(o: Obj, runId: string, commit: string): ErroRecuperacao | string {
+  const motivo = textoOu(o['motivo']);
+  if (!motivo) return 'linha de erro da recuperação sem "motivo"';
+  return {
+    tipo: 'erro_recuperacao',
+    runId,
+    commit,
+    motivo,
+    detalhe: textoOu(o['detalhe']),
+  };
+}
+
 // ---------- núcleo ----------
 
 const TIPOS_EVALS = new Set(['run', 'tentativa', 'evidencia', 'resumo', 'erro']);
 const TIPOS_OP = new Set(['verificacao', 'resumo']);
+const TIPOS_RECUPERACAO = new Set(['run', 'cenario', 'evidencia', 'resumo', 'erro']);
 
 function interpretarLinha(o: Obj): LinhaRelatorio | string {
   const formato = o['formato'];
-  if (formato !== FORMATO_EVALS && formato !== FORMATO_OPERACIONAL) {
+  if (formato !== FORMATO_EVALS && formato !== FORMATO_OPERACIONAL && formato !== FORMATO_RECUPERACAO) {
     return typeof formato === 'string'
       ? `formato desconhecido: ${formato}`
       : 'linha sem "formato"';
@@ -405,6 +521,24 @@ function interpretarLinha(o: Obj): LinhaRelatorio | string {
         return lerResumoEvals(o, runId, commit);
       default:
         return lerErroEvals(o, runId, commit);
+    }
+  }
+
+  if (formato === FORMATO_RECUPERACAO) {
+    if (typeof tipo !== 'string' || !TIPOS_RECUPERACAO.has(tipo)) {
+      return `tipo desconhecido para ${FORMATO_RECUPERACAO}: ${String(tipo)}`;
+    }
+    switch (tipo) {
+      case 'run':
+        return lerRunRecuperacao(o, runId, commit);
+      case 'cenario':
+        return lerCenarioRecuperacao(o, runId, commit);
+      case 'evidencia':
+        return lerEvidenciaRecuperacao(o, runId, commit);
+      case 'resumo':
+        return lerResumoRecuperacao(o, runId, commit);
+      default:
+        return lerErroRecuperacao(o, runId, commit);
     }
   }
 
@@ -444,7 +578,11 @@ export function parsearRelatorioJsonl(texto: string): ParseRelatorio {
       return;
     }
     if (formato === 'desconhecido') {
-      formato = json['formato'] === FORMATO_OPERACIONAL ? 'operacional' : 'evals';
+      formato = json['formato'] === FORMATO_OPERACIONAL
+        ? 'operacional'
+        : json['formato'] === FORMATO_RECUPERACAO
+          ? 'recuperacao'
+          : 'evals';
     }
     linhas.push(lida);
   });

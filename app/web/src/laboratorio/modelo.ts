@@ -1,11 +1,13 @@
 // Modelo normalizado dos relatórios do laboratório (spec 0021, contratos.md).
-// Dois formatos de leitura: `forseti-evals-relatorio@1` produzido pelo runner
-// integrado e `forseti-harness-relatorio@1` operacional. A normalização aceita
-// campos aditivos sem confundir lacuna com zero: o que falta vira null e a UI
-// mostra a lacuna em vez de inventar medida.
+// Formatos de leitura: `forseti-evals-relatorio@1` produzido pelo runner
+// integrado, `forseti-harness-relatorio@1` operacional e
+// `forseti-recuperacao-relatorio@1` da demonstração DBOS/SMTP. A normalização
+// aceita campos aditivos sem confundir lacuna com zero: o que falta vira null
+// e a UI mostra a lacuna em vez de inventar medida.
 
 export const FORMATO_EVALS = 'forseti-evals-relatorio@1';
 export const FORMATO_OPERACIONAL = 'forseti-harness-relatorio@1';
+export const FORMATO_RECUPERACAO = 'forseti-recuperacao-relatorio@1';
 export const FORMATO_INDEX = 'forseti-laboratorio-index@1';
 
 export interface LimiteExecucao {
@@ -259,9 +261,77 @@ export interface ResumoOp {
   eventos: EventoOp[];
 }
 
+// Formato de recuperação (`forseti-recuperacao-relatorio@1`): demonstração
+// DBOS/Postgres/SMTP local. Os tipos normalizados levam sufixo para não
+// colidir com `run` e `resumo` dos evals: o contrato de origem usa os nomes
+// curtos, mas a UI precisa distinguir a forma dos dados.
+export interface RunRecuperacao {
+  tipo: 'run_recuperacao';
+  runId: string;
+  commit: string;
+  iniciadoIso: string | null;
+  database: string | null;
+  transporte: string | null;
+  limite: string | null;
+}
+
+export interface CenarioRecuperacao {
+  tipo: 'cenario_recuperacao';
+  runId: string;
+  commit: string;
+  cenario: string;
+  workspace: string | null;
+  pedidoId: string | null;
+  fluxoId: string | null;
+  esperado: string;
+  ok: boolean | null;
+  resultadoMotivo: string | null;
+  smtpAntes: number | null;
+  smtpDepois: number | null;
+  contatoIniciado: number | null;
+  contatoAceito: number | null;
+  contatoIncerto: number | null;
+  cobrancaStatus: string | null;
+  cobrancaEnviadaEventos: number | null;
+  tiposEventos: string[];
+  falhas: string[];
+}
+
+export interface EvidenciaRecuperacao {
+  tipo: 'evidencia_recuperacao';
+  runId: string;
+  commit: string;
+  cenario: string | null;
+  classificacao: ClassificacaoEvidencia;
+  origem: string | null;
+  dados: unknown;
+  dadosResumo: string;
+}
+
+export interface ResumoRecuperacao {
+  tipo: 'resumo_recuperacao';
+  runId: string;
+  commit: string;
+  ok: boolean | null;
+  cenarios: number | null;
+  passes: number | null;
+  smtpTotal: number | null;
+  exactlyOnceSmtp: boolean | null;
+  leitura: string | null;
+}
+
+export interface ErroRecuperacao {
+  tipo: 'erro_recuperacao';
+  runId: string;
+  commit: string;
+  motivo: string;
+  detalhe: string | null;
+}
+
 export type LinhaEvals = RunEvals | Tentativa | Evidencia | ResumoEvals | ErroEvals;
 export type LinhaOp = VerificacaoOp | ResumoOp;
-export type LinhaRelatorio = LinhaEvals | LinhaOp;
+export type LinhaRecuperacao = RunRecuperacao | CenarioRecuperacao | EvidenciaRecuperacao | ResumoRecuperacao | ErroRecuperacao;
+export type LinhaRelatorio = LinhaEvals | LinhaOp | LinhaRecuperacao;
 
 // Erro recuperável de linha: a linha é descartada, o resto do arquivo segue.
 export interface ErroLinha {
@@ -271,7 +341,7 @@ export interface ErroLinha {
 }
 
 export interface ParseRelatorio {
-  formato: 'evals' | 'operacional' | 'desconhecido';
+  formato: 'evals' | 'operacional' | 'recuperacao' | 'desconhecido';
   linhas: LinhaRelatorio[];
   erros: ErroLinha[];
   totalLinhas: number;
@@ -314,4 +384,13 @@ export interface CenarioOpOrganizado {
   runId: string;
   verificacoes: VerificacaoOp[];
   resumo: ResumoOp | null;
+}
+
+export interface RecuperacaoOrganizada {
+  runId: string;
+  run: RunRecuperacao | null;
+  cenarios: CenarioRecuperacao[];
+  evidenciasPorCenario: Map<string, EvidenciaRecuperacao[]>;
+  resumo: ResumoRecuperacao | null;
+  erros: ErroRecuperacao[];
 }

@@ -8,6 +8,7 @@ import {
   ordenarEvidencias,
   organizarEvals,
   organizarOperacional,
+  organizarRecuperacao,
   tentativaPassouCriticos,
   valoresPorRepeticao,
   visivelAoAgente,
@@ -232,5 +233,41 @@ describe('agregarTentativas', () => {
       (t) => t.tokensEntrada,
     );
     expect(valores).toEqual([100, 300]);
+  });
+});
+
+describe('organizarRecuperacao', () => {
+  it('agrupa cenários, evidências e resumo do relatório de recuperação', () => {
+    // Preparação
+    const linha = (extra: Record<string, unknown>) => JSON.stringify({
+      formato: 'forseti-recuperacao-relatorio@1',
+      sintetico: true,
+      runId: 'rec-teste',
+      commit: 'abc1234',
+      ...extra,
+    });
+    const texto = [
+      linha({ tipo: 'run', database: 'postgres-local-descartavel', transporte: 'smtp-sink-local' }),
+      linha({
+        tipo: 'cenario',
+        cenario: 'antes_do_efeito',
+        esperado: 'retomar e enviar uma única vez',
+        observado: { ok: true, resultado: { motivo: 'caso_fechado' }, smtpAntes: 0, smtpDepois: 1, tiposEventos: [], falhas: [] },
+      }),
+      linha({ tipo: 'evidencia', cenario: 'antes_do_efeito', classificacao: 'fato_fisico', origem: 'smtp-sink-local', dados: { recebidasNoCenario: 1 } }),
+      linha({ tipo: 'evidencia', cenario: 'recorte_viagem', classificacao: 'conhecimento_contraparte', origem: 'testes-existentes', dados: { referencia: 'app/server/viagem.test.ts' } }),
+      linha({ tipo: 'resumo', ok: true, cenarios: 1, passes: 1 }),
+    ].join('\n');
+
+    // Ação
+    const runs = organizarRecuperacao(parsearRelatorioJsonl(texto).linhas);
+
+    // Verificação
+    expect(runs).toHaveLength(1);
+    expect(runs[0]?.run?.database).toBe('postgres-local-descartavel');
+    expect(runs[0]?.cenarios.map((c) => c.cenario)).toEqual(['antes_do_efeito']);
+    expect(runs[0]?.evidenciasPorCenario.get('antes_do_efeito')).toHaveLength(1);
+    expect(runs[0]?.evidenciasPorCenario.get('recorte_viagem')).toHaveLength(1);
+    expect(runs[0]?.resumo?.ok).toBe(true);
   });
 });

@@ -1,18 +1,33 @@
 {
   "formato": "forseti-laboratorio-index@1",
   "sintetico": true,
-  "geradoEm": "2026-11-28T12:00:00.000Z",
-  "commit": "25f60e2",
+  "geradoEm": "2026-11-28T03:22:12-03:00",
+  "commit": "78cc2ce",
   "relatorios": [
     {
-      "arquivo": "evals-smoke.jsonl",
+      "arquivo": "evals-matriz-real-2026-11-28.jsonl",
       "tipo": "evals",
-      "rotulo": "Smoke estrutural de evals: fixture sintética de desenvolvimento da UI"
+      "rotulo": "Matriz real com LLM gpt-6-luna: 144 tentativas, 0 erros estruturais; gerada antes da correção que passou a gravar esperado público"
     },
     {
-      "arquivo": "operacional-demo.jsonl",
+      "arquivo": "evals-smoke-real-2026-11-28.jsonl",
+      "tipo": "evals",
+      "rotulo": "Smoke real de contrato com LLM gpt-6-luna: duas tentativas, esperado público gravado"
+    },
+    {
+      "arquivo": "recuperacao-real-2026-11-28.jsonl",
+      "tipo": "recuperacao",
+      "rotulo": "Recuperação real DBOS/Postgres/SMTP local: dois cenários ok, com limite exactly-once explícito"
+    },
+    {
+      "arquivo": "evals-smoke-fixture-mock.jsonl",
+      "tipo": "evals",
+      "rotulo": "Fixture sintética de desenvolvimento da UI, com mock estrutural rotulado; não é benchmark"
+    },
+    {
+      "arquivo": "operacional-fixture-demo.jsonl",
       "tipo": "operacional",
-      "rotulo": "Recuperação pós-queda: fixture sintética no formato operacional v1"
+      "rotulo": "Fixture sintética no formato operacional v1, mantida para compatibilidade do parser"
     }
   ]
 }

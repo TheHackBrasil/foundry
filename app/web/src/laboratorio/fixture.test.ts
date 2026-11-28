@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { organizarEvals, organizarOperacional } from './organizar.ts';
+import { organizarEvals, organizarOperacional, organizarRecuperacao } from './organizar.ts';
 import { parsearIndice, parsearRelatorioJsonl } from './parser.ts';
 
 const PASTA = join(import.meta.dirname, '../../public/laboratorio');
@@ -29,18 +29,18 @@ describe('fixture pública do laboratório', () => {
     }
   });
 
-  it('evals-smoke.jsonl lê sem nenhum erro de linha', () => {
+  it('evals-smoke-fixture-mock.jsonl lê sem nenhum erro de linha', () => {
     // Ação
-    const r = parsearRelatorioJsonl(ler('evals-smoke.jsonl'));
+    const r = parsearRelatorioJsonl(ler('evals-smoke-fixture-mock.jsonl'));
 
     // Verificação
     expect(r.formato).toBe('evals');
     expect(r.erros).toEqual([]);
   });
 
-  it('evals-smoke.jsonl traz as duas configurações, tentativas, evidências e resumos', () => {
+  it('evals-smoke-fixture-mock.jsonl traz as duas configurações, tentativas, evidências e resumos', () => {
     // Ação
-    const runs = organizarEvals(parsearRelatorioJsonl(ler('evals-smoke.jsonl')).linhas);
+    const runs = organizarEvals(parsearRelatorioJsonl(ler('evals-smoke-fixture-mock.jsonl')).linhas);
 
     // Verificação
     expect(runs).toHaveLength(1);
@@ -59,9 +59,9 @@ describe('fixture pública do laboratório', () => {
     expect(classes).toEqual(new Set(['fato_fisico', 'conhecimento_contraparte', 'declaracao']));
   });
 
-  it('operacional-demo.jsonl lê no formato antigo sem erro de linha', () => {
+  it('operacional-fixture-demo.jsonl lê no formato antigo sem erro de linha', () => {
     // Ação
-    const r = parsearRelatorioJsonl(ler('operacional-demo.jsonl'));
+    const r = parsearRelatorioJsonl(ler('operacional-fixture-demo.jsonl'));
 
     // Verificação
     expect(r.formato).toBe('operacional');
@@ -70,5 +70,51 @@ describe('fixture pública do laboratório', () => {
     expect(cenarios).toHaveLength(1);
     expect(cenarios[0]?.verificacoes.length).toBeGreaterThanOrEqual(1);
     expect(cenarios[0]?.resumo).not.toBeNull();
+  });
+
+  it('smoke real corrigido lê limpo e grava esperado público nas tentativas', () => {
+    // Ação
+    const r = parsearRelatorioJsonl(ler('evals-smoke-real-2026-11-28.jsonl'));
+    const runs = organizarEvals(r.linhas);
+
+    // Verificação
+    expect(r.formato).toBe('evals');
+    expect(r.erros).toEqual([]);
+    expect(runs[0]?.run?.classificacao).toBe('benchmark_real');
+    expect(runs[0]?.tentativas).toHaveLength(2);
+    expect(runs[0]?.tentativas.every((t) => t.esperadoPublico && t.esperadoPublico.length > 0)).toBe(true);
+  });
+
+  it('matriz real lê limpa e preserva a lacuna documentada de esperado público', () => {
+    // Ação
+    const r = parsearRelatorioJsonl(ler('evals-matriz-real-2026-11-28.jsonl'));
+    const runs = organizarEvals(r.linhas);
+
+    // Verificação
+    expect(r.formato).toBe('evals');
+    expect(r.erros).toEqual([]);
+    expect(runs[0]?.run?.classificacao).toBe('benchmark_real');
+    expect(runs[0]?.tentativas).toHaveLength(144);
+    expect(runs[0]?.errosRun).toHaveLength(0);
+    // A matriz medida foi executada antes da correção do contrato. A UI deve
+    // mostrar a lacuna em vez de preencher retroativamente como se o runner
+    // tivesse gravado o campo na execução original.
+    expect(runs[0]?.tentativas.every((t) => t.esperadoPublico === null)).toBe(true);
+  });
+
+  it('recuperação real lê no formato próprio e organiza cenários/evidências', () => {
+    // Ação
+    const r = parsearRelatorioJsonl(ler('recuperacao-real-2026-11-28.jsonl'));
+    const runs = organizarRecuperacao(r.linhas);
+
+    // Verificação
+    expect(r.formato).toBe('recuperacao');
+    expect(r.erros).toEqual([]);
+    expect(runs).toHaveLength(1);
+    expect(runs[0]?.resumo?.ok).toBe(true);
+    expect(runs[0]?.cenarios).toHaveLength(2);
+    expect(runs[0]?.cenarios.every((c) => c.ok === true)).toBe(true);
+    expect(runs[0]?.evidenciasPorCenario.get('aprovacao_vencida_ou_revogada')).toHaveLength(1);
+    expect(runs[0]?.evidenciasPorCenario.get('recorte_viagem')).toHaveLength(1);
   });
 });

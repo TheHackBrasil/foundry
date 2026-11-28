@@ -3,10 +3,14 @@
 
 import { describe, expect, it } from 'vitest';
 import type {
+  CenarioRecuperacao,
   Evidencia,
+  EvidenciaRecuperacao,
   ResumoEvals,
   ResumoOp,
+  ResumoRecuperacao,
   RunEvals,
+  RunRecuperacao,
   Tentativa,
   VerificacaoOp,
 } from './modelo.ts';
@@ -28,6 +32,16 @@ function linhaOp(extra: Record<string, unknown>): string {
     sintetico: true,
     runId: 'run-op-teste',
     commit: 'def5678',
+    ...extra,
+  });
+}
+
+function linhaRecuperacao(extra: Record<string, unknown>): string {
+  return JSON.stringify({
+    formato: 'forseti-recuperacao-relatorio@1',
+    sintetico: true,
+    runId: 'rec-teste',
+    commit: 'abc1234',
     ...extra,
   });
 }
@@ -185,6 +199,85 @@ describe('parsearRelatorioJsonl: formato de evals', () => {
     // Verificação
     expect(r.erros).toEqual([]);
     expect(r.linhas[0]?.tipo).toBe('erro');
+  });
+});
+
+describe('parsearRelatorioJsonl: formato de recuperação', () => {
+  it('lê run, cenário, evidência e resumo da demonstração real', () => {
+    // Preparação
+    const texto = [
+      linhaRecuperacao({
+        tipo: 'run',
+        iniciadoEm: '2026-11-28T05:51:39.662Z',
+        database: 'postgres-local-descartavel',
+        transporte: 'smtp-sink-local',
+        limite: 'SMTP nao fornece exactly-once',
+      }),
+      linhaRecuperacao({
+        tipo: 'cenario',
+        cenario: 'depois_do_aceite_antes_do_commit',
+        workspace: 'ws-sintetico',
+        pedidoId: 'pedido-sintetico',
+        fluxoId: 'fluxo-sintetico',
+        esperado: 'SMTP aceito sem commit vira contato_incerto, sem novo envio',
+        observado: {
+          ok: true,
+          resultado: { motivo: 'contato_incerto' },
+          smtpAntes: 1,
+          smtpDepois: 2,
+          contatoIniciado: 1,
+          contatoAceito: 0,
+          contatoIncerto: 1,
+          cobrancaStatus: 'pendente',
+          cobrancaEnviadaEventos: 0,
+          tiposEventos: ['pendencia_aberta', 'contato_incerto'],
+          falhas: [],
+        },
+      }),
+      linhaRecuperacao({
+        tipo: 'evidencia',
+        cenario: 'depois_do_aceite_antes_do_commit',
+        classificacao: 'fato_fisico',
+        origem: 'smtp-sink-local',
+        dados: { recebidasNoCenario: 1, totalAcumulado: 2 },
+      }),
+      linhaRecuperacao({ tipo: 'resumo', ok: true, cenarios: 2, passes: 2, smtpTotal: 2, exactlyOnceSmtp: false, leitura: 'sem exactly-once SMTP' }),
+    ].join('\n');
+
+    // Ação
+    const r = parsearRelatorioJsonl(texto);
+
+    // Verificação
+    expect(r.formato).toBe('recuperacao');
+    expect(r.erros).toEqual([]);
+    expect(r.linhas).toHaveLength(4);
+    const run = r.linhas[0] as RunRecuperacao;
+    expect(run.transporte).toBe('smtp-sink-local');
+    const cenario = r.linhas[1] as CenarioRecuperacao;
+    expect(cenario.ok).toBe(true);
+    expect(cenario.resultadoMotivo).toBe('contato_incerto');
+    expect(cenario.smtpDepois).toBe(2);
+    const evidencia = r.linhas[2] as EvidenciaRecuperacao;
+    expect(evidencia.classificacao).toBe('fato_fisico');
+    expect(evidencia.dadosResumo).toContain('recebidasNoCenario: 1');
+    const resumo = r.linhas[3] as ResumoRecuperacao;
+    expect(resumo.exactlyOnceSmtp).toBe(false);
+  });
+
+  it('descarta cenário de recuperação sem esperado ou observado sem derrubar o arquivo', () => {
+    // Preparação
+    const texto = [
+      linhaRecuperacao({ tipo: 'cenario', cenario: 'x', observado: { ok: true } }),
+      linhaRecuperacao({ tipo: 'resumo', ok: true }),
+    ].join('\n');
+
+    // Ação
+    const r = parsearRelatorioJsonl(texto);
+
+    // Verificação
+    expect(r.linhas).toHaveLength(1);
+    expect(r.erros).toHaveLength(1);
+    expect(r.erros[0]?.motivo).toContain('sem "esperado"');
   });
 });
 

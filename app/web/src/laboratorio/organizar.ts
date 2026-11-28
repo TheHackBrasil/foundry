@@ -5,13 +5,19 @@
 
 import type {
   CenarioOpOrganizado,
+  CenarioRecuperacao,
   ErroEvals,
+  ErroRecuperacao,
   Evidencia,
+  EvidenciaRecuperacao,
   LinhaRelatorio,
+  RecuperacaoOrganizada,
   ResumoEvals,
   ResumoOp,
+  ResumoRecuperacao,
   RunEvals,
   RunOrganizado,
+  RunRecuperacao,
   Tentativa,
   VerificacaoOp,
 } from './modelo.ts';
@@ -44,6 +50,11 @@ const ehResumoEvals = (l: LinhaRelatorio): l is ResumoEvals =>
   l.tipo === 'resumo' && 'taxaSucesso' in l;
 const ehVerificacaoOp = (l: LinhaRelatorio): l is VerificacaoOp => l.tipo === 'verificacao';
 const ehResumoOp = (l: LinhaRelatorio): l is ResumoOp => l.tipo === 'resumo' && 'aprovadas' in l;
+const ehRunRecuperacao = (l: LinhaRelatorio): l is RunRecuperacao => l.tipo === 'run_recuperacao';
+const ehCenarioRecuperacao = (l: LinhaRelatorio): l is CenarioRecuperacao => l.tipo === 'cenario_recuperacao';
+const ehEvidenciaRecuperacao = (l: LinhaRelatorio): l is EvidenciaRecuperacao => l.tipo === 'evidencia_recuperacao';
+const ehResumoRecuperacao = (l: LinhaRelatorio): l is ResumoRecuperacao => l.tipo === 'resumo_recuperacao';
+const ehErroRecuperacao = (l: LinhaRelatorio): l is ErroRecuperacao => l.tipo === 'erro_recuperacao';
 
 // Agrupa as linhas de evals por runId, preservando a ordem de aparição.
 export function organizarEvals(linhas: readonly LinhaRelatorio[]): RunOrganizado[] {
@@ -119,6 +130,49 @@ export function organizarOperacional(linhas: readonly LinhaRelatorio[]): Cenario
     }
   }
   return [...cenarios.values()];
+}
+
+// Agrupa a demonstração de recuperação por runId. Evidências de apoio que
+// não pertencem aos dois cenários de queda ficam na chave do próprio cenário
+// declarado (aprovacao_vencida_ou_revogada, recorte_viagem) e a UI as trata
+// como limites adicionais, não como uma queda executada.
+export function organizarRecuperacao(linhas: readonly LinhaRelatorio[]): RecuperacaoOrganizada[] {
+  const runs = new Map<string, RecuperacaoOrganizada>();
+  const garantir = (runId: string): RecuperacaoOrganizada => {
+    const existente = runs.get(runId);
+    if (existente) return existente;
+    const novo: RecuperacaoOrganizada = {
+      runId,
+      run: null,
+      cenarios: [],
+      evidenciasPorCenario: new Map<string, EvidenciaRecuperacao[]>(),
+      resumo: null,
+      erros: [],
+    };
+    runs.set(runId, novo);
+    return novo;
+  };
+
+  for (const linha of linhas) {
+    if (ehRunRecuperacao(linha)) {
+      const run = garantir(linha.runId);
+      if (!run.run) run.run = linha;
+    } else if (ehCenarioRecuperacao(linha)) {
+      garantir(linha.runId).cenarios.push(linha);
+    } else if (ehEvidenciaRecuperacao(linha)) {
+      const run = garantir(linha.runId);
+      const chave = linha.cenario ?? 'sem_cenario';
+      const lista = run.evidenciasPorCenario.get(chave) ?? [];
+      lista.push(linha);
+      run.evidenciasPorCenario.set(chave, lista);
+    } else if (ehResumoRecuperacao(linha)) {
+      const run = garantir(linha.runId);
+      if (!run.resumo) run.resumo = linha;
+    } else if (ehErroRecuperacao(linha)) {
+      garantir(linha.runId).erros.push(linha);
+    }
+  }
+  return [...runs.values()];
 }
 
 // Passe crítico da tentativa: concluída, com critérios avaliados e nenhum
