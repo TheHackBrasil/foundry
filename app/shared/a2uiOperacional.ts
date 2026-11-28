@@ -99,6 +99,7 @@ export function mensagensCobrancaOperacional(input: {
             draft: dinamico('/draft'),
             recipient: dinamico('/facts/recipient'),
             suggestedDraft: dinamico('/facts/suggestedDraft'),
+            dirty: dinamico('/form/editado'),
             surfaceKey: dinamico('/facts/surfaceId'),
             status: dinamico('/status'),
             receipt: dinamico('/receipt'),
@@ -163,6 +164,17 @@ function ehObjeto(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
+function valorJsonSeguro(v: unknown, profundidade = 0): boolean {
+  if (profundidade > 8) return false;
+  if (v === null || typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') return true;
+  if (Array.isArray(v)) return v.length <= 100 && v.every((item) => valorJsonSeguro(item, profundidade + 1));
+  if (!ehObjeto(v)) return false;
+  const entradas = Object.entries(v);
+  if (entradas.length > 100) return false;
+  return entradas.every(([chave, valor]) =>
+    chave !== '__proto__' && chave !== 'constructor' && chave !== 'prototype' && valorJsonSeguro(valor, profundidade + 1));
+}
+
 function valorDinamicoOuPrimitivo(v: unknown): boolean {
   if (v === null || typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') return true;
   if (ehObjeto(v) && Object.keys(v).length === 1 && typeof v['@path'] === 'string') return true;
@@ -199,6 +211,7 @@ export function validarMensagensA2uiOperacional(mensagens: unknown): { ok: true 
       if (!ehObjeto(corpo) || typeof corpo['surfaceId'] !== 'string' || typeof corpo['path'] !== 'string' || !PATHS_PERMITIDOS.has(corpo['path'])) {
         return { ok: false, erro: 'updateDataModel em path não permitido' };
       }
+      if (!valorJsonSeguro(corpo['value'])) return { ok: false, erro: 'updateDataModel com valor JSON inseguro' };
       continue;
     }
     if (tipo === 'updateComponents') {

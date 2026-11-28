@@ -263,7 +263,9 @@ export function BlocoCartoesDespacho({
                       <CobrancaA2uiLazy
                         superficie={bloco.a2ui?.superficies.find((s) => s.parte === parte)}
                         draftLocalEditado={rascunhosEditados[chave]}
-                        aoNotificar={(p, c, opcoes) => aoNotificar(p, c, opcoes)}
+                        aoNotificar={(p, c, opcoes) =>
+                          aoNotificar(p, c, { ...opcoes, versao: projecao.totalEventos })
+                        }
                       />
                     </Suspense>
                   )}

@@ -6,7 +6,7 @@ import {
   mensagensCobrancaOperacional,
   validarMensagensA2uiOperacional,
 } from '../../../shared/a2uiOperacional.ts';
-import { acaoCobrancaPermitida, catalogoCobrancaOperacional, mensagensA2uiParaProcessar } from './CobrancaA2ui.tsx';
+import { acaoCobrancaPermitida, catalogoCobrancaOperacional, mensagensA2uiParaProcessar, reconciliarRascunhoNaoEditado } from './CobrancaA2ui.tsx';
 
 const BASE = {
   surfaceId: 'cobranca-teste-transportadora',
@@ -89,6 +89,14 @@ describe('fronteira segura do renderer A2UI', () => {
     processador.processMessages(filtradas as never);
     expect(surface.dataModel.get('/draft')).toBe('edição humana que não pode sumir');
     expect((surface.dataModel.get('/facts') as Record<string, unknown>)['suggestedDraft']).toBe('novo fato sugerido');
+
+    const semEdicao = new MessageProcessor([catalogoCobrancaOperacional], undefined, { version: '1.0' });
+    semEdicao.processMessages(iniciais as never);
+    const surfaceSemEdicao = semEdicao.getSurfaces().get(BASE.surfaceId)!;
+    semEdicao.processMessages(filtradas as never);
+    // Sem edição humana, o formulário reconcilia o rascunho com o fato novo.
+    reconciliarRascunhoNaoEditado(surfaceSemEdicao);
+    expect(surfaceSemEdicao.dataModel.get('/draft')).toBe('novo fato sugerido');
   });
 
   it('rejeita mensagem fora do catálogo, ação desconhecida e payload com HTML/URL/ferramenta', async () => {

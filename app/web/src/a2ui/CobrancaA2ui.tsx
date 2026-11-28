@@ -16,6 +16,7 @@ const CobrancaApi = {
     draft: CommonSchemas.DynamicString,
     recipient: CommonSchemas.DynamicString,
     suggestedDraft: CommonSchemas.DynamicString,
+    dirty: CommonSchemas.DynamicString,
     surfaceKey: CommonSchemas.DynamicString,
     status: CommonSchemas.DynamicString,
     receipt: CommonSchemas.DynamicString,
@@ -55,7 +56,10 @@ const CobrancaDocumento = createComponentImplementation(CobrancaApi, ({ props })
           id={textareaId}
           className="despacho-textarea"
           value={props.draft ?? ''}
-          onChange={(event) => props.setDraft(event.target.value)}
+          onChange={(event) => {
+            props.setDraft(event.target.value);
+            props.setDirty('sim');
+          }}
           disabled={aprovado || props.status === 'enviando'}
           aria-invalid={vazio || longo || undefined}
           aria-describedby={ajudaId}
@@ -113,6 +117,14 @@ export function mensagensA2uiParaProcessar(
     if (!dados) return true;
     return dados.path === '/facts';
   });
+}
+
+export function reconciliarRascunhoNaoEditado(surface: { dataModel: { get: (path: string) => unknown; set: (path: string, value: unknown) => unknown } }): void {
+  const editado = surface.dataModel.get('/form/editado');
+  const fatos = surface.dataModel.get('/facts') as { suggestedDraft?: unknown } | undefined;
+  if (editado !== 'sim' && typeof fatos?.suggestedDraft === 'string') {
+    surface.dataModel.set('/draft', fatos.suggestedDraft);
+  }
 }
 
 function contextoValido(ctx: Record<string, unknown>): { parte: Parte; campo?: CampoVigiado; mensagem: string; versao: number; operacaoId: string } | null {
@@ -210,6 +222,8 @@ export function CobrancaA2ui({ superficie, aoNotificar, draftLocalEditado }: Sup
       const existente = processador.getSurfaces().has(surfaceId);
       const atualizadas = mensagensA2uiParaProcessar(superficie.mensagens, existente);
       processador.processMessagesWithErrors(atualizadas as never);
+      const surface = processador.getSurfaces().get(surfaceId);
+      if (existente && surface) reconciliarRascunhoNaoEditado(surface);
     } catch {
       // Mensagem inválida ou fora de ordem não derruba o cartão nativo nem o rascunho.
     }
