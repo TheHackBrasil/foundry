@@ -570,6 +570,20 @@
         "specs/0028-evals-rastreabilidade/brief-demo-ensaio.md",
         "specs/0028-evals-rastreabilidade/evidencias-demo.md"
       ]
+    },
+    "openai-principal": {
+      "brief": "specs/0026-runtime-tools-orcamento/brief-openai-principal.md",
+      "paths": [
+        "app/operador/agente/",
+        "app/server/llm.ts",
+        "app/server/llm-usage.test.ts",
+        "app/server/index.ts",
+        "app/server/ingest/pdf.ts",
+        "app/server/ingest/pdf.test.ts",
+        "app/.env.example",
+        "specs/0026-runtime-tools-orcamento/brief-openai-principal.md",
+        "specs/0026-runtime-tools-orcamento/evidencias-openai-principal.md"
+      ]
     }
   }
 }

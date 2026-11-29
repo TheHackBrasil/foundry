@@ -76,3 +76,9 @@ Nenhuma bloqueante. Valores concretos de limites são configuração de produto 
 ## Artefatos desta spec
 
 [Plano](plan.md), [tasks](tasks.md), [checklist](checklist.md) e [análise de cobertura](analyze.md).
+
+## Fatia: OpenAI como principal
+
+O [brief de implementação](brief-openai-principal.md) registra a seleção
+de provedor do operador, mantendo os contratos de orçamento e segurança
+desta spec. Configuração externa e credenciais ficam fora do repositório.
