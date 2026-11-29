@@ -16,6 +16,7 @@ Paths registrados em `speckit/frentes.json`. Substituir o índice wiki por lista
 ## Evidências
 
 - Segunda instância Codex: lista lateral restrita ao pedido individual e assistente, evitando duplicação na entrada e na lista de pedidos. A troca entre tarefas auxiliares reabre Ferramentas mesmo após fechamento manual; o fechamento continua válido enquanto a pessoa permanece na mesma tarefa. Verificação por navegação real no browser externo.
+- O browser Codex encontrou links principais com 37,25 px no celular, embora Ferramentas já tivesse 44 px. A regra mobile agora inclui os links do mesmo menu. O primeiro resultado negativo foi preservado em `browser-codex-r1/`; repetir build e browser após o ajuste.
 
 - `npm --prefix app/web run typecheck`: exit 0.
 - `npm --prefix app/web run test -- --maxWorkers=1`: 42 arquivos, 502 testes, exit 0.
