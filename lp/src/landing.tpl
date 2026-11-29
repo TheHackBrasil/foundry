@@ -76,7 +76,7 @@
 :root [hidden]:where(:not([hidden="until-found" i])) { display: none; }
 /* /OD-LAYOUT-PRIMITIVES v1 */
   </style>
-  <link rel="stylesheet" href="styles.css?v=forseti-2026-11-29-mobile-1">
+  <link rel="stylesheet" href="styles.css?v=forseti-2026-11-29-mobile-fold-1">
   <link rel="stylesheet" href="gargalo.css?v=templo-10">
   <link rel="stylesheet" href="renaissance-signals.css?v=papel-forseti-2">
   <link rel="stylesheet" href="signal-scroll.css?v=clear-2">
