@@ -217,5 +217,5 @@ de observabilidade externa para executar os critérios acima.
 
 ## Integração seletiva sobre a base Devin (2026-11-29)
 
-- [ ] Executar [spec 0032](specs/0032-integracao-seletiva-gui/spec.md): consolidar as entregas locais e incorporar contribuições úteis do Gui, com inventário de proveniência, mandatos preservados e aceite integrado.
-- [ ] Registrar os canais e efeitos adiados com suas dependências de executor e privacidade; não ativar caminhos paralelos de autorização.
+- [ ] Executar [spec 0032](specs/0032-integracao-seletiva-gui/spec.md): implementação local concluída na branch `integra/gui-sobre-devin`; retomada de MIME e conclusão de comprovante registrada em `fechamento-retomada.md`. Aceite externo aguarda a segunda instância de verificação de Codex.
+- [x] Registrar os canais e efeitos adiados com suas dependências de executor e privacidade; não ativar caminhos paralelos de autorização.

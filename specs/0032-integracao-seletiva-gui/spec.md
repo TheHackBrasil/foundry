@@ -103,3 +103,4 @@ integração.
 - [Brief de domínio](brief-dominio.md)
 - [Brief de UI](brief-ui.md)
 - [Brief de evals](brief-evals.md)
+- [Registro da retomada de aceite](fechamento-retomada.md)
