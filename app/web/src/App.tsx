@@ -718,7 +718,10 @@ export function App() {
                 aoEnviar={selecionarAposEnvio}
                 aoAbrirRevisao={abrirRevisao}
                 aoEncaminharRevisao={encaminharParaRevisao}
-                aoAtualizarRevisao={() => void torre.recarregarAuxiliares()}
+                aoAtualizarRevisao={() => {
+                  torre.pulsar();
+                  void torre.recarregarAuxiliares();
+                }}
               />
             </div>
           </div>
@@ -729,6 +732,9 @@ export function App() {
         aberto={revisaoAberto}
         aoFechar={fecharRevisao}
         aoAtualizar={() => {
+          // Decisao da revisao nem sempre vira evento SSE (descarte ou doc
+          // ja gravado): o pulso recarrega a fila de casos da operacao.
+          torre.pulsar();
           void torre.recarregarPedidoAtual();
           void torre.recarregarAuxiliares();
         }}

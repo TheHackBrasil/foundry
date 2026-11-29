@@ -54,6 +54,65 @@ export const rotuloCodigo = (codigo: string): string => codigo.replaceAll('_', '
 const FMT_BRL = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 export const formatarBrl = (valor: number): string => FMT_BRL.format(Number.isFinite(valor) ? valor : 0);
 
+// Motivo pelo qual um caso do operador voltou para o analista (spec 0032):
+// rótulos do resumo diário e do slide "precisa de você" do briefing. O
+// espelho no servidor mora na frente de domínio — aqui é só leitura.
+const ROTULO_MOTIVO_ESCALADA: Record<string, string> = {
+  escalado_pelo_operador: 'o operador decidiu escalar',
+  escada_esgotada: 'acabaram os canais',
+  politica: 'a política barrou o contato',
+  contato_incerto: 'o fornecedor não confirmou o envio',
+  contato_falhou: 'o contato falhou',
+  sem_aprovacao: 'o plano não foi aprovado no prazo',
+  optout: 'a transportadora pediu para não ser contatada',
+  alerta: 'a transportadora relatou um alerta (avaria, sinistro, recusa ou retenção)',
+  pedido_de_compromisso: 'a transportadora pediu um compromisso (prazo, multa ou pagamento)',
+  documento_diverge: 'o comprovante não confirma a declaração',
+};
+
+export function rotuloMotivoEscalada(motivo: string): string {
+  return ROTULO_MOTIVO_ESCALADA[motivo] ?? rotuloCodigo(motivo);
+}
+
+// Verbo em primeira pessoa por ação e canal da decisão. O espelho no
+// servidor mora na frente de domínio: mesma entrada, mesma frase — a
+// decisão não pode sair contada de dois jeitos.
+function verboDaAcao(acao: string | undefined, canal: string | undefined): string {
+  switch (acao) {
+    case 'cobrar':
+      switch (canal) {
+        case 'ligacao':
+          return 'liguei';
+        case 'whatsapp':
+          return 'mandei WhatsApp';
+        case 'portal':
+          return 'consultei o portal';
+        case 'email':
+          return 'mandei e-mail';
+        default:
+          return 'cobrei';
+      }
+    case 'aguardar':
+      return 'esperei';
+    case 'escalar':
+      return 'devolvi o caso para o analista';
+    case 'responder':
+      return 'respondi';
+    default:
+      return `decidi ${rotuloCodigo(acao ?? 'sem ação')}`;
+  }
+}
+
+// Decisão narrada em primeira pessoa com o motivo quando há ("Liguei porque
+// 2 e-mails sem resposta"). Racional que omite dado pessoal fica fora do
+// "porque". Determinística, sem LLM.
+export function narrarDecisao(decisao: { acao?: string; canal?: string; racional?: string }): string {
+  const verbo = verboDaAcao(decisao.acao, decisao.canal);
+  const r = decisao.racional?.trim();
+  const frase = !r ? verbo : r.startsWith('Motivo omitido') ? `${verbo}. ${r}` : `${verbo} porque ${r.charAt(0).toLowerCase()}${r.slice(1)}`;
+  return frase.charAt(0).toUpperCase() + frase.slice(1);
+}
+
 // Mostra só DDI, DDD e os 4 últimos dígitos: "+55 11 •••••-0002".
 export function mascararTelefone(destino: string): string {
   const digitos = destino.replace(/\D/g, '');

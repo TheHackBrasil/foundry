@@ -7,7 +7,7 @@
 // operador" nos casos de divergência.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { PARTES, type Parte } from '../../../shared/model.ts';
+import { PARTES, type Contato, type Parte } from '../../../shared/model.ts';
 import { ErroApi } from '../api.ts';
 import { listarRevisao } from '../apiOps.ts';
 import {
@@ -35,13 +35,20 @@ import {
   responderComoParceiro,
   type CasoDetalhe,
   type PlanoContatoProjetado,
+  type ResumoOperador,
+  lerResumoOperador,
+  listarCanaisCaso,
 } from './api.ts';
 import { LinhaTempoCaso, type CargaLinha } from './LinhaTempoCaso.tsx';
 import { PainelAprovacao } from './PainelAprovacao.tsx';
 import { SimulacaoCaso } from './SimulacaoCaso.tsx';
 import { DecisoesCaso } from '../components/DecisoesCaso.tsx';
 import { DossieCaso } from '../components/DossieCaso.tsx';
+import { buscarContatos } from '../components/menuwiki/rede.ts';
 import { compararPlanosContato, formatarBrl, motivoDoPlano, ordenarPlanos, planoPedeDecisao, rotuloItemLinha } from './operador.ts';
+import { derivarCanaisDoCaso, fundirCanaisDoCaso, type CanaisDoCaso } from './canais.ts';
+import { FaixaCanais } from './FaixaCanais.tsx';
+import { BriefingOperador } from './BriefingOperador.tsx';
 import {
   cartoesMetricas,
   classeStatusCaso,
@@ -100,6 +107,17 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
   const [enviandoId, setEnviandoId] = useState<number | null>(null);
   const [planos, setPlanos] = useState<Carga<PlanoContatoProjetado[]>>({ estado: 'carregando' });
   const [linha, setLinha] = useState<CargaLinha>({ estado: 'carregando' });
+  // Faixa de canais (spec 0032): resposta da rota quando ela existe; a
+  // agenda de contatos sustenta a derivação local nos dois casos.
+  const [contatosAgenda, setContatosAgenda] = useState<readonly Contato[]>([]);
+  const [canaisServidor, setCanaisServidor] = useState<CanaisDoCaso | null>(null);
+  // Briefing do operador (spec 0032): só abre pelo botão explícito; a leitura
+  // de fundo só alimenta a pilula "para você" do próprio botão. briefingSessao
+  // remonta o overlay a cada abertura — a sequência nasce no primeiro slide e
+  // a animação de entrada replaya, sem efeito de reset dentro dele.
+  const [resumoOp, setResumoOp] = useState<Carga<ResumoOperador>>({ estado: 'carregando' });
+  const [briefingAberto, setBriefingAberto] = useState(false);
+  const [briefingSessao, setBriefingSessao] = useState(0);
   // Credencial de aprovador (RF11): só em memória, nunca no armazenamento
   // do navegador. Some ao recarregar a página.
   const [tokenAprovador, setTokenAprovador] = useState('');
@@ -120,7 +138,12 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
   const detalheSeq = useRef(0);
   const operadorSeq = useRef(0);
   const selRef = useRef<string | null>(null);
-  selRef.current = sel;
+  // Efeitos e callbacks leem o caso aberto pelo ref sem se re-inscrever a
+  // cada seleção; a sincronia espera o commit — escrever durante o render
+  // vazaria em renders descartados pelo React.
+  useEffect(() => {
+    selRef.current = sel;
+  });
 
   const recarregar = useCallback(async () => {
     const [rCasos, rMetricas, rCobrancas] = await Promise.allSettled([
@@ -172,7 +195,12 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
       setPlanos({ estado: 'carregando' });
       setLinha({ estado: 'carregando' });
     }
-    const [rPlanos, rLinha] = await Promise.allSettled([listarPlanos(id), obterLinhaTempo(id)]);
+    const [rPlanos, rLinha, rCanais, rContatos] = await Promise.allSettled([
+      listarPlanos(id),
+      obterLinhaTempo(id),
+      listarCanaisCaso(id),
+      buscarContatos(),
+    ]);
     if (seq !== operadorSeq.current) return;
     setPlanos(
       rPlanos.status === 'fulfilled'
@@ -184,7 +212,38 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
         ? { estado: 'ok', itens: rLinha.value }
         : { estado: 'erro', mensagem: mensagemDe(rLinha.reason) },
     );
+    // A rota /canais ainda não existe em toda instalação: qualquer recusa
+    // (403, 404, 503) cai na derivação pela agenda, nunca em estado de erro.
+    setCanaisServidor(rCanais.status === 'fulfilled' ? rCanais.value : null);
+    setContatosAgenda(rContatos.status === 'fulfilled' ? rContatos.value : []);
   }, []);
+
+  // Resumo do dia do operador: leitura silenciosa alimenta a pilula do
+  // botão; o overlay em si só abre quando a pessoa pede (sem auto-abertura).
+  const resumoSeq = useRef(0);
+  const carregarResumo = useCallback(async () => {
+    const seq = ++resumoSeq.current;
+    try {
+      const r = await lerResumoOperador();
+      if (seq === resumoSeq.current) setResumoOp({ estado: 'ok', dados: r });
+    } catch (e) {
+      if (seq === resumoSeq.current) {
+        setResumoOp({ estado: 'erro', mensagem: mensagemDe(e) });
+      }
+    }
+  }, []);
+
+  // Leitura inicial + releitura quando chega evento (rajada vira um GET só).
+  useEffect(() => {
+    const t = window.setTimeout(() => void carregarResumo(), pulsoEventoSeq === 0 ? 0 : 800);
+    return () => window.clearTimeout(t);
+  }, [pulsoEventoSeq, carregarResumo]);
+
+  const abrirBriefing = useCallback(() => {
+    setBriefingSessao((s) => s + 1);
+    setBriefingAberto(true);
+    void carregarResumo();
+  }, [carregarResumo]);
 
   useEffect(() => {
     void recarregar();
@@ -409,9 +468,15 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
 
   const operadorJaAcionado =
     linha.estado === 'ok' && linha.itens.some((i) => i.tipo === 'operador_assumiu');
-  const planosOrdenados = planos.estado === 'ok' ? ordenarPlanos(planos.dados) : [];
+  // Memoizado: a ordenação alimenta vários derivados; array novo a cada
+  // render invalidaria os memos em cadeia.
+  const planosOrdenados = useMemo(
+    () => (planos.estado === 'ok' ? ordenarPlanos(planos.dados) : []),
+    [planos],
+  );
   const comparacaoPlanos = compararPlanosContato(planosOrdenados);
-  const itensLinha = linha.estado === 'ok' ? linha.itens : [];
+  // Memoizado: [] novo a cada render invalidaria os memos que dependem.
+  const itensLinha = useMemo(() => (linha.estado === 'ok' ? linha.itens : []), [linha]);
   const casoDoPasso = detalhe.estado === 'ok' ? detalhe.dados.caso : null;
   const planoPendente = planosOrdenados.find((pl) => planoPedeDecisao(pl)) ?? null;
 
@@ -432,6 +497,14 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
   const prazo = casoAtual ? prazoDoCaso(casoAtual, cobrancasLista, planosOrdenados, compromissosAbertos) : null;
 
   const ultimoOperador = [...itensLinha].reverse().find((i) => i.categoria !== 'caso');
+  // Faixa de canais: a rota vence quando responde; sem ela a derivação da
+  // agenda já mostra contato cadastrado, canal tentado e canal em plano.
+  const canaisDerivados = useMemo(
+    () => (casoDoPasso ? derivarCanaisDoCaso(casoDoPasso, contatosAgenda, itensLinha, planosOrdenados) : null),
+    [casoDoPasso, contatosAgenda, itensLinha, planosOrdenados],
+  );
+  const canaisFaixa =
+    canaisDerivados === null ? null : canaisServidor ? fundirCanaisDoCaso(canaisDerivados, canaisServidor) : canaisDerivados;
   const passo = casoDoPasso
     ? proximoPassoCaso(casoDoPasso, {
         operadorAcionado: operadorJaAcionado,
@@ -480,6 +553,8 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
     } else if (passo.acao === 'reabrir') void executar(() => reabrirCaso(casoDoPasso.id), 'Caso reaberto.');
   };
 
+  const escaladasParaVoce = resumoOp.estado === 'ok' ? resumoOp.dados.escaladas.length : 0;
+
   return (
     <section className="op" aria-labelledby="op-titulo">
       <header className="op-cab">
@@ -490,7 +565,25 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
             Exemplos públicos e dados sintéticos são somente leitura.
           </p>
         </div>
+        <button type="button" className="botao-sutil op-briefing-cta" onClick={abrirBriefing}>
+          Resumo do operador
+          {escaladasParaVoce > 0 && (
+            <span className="pilula-warn op-briefing-pill">
+              {escaladasParaVoce} para você
+            </span>
+          )}
+        </button>
       </header>
+
+      <BriefingOperador
+        key={briefingSessao}
+        aberto={briefingAberto}
+        carga={resumoOp}
+        aoFechar={() => setBriefingAberto(false)}
+        aoTentarDeNovo={carregarResumo}
+        aoAbrirCaso={(id) => selecionarCaso(id, 'push')}
+        {...(aoAbrirAssistente ? { aoAbrirAssistente: (c: string) => aoAbrirAssistente(c) } : {})}
+      />
 
       <details className="op-metricas-recolhivel">
         <summary>
@@ -886,6 +979,7 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
                 <h3 id="op-operador-t" className="op-aprovacao-t">
                   Operador
                 </h3>
+                {canaisFaixa && <FaixaCanais canais={canaisFaixa} derivada={canaisServidor === null} />}
                 <p className="meta">Os planos de WhatsApp e ligação aparecem aqui para a sua decisão, e tudo o que ele fez fica na linha do tempo.</p>
                 {planos.estado === 'carregando' && <p className="meta">Carregando planos de contato…</p>}
                 {planos.estado === 'erro' && <p className="meta">{planos.mensagem}</p>}
