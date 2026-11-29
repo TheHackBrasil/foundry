@@ -4,6 +4,7 @@ import { ErroNotificacaoNaoEntregue } from './apiOps.ts';
 import {
   decisaoEnvioNativa,
   estadoNativoAposFalha,
+  estadoNativoDivergenciaExterna,
   observarRevisaoNativa,
   operacaoNotificacaoComRetry,
   type EstadoNotificacaoNativa,
@@ -23,6 +24,19 @@ describe('máquina compartilhada de retry do fallback nativo', () => {
 
     estado = observarRevisaoNativa(estado!, 13);
     expect(decisaoEnvioNativa(BASE, 13, estado)).toEqual({ versao: 13, operacaoId: `${BASE}:r1` });
+  });
+
+  it('fato externo antes do primeiro clique não substitui a versão congelada silenciosamente', () => {
+    const versaoCongelada = 12;
+    const versaoViva = 13;
+    expect(decisaoEnvioNativa(BASE, versaoCongelada, undefined)).toEqual({ versao: versaoCongelada, operacaoId: BASE });
+
+    let estado = estadoNativoDivergenciaExterna();
+    expect(estado).toMatchObject({ tentativas: 1, revisaoPendente: true, exigePromocao: true });
+    expect(decisaoEnvioNativa(BASE, versaoCongelada, estado)).toBeNull();
+
+    estado = observarRevisaoNativa(estado, versaoViva);
+    expect(decisaoEnvioNativa(BASE, versaoCongelada, estado)).toEqual({ versao: versaoViva, operacaoId: `${BASE}:r1` });
   });
 
   it('409 sem versaoAtual invalida a revisão anterior e não assume versão no retry', () => {

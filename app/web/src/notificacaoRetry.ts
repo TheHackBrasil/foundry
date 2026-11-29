@@ -49,6 +49,12 @@ export function estadoNativoAposFalha(estado: EstadoNotificacaoNativa | undefine
   };
 }
 
+export function estadoNativoDivergenciaExterna(): EstadoNotificacaoNativa {
+  // Divergência vista antes do primeiro clique não tem 409, mas espelha o
+  // A2UI: a primeira confirmação promovida já nasce como decisão :r1.
+  return { tentativas: 1, revisaoPendente: true, exigePromocao: true };
+}
+
 export function observarRevisaoNativa(estado: EstadoNotificacaoNativa, versaoObservada: number): EstadoNotificacaoNativa {
   return { ...estado, revisaoPendente: false, versaoRevisada: versaoObservada };
 }

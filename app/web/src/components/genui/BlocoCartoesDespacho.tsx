@@ -19,6 +19,7 @@ import { CobrancaA2uiLazy } from '../../a2ui/lazy.ts';
 import {
   decisaoEnvioNativa,
   estadoNativoAposFalha,
+  estadoNativoDivergenciaExterna,
   observarRevisaoNativa,
   type EstadoNotificacaoNativa,
 } from '../../notificacaoRetry.ts';
@@ -58,9 +59,17 @@ export function BlocoCartoesDespacho({
   >({});
   const [conflitosVersao, setConflitosVersao] = useState<Record<string, EstadoNotificacaoNativa>>({});
   const operacoesRef = useRef<Record<string, string>>({});
+  const versoesDecisaoRef = useRef<Record<string, number>>({});
   // Surfaces que falharam ao subir (payload inválido, catálogo ausente): o pai
   // derruba a surface e passa a renderizar o editor nativo de verdade.
   const [surfacesFalhas, setSurfacesFalhas] = useState<Record<string, boolean>>({});
+
+  function versaoDecisaoDa(chave: string): number {
+    const congelada = versoesDecisaoRef.current[chave];
+    if (typeof congelada === 'number') return congelada;
+    versoesDecisaoRef.current[chave] = projecao.totalEventos;
+    return projecao.totalEventos;
+  }
 
   function operacaoIdDa(chave: string): string {
     const atual = operacoesRef.current[chave];
@@ -92,7 +101,7 @@ export function BlocoCartoesDespacho({
     });
     try {
       const operacaoBase = operacaoIdDa(chave);
-      const decisao = decisaoEnvioNativa(operacaoBase, projecao.totalEventos, conflitosVersao[chave]);
+      const decisao = decisaoEnvioNativa(operacaoBase, versaoDecisaoDa(chave), conflitosVersao[chave]);
       if (!decisao) {
         throw new Error('Revise o texto com os dados atuais antes de confirmar a notificação.');
       }
@@ -107,6 +116,7 @@ export function BlocoCartoesDespacho({
       // O proximo envio intencional e outro ato humano. A repeticao de rede
       // deste ato, antes do recibo, continua usando o id anterior.
       delete operacoesRef.current[chave];
+      delete versoesDecisaoRef.current[chave];
       setConflitosVersao((prev) => {
         const copia = { ...prev };
         delete copia[chave];
@@ -170,7 +180,7 @@ export function BlocoCartoesDespacho({
             const bloqueadoCanal = !contato || canalIncompativel;
             const emEnvio = Boolean(enviando[parte]);
             const recibo = recibos[parte];
-            const conflitoVersao = conflitosVersao[chave];
+            const conflitoVersaoBruto = conflitosVersao[chave];
             const textareaId = `${baseId}-${parte}`;
             const superficie = bloco.a2ui?.superficies.find((sp) => sp.parte === parte);
             // P1 da revisao: quando a surface A2UI existe e o canal permite,
@@ -178,6 +188,10 @@ export function BlocoCartoesDespacho({
             // O formulario nativo so aparece como fallback (sem surface ou
             // canal bloqueado), nunca como segundo editor paralelo.
             const surfacePrincipal = Boolean(superficie) && !bloqueadoCanal && !surfacesFalhas[chave];
+            const versaoDecisao = surfacePrincipal ? null : versaoDecisaoDa(chave);
+            const divergenciaAntesDoClique =
+              !surfacePrincipal && !conflitoVersaoBruto && versaoDecisao !== null && projecao.totalEventos !== versaoDecisao;
+            const conflitoVersao = conflitoVersaoBruto ?? (divergenciaAntesDoClique ? estadoNativoDivergenciaExterna() : undefined);
 
             return (
               <div
@@ -270,7 +284,14 @@ export function BlocoCartoesDespacho({
                       onClick={() =>
                         setConflitosVersao((prev) => {
                           const atual = prev[chave];
-                          if (!atual) return prev;
+                          if (!atual) {
+                            if (!divergenciaAntesDoClique) return prev;
+                            const versaoObservadaInicial = projecao.totalEventos;
+                            return {
+                              ...prev,
+                              [chave]: observarRevisaoNativa(estadoNativoDivergenciaExterna(), versaoObservadaInicial),
+                            };
+                          }
                           // Observação explícita no clique: usa o número mais
                           // recente conhecido entre a projeção e o 409. Quando
                           // o 409 não trouxe versaoAtual, este clique é a nova
