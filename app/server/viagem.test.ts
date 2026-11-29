@@ -449,7 +449,7 @@ describe('spec 0020 RF34/RF35: resposta forte e resposta ambigua', () => {
     const msgId = enviadas[0]!.messageId!;
     const raw = await assinarDkim(emlResposta({
       inReplyTo: msgId,
-      corpo: `chave:${CHAVE_A} entrega prevista para 01/02, em transito`,
+      corpo: `chave:${CHAVE_A} entrega prevista para 01/02/2026, em transito`,
     }));
     const lido = await extrairEml(raw);
     const ok = await processarRespostaEml(store, new CanalSSE(), raw, lido, { extrator: extratorAlto, resolverDkim });
@@ -557,7 +557,7 @@ describe('spec 0020 RF34/RF35: resposta forte e resposta ambigua', () => {
     // Com a chave de uma carga: aplica somente nela.
     const forte = await enviarViagem('ws-viagem-texto-forte');
     const rawForte = await assinarDkim(emlResposta({
-      corpo: `viagem:V-1 — chave:${CHAVE_B} entregue hoje, em transito a outra`,
+      corpo: `viagem:V-1 — chave:${CHAVE_B} entrega prevista para 01/02/2026, em transito`,
     }));
     const lidoForte = await extrairEml(rawForte);
     expect(await processarRespostaEml(forte.store, new CanalSSE(), rawForte, lidoForte, { extrator: extratorAlto, resolverDkim })).toBe(true);

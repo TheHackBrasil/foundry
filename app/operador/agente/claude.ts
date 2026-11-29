@@ -477,9 +477,24 @@ export interface ConteudoTextoOpenAI {
   text: string;
 }
 
+// Partes de midia da visao (spec 0032, RF3): a imagem vai como data URL em
+// image_url e o PDF como data URL em file.file_data, no formato do chat
+// completions OpenAI-compativel.
+export interface ConteudoImagemOpenAI {
+  type: 'image_url';
+  image_url: { url: string };
+}
+
+export interface ConteudoArquivoOpenAI {
+  type: 'file';
+  file: { filename: string; file_data: string };
+}
+
+export type ParteConteudoOpenAI = ConteudoTextoOpenAI | ConteudoImagemOpenAI | ConteudoArquivoOpenAI;
+
 export type MensagemOpenAI =
   | { role: 'system'; content: string }
-  | { role: 'user'; content: ConteudoTextoOpenAI[] };
+  | { role: 'user'; content: ParteConteudoOpenAI[] };
 
 export interface ParamsMensagemOpenAI {
   model: string;

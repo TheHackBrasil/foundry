@@ -24,3 +24,16 @@ inferência externa real. Commit local; o orquestrador integra.
 - A política por níveis do Gui não substitui mandato, intenção e recibo.
 - Portal/SMS e tools de escrita sem costura completa ficam no inventário
   como adiados; não incluir handlers ativos ou código sem consumidor.
+- Corroboração é portão no destino satisfacao: divergência ou promoção
+  vazia vai a revisão (`campos_divergentes`); só os campos corroborados
+  promovem. No Gui a concordância era só sinal da confiança composta.
+- Memória e resumo leem `resposta_cobranca`, o tipo equivalente da base,
+  no lugar do `resposta_classificada` do Gui (inexistente aqui).
+- `DepsResposta.hoje` injeta a data de referência do parser (São Paulo
+  por padrão), como no Gui; testes usam corpos com data completa.
+- Permissão de visão vive em `operador_workspace_config`
+  (`permissao_visao`), relida por chamada e negada por padrão.
+- `GET /api/casos/:id/canais` responde pela mesma regra da escada
+  (agenda, adaptador e allowlist); `sem_canal` distingue adaptador
+  ausente de agenda vazia e `preferido` só sai quando o canal preferido
+  também está autorizado.

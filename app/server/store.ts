@@ -244,6 +244,18 @@ CREATE TABLE IF NOT EXISTS operador_config (
   atualizado_em TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Spec 0032, RF2/RF3: configuracao do operador que varia por workspace
+-- (preferencias de transportadora vindas de memoria, decisoes de sugestao,
+-- permissao de inferencia de comprovante). Nao vaza entre workspaces:
+-- leitura e gravacao passam pelos metodos escopados do store.
+CREATE TABLE IF NOT EXISTS operador_workspace_config (
+  workspace_id  TEXT NOT NULL,
+  chave         TEXT NOT NULL,
+  valor         JSONB NOT NULL,
+  atualizado_em TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (workspace_id, chave)
+);
+
 -- Spec 0017, RF18: declaracao de WhatsApp ou ligacao aprovada na revisao
 -- sinaliza o operador. Uma linha por item de revisao; o operador marca como
 -- lida quando o fluxo acorda e rele o ledger.
@@ -943,6 +955,35 @@ export class LedgerStore {
        ON CONFLICT (chave) DO UPDATE SET valor = EXCLUDED.valor, atualizado_em = now()`,
       [chave, JSON.stringify(valor)],
     );
+  }
+
+  // Configuracao por workspace (spec 0032): preferencias de transportadora,
+  // decisoes de sugestao e permissao de inferencia. A linha pertence so ao
+  // workspace da sessao — nem o seed compartilhado entra aqui.
+  async lerConfigWorkspace(chave: string): Promise<unknown> {
+    const rows = await this.db.query<{ valor: unknown }>(
+      `SELECT valor FROM operador_workspace_config WHERE workspace_id = $1 AND chave = $2`,
+      [this.workspace, chave],
+    );
+    return rows[0]?.valor ?? null;
+  }
+
+  async gravarConfigWorkspace(chave: string, valor: unknown): Promise<void> {
+    await this.db.query(
+      `INSERT INTO operador_workspace_config (workspace_id, chave, valor, atualizado_em) VALUES ($1, $2, $3::jsonb, now())
+       ON CONFLICT (workspace_id, chave) DO UPDATE SET valor = EXCLUDED.valor, atualizado_em = now()`,
+      [this.workspace, chave, JSON.stringify(valor)],
+    );
+  }
+
+  // Todos os eventos do proprio workspace desde um instante (memoria da
+  // transportadora, spec 0032). Sem seed: a memoria e fato da sessao.
+  async eventosDoWorkspaceDesde(desdeIso: string): Promise<Evento[]> {
+    const rows = await this.db.query<EventoRow>(
+      `SELECT * FROM events WHERE workspace_id = $1 AND ts >= $2 ORDER BY ts, id`,
+      [this.workspace, desdeIso],
+    );
+    return rows.map(paraEvento);
   }
 
   async lerKillSwitch(): Promise<EstadoKillSwitch> {

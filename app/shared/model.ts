@@ -72,6 +72,12 @@ export type TipoEvento =
   | 'cobranca_cancelada'
   | 'retorno_vencido'
   | 'caso_recorrencia'
+  // Integracao Gui (spec 0032): leitura de comprovante por visao, confronto
+  // com a declaracao e decisao registrada do fluxo (RF3, RF6). Mesma regra
+  // de sigilo do operador: so ids, codigos e hashes no payload.
+  | 'documento_lido'
+  | 'entrega_conferida'
+  | 'operador_decidiu'
   // Valor operacional (spec 0020): decisoes, ciencia/conclusao de acoes e
   // evidencia documental entram na trilha append-only do caso.
   | 'decisao_registrada'
@@ -115,6 +121,10 @@ export const TIPOS_OPERADOR = [
   'cobranca_respondida',
   'cobranca_cancelada',
   'retorno_vencido',
+  // Integracao Gui (spec 0032): so ids, chaves e hashes circulam (RF25).
+  'documento_lido',
+  'entrega_conferida',
+  'operador_decidiu',
 ] as const satisfies readonly TipoEvento[];
 
 // Todas as fontes que um pedido pode declarar ('manual' so aparece como

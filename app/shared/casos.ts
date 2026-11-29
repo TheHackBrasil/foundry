@@ -537,6 +537,11 @@ const CATEGORIA_OPERADOR: Partial<Record<Evento['tipo'], CategoriaLinhaTempo>> =
   contato_incerto: 'tentativa',
   contato_falhou: 'tentativa',
   ligacao_concluida: 'evidencia',
+  // Spec 0032: leitura e conferencia do comprovante sao evidencia do caso;
+  // a decisao registrada do fluxo e ato do operador.
+  documento_lido: 'evidencia',
+  entrega_conferida: 'evidencia',
+  operador_decidiu: 'operador',
 };
 
 function camposDeclarados(v: unknown): CamposObservados | undefined {
