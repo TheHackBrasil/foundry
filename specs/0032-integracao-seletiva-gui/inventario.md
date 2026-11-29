@@ -35,6 +35,22 @@ Este inventário agrupa os commits por família. Equivalente significa comportam
 | Canais por caso | `e44268b` | Linha do tempo mostra ações, mas não há faixa consolidada de canais por caso | Integrar na UI | Expor canais previstos/usados com dados do contrato, ícone e texto acessível |
 | OpenAI/fallback Gui | `be53141`, `80f34dd` | Base Devin `b7a04b2` já tem OpenAI padrão por `LLM_*`, Anthropic opt-in, contratos 14/14, sem fallback automático | Já coberto; não importar composição Gui | Incorporar visão/decisão ao cliente Devin, sem duas fábricas concorrentes nem custo desconhecido virando zero |
 
+
+## Refinamentos do recon read-only
+
+O recon independente confirmou a estrutura dos lotes e acrescentou estes recortes de implementação:
+
+- `alerta` e `pedido_de_compromisso` são classes úteis do classificador Gui porque escalam de forma determinística. Entram como complemento da taxonomia local, não como substituto.
+- `parser-resposta.ts` entra como segunda opinião determinística. A promoção automática exige concordância campo a campo e a citação da nota correta.
+- A fila do operador pode ser ordenada por risco e a varredura pode abrir pendência de `previsao_proxima_sem_confirmacao`; ambas criam pendência/proposta, nunca contato direto.
+- E-mail espontâneo da transportadora pode entrar pelo caminho de resposta somente quando casa agenda do workspace e nota correta; ambiguidade vai a revisão.
+- Sinais determinísticos de voz para caixa postal, URA e falha de rede são correção de domínio útil. A espera antes de religar permanece sem efeito externo adicional.
+- O envio automático de resumo ou exceção por SMTP permanece adiado. O resumo serve ao produto e ao briefing, não a transporte novo.
+- O narração determinística de decisões pode entrar como leitura da trilha, desde que não execute tools de escrita.
+- `acionar_operador` só poderá existir como chamada à rota autorizada de mandato/fluxo. Não entra como efeito direto.
+
+Esses refinamentos não ampliam o recorte além da spec 0032; detalham como as famílias já selecionadas devem ser adaptadas.
+
 ## Recorte de implementação aprovado
 
 1. Domínio: memória semântica, sugestões e preferências por transportadora isoladas por workspace; parser/confiança/classificação com corroboração por campo; decisor somente como proposta tipada; correções de nota divergente e espera telefônica; visão de comprovantes por OpenAI central sob permissão executável de inferência; resumo do operador com custo fiel.
