@@ -33,6 +33,7 @@ const html = source
   .replace(/<title>[^<]*<\/title>/, '<title>Sobre nós | The Foundry e Forseti</title>')
   .replace('property="og:title" content="Forseti · camada de reconciliação e coordenação"', 'property="og:title" content="Sobre nós | The Foundry e Forseti"')
   .replace('property="og:url" content="https://the-foundry-alpha.vercel.app/"', `property="og:url" content="${canonical}"`)
+  .replaceAll('https://the-foundry-alpha.vercel.app/assets/og.png', `${canonical}assets/og.png`)
   .replace('</head>', `<link rel="canonical" href="${canonical}"></head>`)
   .replace('href="#topo" aria-label="Forseti, voltar ao topo"', 'href="../" aria-label="Voltar à landing da Forseti"')
   .replace('<div class="hero-copy">', '<div class="hero-copy"><p class="fine">Sobre nós · The Foundry</p>')
