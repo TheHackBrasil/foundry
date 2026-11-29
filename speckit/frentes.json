@@ -531,6 +531,25 @@
         "app/server/",
         "specs/0023-cards-operacionais/brief-cards-operacionais.md"
       ]
+    },
+    "mandatos-autonomia": {
+      "brief": "specs/0024-mandatos-autonomia/brief-implementacao.md",
+      "paths": [
+        "app/shared/",
+        "app/server/",
+        "app/operador/",
+        "app/web/",
+        "app/harness/",
+        "app/contracts/",
+        "app/package.json",
+        "app/package-lock.json",
+        "app/tsconfig.json",
+        "app/vitest.config.ts",
+        "app/.env.example",
+        "specs/0024-mandatos-autonomia/",
+        "specs/0025-stream-ui-tipados/",
+        "specs/0028-evals-rastreabilidade/"
+      ]
     }
   }
 }
