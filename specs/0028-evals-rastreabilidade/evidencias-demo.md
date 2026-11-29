@@ -1,7 +1,7 @@
 # Evidencias do ensaio de mandatos (demo-ensaio)
 
 **Data:** 2026-11-29
-**Frente:** `demo-ensaio`, worktree `foundry-wt-demo-ensaio`, branch `wt/demo-ensaio`
+**Frente:** `demo-ensaio`, integrada em `foundry-wt-demo-integra`, branch `integra/demo-pronta`
 **Escopo:** brief em `brief-demo-ensaio.md`; o que segue cobre os itens 1 a 8
 da entrega exigida. Evidencia funcional de API/CLI, como combinado; a
 auditoria visual fica para a integracao.
@@ -10,17 +10,17 @@ auditoria visual fica para a integracao.
 
 | Fato | Valor observado |
 | --- | --- |
-| HEAD da execucao | `c18e32c` (reportado por `iniciar.mjs` e no JSON da evidencia) |
-| Workspace demo | `demo-logistica-ensaio-1d6axdu-g1` |
+| HEAD da execucao | `66e09c388bf70cee38fd85ce55eec9bf6071b62b` (reportado por `iniciar.mjs` e no JSON final) |
+| Workspace demo | `demo-logistica-ensaio-4wo1f4-g4` |
 | Pedido | `35261199988888000111550010000000011000000013` |
 | Casos | `...013:3` (`sem_atualizacao`), `...013:2` (`entrega_sem_confirmacao`) |
-| Mandato principal | `cc7bbf34-...`, `concluido`, 2 efeitos, `intervencoesPosAprovacao: 0` |
-| Mandato de pausa | `928fa430-...`, `revogado`, 0 efeitos, intencao `cancelado` (`mandato_revogado`) |
+| Mandato principal | `4236a997-...`, `concluido`, 2 efeitos, `intervencoesPosAprovacao: 0` |
+| Mandato de pausa | `2393ac37-...`, `revogado`, 0 efeitos, intencao `cancelado` (`mandato_revogado`) |
 | `modoExecucao` | `duravel` nos dois mandatos |
 
 Os comandos, saidas e o JSON completo da execucao estao nas secoes abaixo.
 O estado efemero fica em `app/harness/demo-mandatos/.local/` (fora do git);
-a forma de regenerar e `iniciar -> preparar -> ensaio`.
+a forma de regenerar e `iniciar -> preparar -> ensaio`; na integracao, `resetar -> ensaio` reutiliza o Postgres dedicado sem apagar geracoes.
 
 ## Contrato da fixture (item 1 e contrato com a UI)
 
@@ -89,32 +89,34 @@ ensaio OK (exit 0)
 
 ## Comandos e saidas dos scripts (item 4)
 
-Todos a partir de `/home/thiago/hackbrasil/foundry-wt-demo-ensaio`:
+Saida final a partir de `/home/thiago/hackbrasil/foundry-wt-demo-integra`, HEAD `66e09c388bf70cee38fd85ce55eec9bf6071b62b`:
 
 ```
 node scripts/demo-mandatos/iniciar.mjs   exit 0
   postgres dedicado no ar em 127.0.0.1:5560
-  api http://127.0.0.1:3310, operador lider DBOS, head c18e32c
-node scripts/demo-mandatos/preparar.mjs  exit 0
-  sessao demo-logistica-ensaio-1d6axdu-g1; 1 doc, 2 contatos, 2 casos
-node scripts/demo-mandatos/ensaio.mjs    exit 0 (evidencia JSON gravada)
-node scripts/demo-mandatos/saude.mjs     exit 0 (lider, 2 mandatos, modo duravel)
-node scripts/demo-mandatos/resetar.mjs   exit 0 (g1 -> g2 append-only)
-node scripts/demo-mandatos/parar.mjs     exit 0 (pid e container derrubados)
+  api http://127.0.0.1:3310, operador lider DBOS, head 66e09c3
+node scripts/demo-mandatos/resetar.mjs   exit 0
+  demo-logistica-ensaio-4wo1f4-g3 -> demo-logistica-ensaio-4wo1f4-g4
+  1 documento, 2 contatos, 2 casos reais de pendencia
+node scripts/demo-mandatos/ensaio.mjs    exit 0
+  modoExecucao observado: duravel
+  mandato principal: concluido, 2 efeitos, 0 intervencoes apos aprovacao
+  mandato de pausa: revogado, 0 efeitos
 ```
 
-`app/harness/demo-mandatos/.local/ensaio-2026-11-29T04-27-51_155Z.json`
+`app/harness/demo-mandatos/.local/ensaio-2026-11-29T04-55-10_839Z.json`
 tem os snapshots completos (`passos`, `snapshots`, `falhas: []`).
 
 ## Limitacoes declaradas (item 5 e honestidade)
 
-- Evidencia de API/CLI, nao de navegador: a UI de mandatos nao foi
-  auditada nesta frente (contrato do aditamento).
+- A primeira rodada da frente foi API/CLI; na integracao a auditoria de
+  navegador foi feita com GPU fisica AMD e registros em
+  `/home/thiago/hackbrasil/auditorias/2026-11-29-demo/visual/`.
 - A sonda de prontidao do postgres e TCP, nao `docker exec` (/tmp cheia
   nesta maquina quebra o exec; documentado em `scripts/demo-mandatos/`).
-- `MANDATOS_FALLBACK_LOCAL=1` segue ligado como rede de seguranca; o modo
-  observado foi `duravel`. Sem lider, o mesmo ambiente cairia em
-  `local_degradado`, e o roteiro diria a limitacao.
+- `MANDATOS_FALLBACK_LOCAL=0` na configuracao final. Sem lider DBOS a
+  instancia responde `sem_executor` e `ensaio.mjs` falha antes de aceitar a
+  evidencia; a execucao final observou `duravel`.
 - A credencial de ensaio e nao secreta por definicao; existe so na
   instancia local descartavel.
 - O tick curto de pendencias (`PENDENCIA_HORAS=0.001`) e proprio desta
@@ -159,8 +161,28 @@ nao apareceu aqui: interface web, contato real e transporte externo. O
 loopback e simulacao explicita e o banco e descartavel. O roteiro acaba
 com isso."
 
-## Gates da frente
+## Execucao dos gates
 
-Saida real da execucao final (sequencial, um worker para a suite):
+Saida real da integracao, sequencial e com worker unico onde aplicavel:
 
-(ver secao "Execucao dos gates" abaixo, atualizada no commit final)
+```
+cwd=/home/thiago/hackbrasil/foundry-wt-demo-integra
+HEAD=3bef481daf1d00b74a0c1a461c33db725c20ea66
+npm --prefix app/web run typecheck                         exit 0
+vitest web focado (2 arquivos, 22 testes)                  exit 0
+tsc -p harness/demo-mandatos/tsconfig.json --noEmit        exit 0
+vitest fixture (1 arquivo, 5 testes)                       exit 0
+npm --prefix app/web run test (38 arquivos, 469 testes)    exit 0
+npm --prefix app/web run build                             exit 0
+```
+
+Depois de `66e09c3` (somente recolhimento do hash do recibo e decisao D12),
+o typecheck e os dois testes focados foram reexecutados com exit 0, seguidos
+de build web exit 0. O ensaio final desta secao rodou exatamente nesse HEAD.
+`git diff --check`, `repo-guard` e `prose-evals` tambem sairam com exit 0;
+`prose-evals` mantem 13 achados leves pre-existentes e zero duros.
+
+A suite ampla do servidor nao faz parte do recorte desta fatia. Uma execucao
+exploratoria em outro worktree terminou com 18 falhas nao triadas em testes
+de xlsx/revisao/LLM; ela nao foi apresentada como gate desta entrega nem
+como regressao desta branch.
