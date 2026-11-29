@@ -522,6 +522,12 @@ h4 { font-size: 1.125rem; line-height: 1.25; letter-spacing: -.03em; }
 .form-status { margin-top: .85rem; padding: .7rem .8rem; border: 1px solid var(--line); background: var(--sage-soft); }
 .form-status[data-result="error"] { color: var(--error); background: var(--white); border-color: var(--error); }
 
+/* Em telas estreitas o rótulo longo do envio quebrava a linha do formulário:
+   libera quebra interna e ocupa a largura dos campos (320x700: +21px -> 0). */
+@media (max-width: 24rem) {
+  #form-send { width: 100%; white-space: normal; text-align: center; }
+}
+
 .site-footer { padding-block: 2.4rem; background: var(--deep); color: var(--white); }
 .footer-inner { display: grid; grid-template-columns: minmax(0, 1.2fr) auto minmax(10rem, auto); align-items: end; gap: 1.1rem 2rem; }
 .footer-inner p, .footer-inner small { color: var(--muted-light); }
