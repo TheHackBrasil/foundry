@@ -29,6 +29,9 @@ function CorpoSlide({ slide, agora, desde, aoAbrirCaso }: CorpoSlideProps) {
           {slide.titulo}
         </p>
         <p className="bf-capa-data">{dataLonga(agora)}</p>
+        {/* Fronteira do resumo quando o servidor a declara (trilha legada;
+            mandatos fora) — frase dele, verbatim, nunca soma inventada. */}
+        {slide.texto && <p className="bf-capa-escopo">{slide.texto}</p>}
       </div>
     );
   }

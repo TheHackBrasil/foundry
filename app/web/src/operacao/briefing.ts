@@ -148,13 +148,27 @@ function slideResolucao(r: ResumoOperador): SlideBriefing {
   };
 }
 
+// Fronteira declarada do resumo (contrato 0032): o servidor manda o
+// `rotulo` pronto quando a cobertura é só a trilha legada — a tela exibe
+// a frase dele na capa em vez de somar mundos que não mede. Sem o campo
+// (servidor anterior ao contrato), nada é afirmado sobre cobertura.
+export function rotuloEscopo(r: ResumoOperador): string | undefined {
+  const rotulo = r.escopo?.rotulo?.trim();
+  return rotulo ? rotulo : undefined;
+}
+
 // Ordem fixa da apresentação: capa sempre, atividade quando há trabalho,
 // fila só quando há escalada, decisões quando há narrativa, resolução
 // quando fechou algo, cta sempre por último. Dia zerado mostra a capa com
 // estado honesto — quem abre por ação explícita merece resposta, não silêncio.
 export function comporSlidesBriefing(r: ResumoOperador): SlideBriefing[] {
   const slides: SlideBriefing[] = [
-    { id: 'capa', tipo: 'capa', titulo: 'Seu briefing do operador' },
+    {
+      id: 'capa',
+      tipo: 'capa',
+      titulo: 'Seu briefing do operador',
+      ...(rotuloEscopo(r) ? { texto: rotuloEscopo(r)! } : {}),
+    },
   ];
   const temTrabalho = r.decisoes > 0 || r.casosAssumidos > 0 || r.respostasLidas > 0;
   if (temTrabalho) slides.push(slideAtividade(r));

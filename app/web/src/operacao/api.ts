@@ -210,6 +210,11 @@ export const listarCanaisCaso = (casoId: string): Promise<CanaisDoCaso> =>
 
 export interface ResumoOperador {
   desde: string;
+  // Fronteira declarada pelo servidor (contrato 0032): a projeção cobre
+  // só a trilha do operador legado; efeitos de mandato vivem fora. O
+  // `rotulo` é a frase que a tela exibe — opcional enquanto o servidor
+  // da integração não o envia.
+  escopo?: { cobertura: string; excluidos: string[]; rotulo: string };
   casosAssumidos: number;
   decisoes: number;
   emails: number;
