@@ -47,6 +47,8 @@ const projecao = (id: string, totalEventos: number): ProjecaoPedido => ({
   tarefas: [],
   sinais: [],
   notificacoes: [],
+  intencoesNotificacao: [],
+  revogacoesNotificacao: [],
   totalEventos,
 });
 

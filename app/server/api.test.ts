@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { GENESIS_HASH, hashEvento } from '../shared/chain.js';
 import { raizMerkle } from '../shared/merkle.js';
 import { buildServer } from './index.js';
+import { ErroMandato, executarMandato } from './mandatos.js';
 import { createLiteDb } from './db.js';
 import { parseNFe } from './ingest/nfe.js';
 import { parseCTe } from './ingest/cte.js';
@@ -269,6 +270,278 @@ describe('ledger + api (PGlite)', () => {
     expect((await store.eventosDoPedido(CHAVE)).length).toBe(antes);
   });
 
+
+  it('POST /api/notificar grava o texto editado exato e deduplica operacaoId', async () => {
+    const proj = (await app.inject({ method: 'GET', url: `/api/pedidos/${CHAVE}` })).json() as {
+      totalEventos: number;
+    };
+    const mensagem = 'Texto editado pelo analista: confirmar coleta com o CD hoje às 16h.';
+    const operacaoId = 'op-teste-texto-editado-01';
+    const payload = {
+      pedidoId: CHAVE,
+      parte: 'transportadora',
+      campo: 'previsaoEntrega',
+      mensagem,
+      versao: proj.totalEventos,
+      operacaoId,
+    };
+    const res = await app.inject({ method: 'POST', url: '/api/notificar', payload });
+    expect(res.statusCode).toBe(200);
+    const corpo = res.json() as { repetida: boolean; mensagem?: string; versao?: number };
+    expect(corpo.repetida).toBe(false);
+    expect(corpo.mensagem).toBe(mensagem);
+    expect(corpo.versao).toBe(proj.totalEventos);
+
+    const eventos = await store.eventosDoPedido(CHAVE);
+    const gravadas = eventos.filter((ev) => ev.tipo === 'notificacao' && (ev.payload as { operacaoId?: string }).operacaoId === operacaoId);
+    expect(gravadas).toHaveLength(1);
+    expect((gravadas[0]!.payload as { mensagem?: string }).mensagem).toBe(mensagem);
+    const intencoes = eventos.filter((ev) => ev.tipo === 'notificacao_intencao' && ev.payload['operacaoId'] === operacaoId);
+    expect(intencoes).toHaveLength(1);
+    expect(intencoes[0]!.payload['mensagem']).toBe(mensagem);
+    expect(intencoes[0]!.payload['estado']).toBe('pendente');
+
+    const repetida = await app.inject({ method: 'POST', url: '/api/notificar', payload });
+    expect(repetida.statusCode).toBe(200);
+    expect((repetida.json() as { repetida: boolean }).repetida).toBe(true);
+    const depois = await store.eventosDoPedido(CHAVE);
+    expect(
+      depois.filter((ev) => ev.tipo === 'notificacao' && (ev.payload as { operacaoId?: string }).operacaoId === operacaoId),
+    ).toHaveLength(1);
+
+    const projAtual = (await app.inject({ method: 'GET', url: `/api/pedidos/${CHAVE}` })).json() as {
+      totalEventos: number;
+    };
+    const novoAto = await app.inject({
+      method: 'POST',
+      url: '/api/notificar',
+      payload: { ...payload, versao: projAtual.totalEventos, operacaoId: 'op-teste-texto-editado-02' },
+    });
+    expect(novoAto.statusCode).toBe(200);
+    expect((novoAto.json() as { repetida: boolean }).repetida).toBe(false);
+  });
+
+  it('operacaoId reutilizado com carga divergente responde 409 operacao_conflitante (A/B)', async () => {
+    const proj = (await app.inject({ method: 'GET', url: `/api/pedidos/${CHAVE}` })).json() as {
+      totalEventos: number;
+    };
+    const operacaoId = 'op-teste-conflito-ab-001';
+    const base = {
+      pedidoId: CHAVE,
+      parte: 'transportadora',
+      campo: 'previsaoEntrega',
+      mensagem: 'carga original da decisão humana',
+      versao: proj.totalEventos,
+      operacaoId,
+    };
+    const primeiro = await app.inject({ method: 'POST', url: '/api/notificar', payload: base });
+    expect(primeiro.statusCode).toBe(200);
+
+    // A: retry da MESMA carga continua idempotente mesmo depois da versão andar.
+    const repetida = await app.inject({ method: 'POST', url: '/api/notificar', payload: base });
+    expect(repetida.statusCode).toBe(200);
+    expect((repetida.json() as { repetida: boolean }).repetida).toBe(true);
+
+    // B: mesmo operacaoId com texto divergente e conflito, nunca sucesso.
+    const textoDivergente = await app.inject({
+      method: 'POST',
+      url: '/api/notificar',
+      payload: { ...base, mensagem: 'texto divergente do aprovado' },
+    });
+    expect(textoDivergente.statusCode).toBe(409);
+    expect((textoDivergente.json() as { codigo: string }).codigo).toBe('operacao_conflitante');
+
+    const parteDivergente = await app.inject({
+      method: 'POST',
+      url: '/api/notificar',
+      payload: { ...base, parte: 'cd' },
+    });
+    expect(parteDivergente.statusCode).toBe(409);
+    expect((parteDivergente.json() as { codigo: string }).codigo).toBe('operacao_conflitante');
+
+    const versaoDivergente = await app.inject({
+      method: 'POST',
+      url: '/api/notificar',
+      payload: { ...base, versao: proj.totalEventos + 99 },
+    });
+    expect(versaoDivergente.statusCode).toBe(409);
+    expect((versaoDivergente.json() as { codigo: string }).codigo).toBe('operacao_conflitante');
+
+    // Nenhum efeito extra: continua existindo uma unica notificacao da operacao.
+    const eventos = await store.eventosDoPedido(CHAVE);
+    expect(
+      eventos.filter((ev) => ev.tipo === 'notificacao' && (ev.payload as { operacaoId?: string }).operacaoId === operacaoId),
+    ).toHaveLength(1);
+  });
+
+  it('revogação de intenção pendente impede retomada da mesma operação', async () => {
+    const operacaoId = 'op-teste-revogada-0001';
+    await store.append(CHAVE, 'notificacao_intencao', {
+      operacaoId,
+      parte: 'transportadora',
+      campo: 'previsaoEntrega',
+      mensagem: 'texto pendente de execução',
+      versaoObservada: 1,
+      estado: 'pendente',
+    });
+    const rev = await app.inject({
+      method: 'POST',
+      url: '/api/notificar/revogar',
+      payload: { pedidoId: CHAVE, operacaoId, motivo: 'analista desistiu antes do efeito' },
+    });
+    expect(rev.statusCode).toBe(200);
+    const repetirRevogacao = await app.inject({
+      method: 'POST',
+      url: '/api/notificar/revogar',
+      payload: { pedidoId: CHAVE, operacaoId },
+    });
+    expect(repetirRevogacao.statusCode).toBe(200);
+    expect((repetirRevogacao.json() as { repetida?: boolean }).repetida).toBe(true);
+    const retomar = await app.inject({
+      method: 'POST',
+      url: '/api/notificar',
+      payload: { pedidoId: CHAVE, parte: 'transportadora', mensagem: 'texto pendente de execução', operacaoId },
+    });
+    expect(retomar.statusCode).toBe(409);
+    expect((retomar.json() as { codigo?: string }).codigo).toBe('aprovacao_revogada');
+  });
+
+  it('mandato clássico notificar recusa efeito direto com erro estruturado e não grava intenção', async () => {
+    const antes = await store.eventosDoPedido(CHAVE);
+    const erro = await executarMandato(
+      store,
+      'avise a transportadora',
+      { acao: 'notificar', filtros: { parte: 'transportadora' } },
+      { maxAlvos: 5, pedidoIdPadrao: CHAVE },
+    ).then(
+      () => null,
+      (err: unknown) => err,
+    );
+    expect(erro).toBeInstanceOf(ErroMandato);
+    expect((erro as ErroMandato).motivo).toBe('efeito_direto_descontinuado');
+    expect((erro as ErroMandato).message).toContain('revisão humana');
+    const depois = await store.eventosDoPedido(CHAVE);
+    const novos = depois.slice(antes.length);
+    expect(novos.filter((ev) => ev.tipo === 'notificacao' || ev.tipo === 'notificacao_intencao')).toHaveLength(0);
+  });
+
+  it('POST /api/notificar exige operacaoId no fluxo editável e nova decisão usa nova operação', async () => {
+    const semOperacao = await app.inject({
+      method: 'POST',
+      url: '/api/notificar',
+      payload: { pedidoId: CHAVE, parte: 'transportadora', mensagem: 'texto editado com operação ausente' },
+    });
+    expect(semOperacao.statusCode).toBe(400);
+    expect((semOperacao.json() as { codigo?: string }).codigo).toBe('operacao_obrigatoria');
+
+    const operacaoId = 'op-teste-retry-sem-efeito';
+    const payload = { pedidoId: CHAVE, parte: 'cd', mensagem: 'texto editado para retry seguro', operacaoId };
+    const primeira = await app.inject({ method: 'POST', url: '/api/notificar', payload });
+    expect(primeira.statusCode).toBe(200);
+    expect((primeira.json() as { status?: string; motivo?: string }).status).toBe('nao_entregue');
+    expect((primeira.json() as { motivo?: string }).motivo).toBe('desligado');
+
+    const retry = await app.inject({ method: 'POST', url: '/api/notificar', payload });
+    expect(retry.statusCode).toBe(200);
+    expect((retry.json() as { repetida?: boolean }).repetida).toBe(true);
+    const recibos = (await store.eventosDoPedido(CHAVE)).filter(
+      (ev) => ev.tipo === 'notificacao' && (ev.payload as { operacaoId?: string }).operacaoId === operacaoId,
+    );
+    expect(recibos).toHaveLength(1);
+
+    const novaDecisao = await app.inject({
+      method: 'POST',
+      url: '/api/notificar',
+      payload: { ...payload, operacaoId: 'op-teste-retry-sem-efeito-nova' },
+    });
+    expect(novaDecisao.statusCode).toBe(200);
+    expect((novaDecisao.json() as { repetida?: boolean }).repetida).toBe(false);
+  });
+
+  it('POST /api/notificar rejeita texto inválido e versão obsoleta', async () => {
+    const proj = (await app.inject({ method: 'GET', url: `/api/pedidos/${CHAVE}` })).json() as {
+      totalEventos: number;
+    };
+    for (const mensagem of ['', 'x'.repeat(301), 'com\u0001controle']) {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/notificar',
+        payload: { pedidoId: CHAVE, parte: 'transportadora', mensagem, operacaoId: 'op-teste-texto-invalido' },
+      });
+      expect(res.statusCode).toBe(422);
+    }
+    const obsoleta = await app.inject({
+      method: 'POST',
+      url: '/api/notificar',
+      payload: {
+        pedidoId: CHAVE,
+        parte: 'transportadora',
+        mensagem: 'texto válido',
+        versao: Math.max(0, proj.totalEventos - 1),
+        operacaoId: 'op-teste-versao-invalida',
+      },
+    });
+    expect(obsoleta.statusCode).toBe(409);
+    expect((obsoleta.json() as { codigo?: string }).codigo).toBe('versao_obsoleta');
+  });
+
+  it('versao_obsoleta não grava intenção; revisão explícita confirma em operação :r1 com texto exato', async () => {
+    const proj = (await app.inject({ method: 'GET', url: `/api/pedidos/${CHAVE}` })).json() as {
+      totalEventos: number;
+    };
+    const mensagem = 'Revisão humana após autofork: conferir coleta às 16h com atenção.\nSegunda linha exata.';
+    const operacaoBase = 'op-teste-autofork-revisao';
+    const operacaoRevisada = `${operacaoBase}:r1`;
+    const obsoleta = await app.inject({
+      method: 'POST',
+      url: '/api/notificar',
+      payload: {
+        pedidoId: CHAVE,
+        parte: 'transportadora',
+        campo: 'previsaoEntrega',
+        mensagem,
+        versao: Math.max(0, proj.totalEventos - 1),
+        operacaoId: operacaoBase,
+      },
+    });
+    expect(obsoleta.statusCode).toBe(409);
+    expect((obsoleta.json() as { codigo?: string; versaoAtual?: number }).codigo).toBe('versao_obsoleta');
+    expect((obsoleta.json() as { versaoAtual?: number }).versaoAtual).toBe(proj.totalEventos);
+    expect(
+      (await store.eventosDoPedido(CHAVE)).filter(
+        (ev) => ev.tipo === 'notificacao_intencao' && ev.payload['operacaoId'] === operacaoBase,
+      ),
+    ).toHaveLength(0);
+
+    const payloadRevisado = {
+      pedidoId: CHAVE,
+      parte: 'transportadora',
+      campo: 'previsaoEntrega',
+      mensagem,
+      versao: proj.totalEventos,
+      operacaoId: operacaoRevisada,
+    };
+    const confirmada = await app.inject({ method: 'POST', url: '/api/notificar', payload: payloadRevisado });
+    expect(confirmada.statusCode).toBe(200);
+    expect((confirmada.json() as { repetida?: boolean; mensagem?: string }).repetida).toBe(false);
+    expect((confirmada.json() as { mensagem?: string }).mensagem).toBe(mensagem);
+
+    const repetida = await app.inject({ method: 'POST', url: '/api/notificar', payload: payloadRevisado });
+    expect(repetida.statusCode).toBe(200);
+    expect((repetida.json() as { repetida?: boolean }).repetida).toBe(true);
+
+    // Carga divergente com o mesmo operacaoId já tem prova A/B no teste de
+    // conflito acima; aqui o foco é a recuperação de versão sem gastar cota
+    // real do rate limit do endpoint.
+    const eventos = await store.eventosDoPedido(CHAVE);
+    const intencoes = eventos.filter((ev) => ev.tipo === 'notificacao_intencao' && ev.payload['operacaoId'] === operacaoRevisada);
+    const recibos = eventos.filter((ev) => ev.tipo === 'notificacao' && ev.payload['operacaoId'] === operacaoRevisada);
+    expect(intencoes).toHaveLength(1);
+    expect(recibos).toHaveLength(1);
+    expect(intencoes[0]!.payload['mensagem']).toBe(mensagem);
+    expect(recibos[0]!.payload['mensagem']).toBe(mensagem);
+  });
+
   it('CT-e sem pedido vai para fila de revisao, nao 500', async () => {
     const cteOrfao = ler('cte-ok.xml').replaceAll(CHAVE, '35260100000000000100550010000099991000099991');
     const res = await app.inject({
@@ -412,8 +685,18 @@ describe('ledger + api (PGlite)', () => {
       payload: { pedidoId: CHAVE, campos: { previsaoEntrega: '2026-02-01' } },
     });
     expect(res.statusCode).toBe(200);
-    const body = res.json() as { simulacao: boolean; tarefas: unknown[] };
+    const body = res.json() as {
+      simulacao: boolean;
+      tarefas: unknown[];
+      divergencias: Array<{ campo: string; valorA: unknown; valorB: unknown; fonteB: string }>;
+    };
     expect(body.simulacao).toBe(true);
+    expect(body.divergencias[0]).toMatchObject({
+      campo: 'previsaoEntrega',
+      valorA: '2026-01-20',
+      valorB: '2026-02-01',
+      fonteB: 'manual',
+    });
     expect(body.tarefas.length).toBe(5);
     expect((await store.eventosDoPedido(CHAVE)).length).toBe(antes);
   });

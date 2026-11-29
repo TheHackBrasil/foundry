@@ -468,56 +468,100 @@ describe('camada ai com PGlite', () => {
     ).rejects.toMatchObject({ status: 403 });
   });
 
-  it('mandato notificar com Nvoip desligada registra nao_entregue sem rede', async () => {
+  it('mandato notificar com Nvoip desligada recusa efeito direto sem transporte nem ledger', async () => {
     const f = vi.fn();
     vi.stubGlobal('fetch', f);
-    const exec = await executarMandato(
-      sessao,
-      'avise o CD',
-      { acao: 'notificar', filtros: { pedidoId: CHAVE, parte: 'cd' } },
-      { maxAlvos: 5 },
-    );
-    const porPedido = (exec.resultado['porPedido'] as Array<{ status: string; motivo?: string }>)[0]!;
-    expect(porPedido.status).toBe('nao_entregue');
-    expect(porPedido.motivo).toBe('desligado');
+    const antes = await sessao.eventosDoPedido(CHAVE);
+    await expect(
+      executarMandato(
+        sessao,
+        'avise o CD',
+        { acao: 'notificar', filtros: { pedidoId: CHAVE, parte: 'cd' } },
+        { maxAlvos: 5 },
+      ),
+    ).rejects.toMatchObject({ motivo: 'efeito_direto_descontinuado' });
     expect(f).not.toHaveBeenCalled();
-    const notif = (await sessao.eventosDoPedido(CHAVE)).filter((e) => e.tipo === 'notificacao').at(-1)!;
-    expect(notif.payload).toMatchObject({ parte: 'cd', status: 'nao_entregue', motivo: 'desligado' });
+    expect(await sessao.eventosDoPedido(CHAVE)).toHaveLength(antes.length);
   });
 
-  it('mandato notificar ligada entrega pelo canal do contato', async () => {
+  it('mandato notificar ligada nao contorna a revisao tipada nem protecao de alvo', async () => {
     envNvoip();
     const f = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({}) }) as Response);
     vi.stubGlobal('fetch', f);
-    // A propagacao anterior criou tarefa para a parte cd (contato seed: sms).
-    const exec = await executarMandato(
-      sessao,
-      'avise o CD',
-      { acao: 'notificar', filtros: { pedidoId: CHAVE, parte: 'cd' } },
-      { maxAlvos: 5 },
-    );
-    const porPedido = (exec.resultado['porPedido'] as Array<{ status: string }>)[0]!;
-    expect(porPedido.status).toBe('entregue');
-    expect(f).toHaveBeenCalledTimes(1);
-    const corpo = JSON.parse(chamada(f)[1].body) as { canal: string; destino: string };
-    expect(corpo).toMatchObject({ canal: 'sms', destino: '+55 11 90000-0003' });
-    const notif = (await sessao.eventosDoPedido(CHAVE)).filter((e) => e.tipo === 'notificacao').at(-1)!;
-    expect(notif.payload).toMatchObject({ status: 'entregue', canal: 'sms' });
+    const antes = await sessao.eventosDoPedido(CHAVE);
+    // A propagacao anterior criou tarefa para a parte cd e a seed tem contato
+    // sms valido. Mesmo com transporte pronto, o mandato direto morre antes.
+    await expect(
+      executarMandato(
+        sessao,
+        'avise o CD',
+        { acao: 'notificar', filtros: { pedidoId: CHAVE, parte: 'cd' } },
+        { maxAlvos: 5 },
+      ),
+    ).rejects.toMatchObject({ motivo: 'efeito_direto_descontinuado' });
+    expect(f).not.toHaveBeenCalled();
+    expect(await sessao.eventosDoPedido(CHAVE)).toHaveLength(antes.length);
+
+    // A recusa funcional não enfraquece a proteção de escrita sobre pedido de
+    // outro workspace: o alvo continua resolvido e barrado antes da ação.
+    const pedidoAlheio = 'pedido-notificar-alheio';
+    await store.paraWorkspace('seed').append(pedidoAlheio, 'nfe', { fonte: 'nfe', campos: {}, dados: {} });
+    await expect(
+      executarMandato(
+        sessao,
+        'avise o CD',
+        { acao: 'notificar', filtros: { pedidoId: pedidoAlheio, parte: 'cd' } },
+        { maxAlvos: 5 },
+      ),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(f).not.toHaveBeenCalled();
   });
 
-  it('canal incompativel (email) registra motivo sem chamar a rede', async () => {
+  it('canal incompativel no caminho tipado grava intencao e recibo sem chamar a rede', async () => {
     envNvoip();
     const f = vi.fn();
     vi.stubGlobal('fetch', f);
-    const exec = await executarMandato(
-      sessao,
-      'avise o financeiro',
-      { acao: 'notificar', filtros: { pedidoId: CHAVE, parte: 'financeiro' } },
-      { maxAlvos: 5 },
-    );
-    const porPedido = (exec.resultado['porPedido'] as Array<{ status: string; motivo?: string }>)[0]!;
-    expect(porPedido).toMatchObject({ status: 'nao_entregue', motivo: 'canal_incompativel' });
+    const pedidoTipado = 'pedido-tipado-canal-incompativel';
+    await sessao.append(pedidoTipado, 'nfe', { fonte: 'nfe', campos: {}, dados: {} });
+    await sessao.append(pedidoTipado, 'tarefa', {
+      parte: 'financeiro',
+      titulo: 'Fechar frete',
+      detalhe: 'Conferir divergência antes do frete',
+      divergencia: { campo: 'previsaoEntrega', fonteA: 'nfe', fonteB: 'planilha', valorA: 'a', valorB: 'b' },
+    });
+    const versao = (await sessao.eventosDoPedido(pedidoTipado)).length;
+    const mensagem = 'Texto aprovado pelo analista para o financeiro.';
+    const operacaoId = 'op-tipado-email-0001';
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/notificar',
+      payload: {
+        pedidoId: pedidoTipado,
+        parte: 'financeiro',
+        campo: 'previsaoEntrega',
+        mensagem,
+        versao,
+        operacaoId,
+      },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({
+      status: 'nao_entregue',
+      motivo: 'canal_incompativel',
+      canal: 'email',
+      destino: 'financeiro@ficticio.dev',
+      mensagem,
+      operacaoId,
+      repetida: false,
+    });
     expect(f).not.toHaveBeenCalled();
+    const eventos = await sessao.eventosDoPedido(pedidoTipado);
+    const intencoes = eventos.filter((ev) => ev.tipo === 'notificacao_intencao' && ev.payload['operacaoId'] === operacaoId);
+    const recibos = eventos.filter((ev) => ev.tipo === 'notificacao' && ev.payload['operacaoId'] === operacaoId);
+    expect(intencoes).toHaveLength(1);
+    expect(recibos).toHaveLength(1);
+    expect(intencoes[0]!.payload['mensagem']).toBe(mensagem);
+    expect(recibos[0]!.payload).toMatchObject({ mensagem, status: 'nao_entregue', motivo: 'canal_incompativel' });
   });
 
   it('notificar sem parte no filtro e sem_alvo', async () => {

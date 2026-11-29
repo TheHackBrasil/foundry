@@ -1,20 +1,26 @@
-import type {
-  CampoVigiado,
-  CamposObservados,
-  CanalContato,
-  Contato,
-  EventoStreamMandato,
-  ItemRevisao,
-  Notificacao,
-  Parte,
-  RespostaMandato,
-  RespostaSimulacao,
-  ResultadoAgente,
-  ResultadoAncora,
-  ResultadoIngest,
-  TurnoConversa,
-  ViewSpecV2,
+import {
+  CAMPOS_VIGIADOS,
+  FONTES_DOCUMENTO,
+  PARTES,
+  TIPOS_BLOCO_GENUI,
+  type BlocoGenUI,
+  type CampoVigiado,
+  type CamposObservados,
+  type CanalContato,
+  type Contato,
+  type EventoStreamMandato,
+  type ItemRevisao,
+  type Notificacao,
+  type Parte,
+  type RespostaMandato,
+  type RespostaSimulacao,
+  type ResultadoAgente,
+  type ResultadoAncora,
+  type ResultadoIngest,
+  type TurnoConversa,
+  type ViewSpecV2,
 } from '../../shared/model.ts';
+import { CATALOGO_A2UI_OPERACIONAL_ID, validarMensagensA2uiOperacional } from '../../shared/a2uiOperacional.ts';
 import {
   ErroApi,
   ErroMandatoApi,
@@ -23,10 +29,34 @@ import {
   extrairMensagemErroMandato,
 } from './api.ts';
 
+export interface OpcoesNotificarDireto {
+  mensagem?: string;
+  versao?: number;
+  operacaoId?: string;
+}
+
+export class ErroNotificacaoNaoEntregue extends Error {
+  readonly motivo?: string;
+  constructor(mensagem: string, motivo?: string) {
+    super(mensagem);
+    this.name = 'ErroNotificacaoNaoEntregue';
+    this.motivo = motivo;
+  }
+}
+
+// Estes motivos são recibo de não efeito: provedora desligada, agenda sem
+// contato/canal ou tarefa ausente. falha_envio fica fora porque o transporte
+// pode ter aceitado antes da queda; nesse caso retry exige decisão humana nova.
+export function motivoNaoEntregaSemEfeito(motivo: string | undefined): boolean {
+  return motivo === 'desligado' || motivo === 'sem_contato' || motivo === 'canal_incompativel' || motivo === 'sem_tarefa' || motivo === 'sem_parte';
+}
+
 export interface ResultadoNotificarDireto {
   pedidoId: string;
   parte: Parte;
   status: 'entregue' | 'nao_entregue';
+  versao?: number;
+  repetida?: boolean;
   motivo?: Notificacao['motivo'];
   canal?: CanalContato | null;
   destino?: string | null;
@@ -75,7 +105,13 @@ async function pedirJsonOps<T>(caminho: string, init?: RequestInit): Promise<T> 
       (typeof obj?.['erro'] === 'string' && obj['erro'].trim()) ||
       (typeof obj?.['motivo'] === 'string' && obj['motivo'].trim()) ||
       `O servidor respondeu ${resposta.status}.`;
-    throw new ErroApi(msg, resposta.status);
+    const codigo = typeof obj?.['codigo'] === 'string' ? (obj['codigo'] as string) : undefined;
+    const versaoBruta = obj?.['versaoAtual'];
+    const versaoAtual =
+      typeof versaoBruta === 'number' && Number.isInteger(versaoBruta) && versaoBruta >= 0
+        ? versaoBruta
+        : undefined;
+    throw new ErroApi(msg, resposta.status, codigo, versaoAtual);
   }
   return (await resposta.json()) as T;
 }
@@ -91,9 +127,89 @@ export function obterViewSpecV2(
 
 const STATUS_TOOL_STREAM = new Set(['executando', 'concluida', 'erro']);
 
+const TIPOS_BLOCO_STREAM = new Set<string>(TIPOS_BLOCO_GENUI);
+const PARTES_STREAM = new Set<string>(PARTES);
+const CAMPOS_STREAM = new Set<string>(CAMPOS_VIGIADOS);
+const FONTES_STREAM = new Set<string>(FONTES_DOCUMENTO);
+
+const listaDe = (v: unknown, valida: (x: unknown) => boolean): boolean =>
+  Array.isArray(v) && v.every(valida);
+const ehParteStream = (v: unknown): boolean => typeof v === 'string' && PARTES_STREAM.has(v);
+const ehCampoStream = (v: unknown): boolean => typeof v === 'string' && CAMPOS_STREAM.has(v);
+const ehFonteStream = (v: unknown): boolean => typeof v === 'string' && FONTES_STREAM.has(v);
+
+// Validação de bordo do SSE: aceita todo tipo de bloco do contrato, não só
+// cartoes_despacho. Checa os campos que o renderer realmente dereferencia;
+// shape desconhecido é descartado sem derrubar o restante do stream.
+function blocoStreamValido(bloco: unknown): bloco is BlocoGenUI {
+  if (!ehObjeto(bloco)) return false;
+  const tipo = bloco['tipo'];
+  if (
+    typeof bloco['id'] !== 'string' ||
+    !bloco['id'].trim() ||
+    typeof tipo !== 'string' ||
+    !TIPOS_BLOCO_STREAM.has(tipo) ||
+    typeof bloco['titulo'] !== 'string'
+  ) {
+    return false;
+  }
+  switch (tipo) {
+    case 'resumo_citado':
+      return (
+        typeof bloco['corpo'] === 'string' &&
+        Array.isArray(bloco['citacoes']) &&
+        (bloco['severidade'] === 'info' || bloco['severidade'] === 'atencao' || bloco['severidade'] === 'critico') &&
+        (bloco['via'] === 'llm' || bloco['via'] === 'deterministico')
+      );
+    case 'domino_impacto':
+      return (
+        listaDe(bloco['camposFoco'], ehCampoStream) &&
+        listaDe(bloco['partesFoco'], ehParteStream) &&
+        (bloco['modo'] === 'atual' || bloco['modo'] === 'simulacao')
+      );
+    case 'comparador_conflito':
+      return ehCampoStream(bloco['campo']) && ehFonteStream(bloco['fonteA']) && ehFonteStream(bloco['fonteB']);
+    case 'linha_tempo_causal':
+      return (
+        typeof bloco['incluirSinais'] === 'boolean' &&
+        (bloco['campoFoco'] === undefined || ehCampoStream(bloco['campoFoco']))
+      );
+    case 'simulador_interativo':
+      return ehCampoStream(bloco['campoInicial']);
+    case 'cartoes_despacho': {
+      if (!listaDe(bloco['partes'], ehParteStream) || !Array.isArray(bloco['rascunhos'])) return false;
+      const a2ui = bloco['a2ui'];
+      if (a2ui === undefined) return true;
+      if (!ehObjeto(a2ui) || a2ui['catalogoId'] !== CATALOGO_A2UI_OPERACIONAL_ID || !Array.isArray(a2ui['superficies'])) return false;
+      const ids = new Set<string>();
+      for (const superficie of a2ui['superficies']) {
+        if (!ehObjeto(superficie) || typeof superficie['surfaceId'] !== 'string' || ids.has(superficie['surfaceId'])) return false;
+        if (!ehParteStream(superficie['parte']) || typeof superficie['operacaoId'] !== 'string') return false;
+        if (superficie['campo'] !== undefined && !ehCampoStream(superficie['campo'])) return false;
+        if (!validarMensagensA2uiOperacional(superficie['mensagens']).ok) return false;
+        ids.add(superficie['surfaceId']);
+      }
+      return true;
+    }
+    case 'execucao_resultado':
+      return bloco['parte'] === undefined || ehParteStream(bloco['parte']);
+    case 'matriz_focada':
+      return (
+        listaDe(bloco['fontesVisiveis'], ehFonteStream) &&
+        listaDe(bloco['colunas'], ehCampoStream) &&
+        Array.isArray(bloco['celulasDestacadas']) &&
+        typeof bloco['destacarDivergencias'] === 'boolean'
+      );
+    case 'checklist_papel':
+      return ehParteStream(bloco['parte']) && listaDe(bloco['camposPrioritarios'], ehCampoStream);
+    default:
+      return false;
+  }
+}
+
 // Aceita os eventos do fluxo classico e os do agente (spec 0009). Evento
 // desconhecido ou malformado e descartado em silencio, como ja ocorria.
-function parseEventoStream(bruto: string): EventoStreamMandato | null {
+export function parseEventoStream(bruto: string): EventoStreamMandato | null {
   let parsed: unknown;
   try {
     parsed = JSON.parse(bruto);
@@ -103,11 +219,8 @@ function parseEventoStream(bruto: string): EventoStreamMandato | null {
   if (!ehObjeto(parsed) || typeof parsed['tipo'] !== 'string') return null;
   const tipo = parsed['tipo'];
   if (tipo === 'bloco') {
-    // O bloco vai direto para o render do Palco: shape minimo exigido
-    // (tipo conhecido + partes em lista) para um evento malformado nao
-    // derrubar a trilha inteira.
     const bloco = parsed['bloco'];
-    if (!ehObjeto(bloco) || typeof bloco['tipo'] !== 'string' || !Array.isArray(bloco['partes'])) return null;
+    if (!blocoStreamValido(bloco)) return null;
     return parsed as unknown as EventoStreamMandato;
   }
   if (tipo === 'etapa' || tipo === 'concluido' || tipo === 'erro') {
@@ -325,13 +438,19 @@ export function listarRevisao(): Promise<{ itens: ItemRevisao[] }> {
 export function decidirRevisao(
   id: number,
   status: 'aprovado' | 'descartado',
+  camposCorrigidos?: Record<string, unknown>,
+  metadados?: { versaoRevisao: string; justificativa?: string },
 ): Promise<Record<string, unknown>> {
   return pedirJsonOps<Record<string, unknown>>(
     `/api/revisao/${encodeURIComponent(String(id))}/decisao`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status }),
+      body: JSON.stringify({
+        status,
+        ...(camposCorrigidos ? { camposCorrigidos, versaoRevisao: metadados?.versaoRevisao } : {}),
+        ...(metadados?.justificativa ? { justificativa: metadados.justificativa } : {}),
+      }),
     },
   );
 }
@@ -352,6 +471,7 @@ export function notificarDireto(
   pedidoId: string,
   parte: Parte,
   campo?: CampoVigiado,
+  opcoes: OpcoesNotificarDireto = {},
 ): Promise<ResultadoNotificarDireto> {
   return pedirJsonOps<ResultadoNotificarDireto>('/api/notificar', {
     method: 'POST',
@@ -360,7 +480,22 @@ export function notificarDireto(
       pedidoId,
       parte,
       ...(campo ? { campo } : {}),
+      ...(opcoes.mensagem !== undefined ? { mensagem: opcoes.mensagem } : {}),
+      ...(opcoes.versao !== undefined ? { versao: opcoes.versao } : {}),
+      ...(opcoes.operacaoId !== undefined ? { operacaoId: opcoes.operacaoId } : {}),
     }),
+  });
+}
+
+export function revogarNotificacao(
+  pedidoId: string,
+  operacaoId: string,
+  motivo?: string,
+): Promise<{ ok: boolean; operacaoId: string; repetida?: boolean }> {
+  return pedirJsonOps('/api/notificar/revogar', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ pedidoId, operacaoId, ...(motivo ? { motivo } : {}) }),
   });
 }
 
@@ -641,38 +776,52 @@ const OPS_BASE_CSS = `@layer forseti-ops {
     background: var(--surface);
     box-shadow: inset 0 0 0 1px var(--hairline);
   }
-  .despacho-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(16.5rem, 1fr));
-    gap: 0.75rem;
+  .comparador-decisao summary {
+    cursor: pointer;
+    color: var(--text2);
+    font-size: 0.8125rem;
   }
-  .despacho-card {
+  .comparador-decisao summary:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+  .comparador-decisao[open] {
     display: grid;
     gap: 0.625rem;
-    align-content: start;
-    padding: 0.875rem;
-    border-radius: var(--r-md, 8px);
-    background: var(--surface);
-    box-shadow: var(--elev-1);
   }
-  .despacho-textarea {
-    width: 100%;
-    min-height: 4.75rem;
-    padding: 0.5rem 0.625rem;
-    border: 0;
+  .execucao-lista {
+    display: grid;
+    gap: 0.625rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .execucao-item {
+    display: grid;
+    gap: 0.375rem;
+    padding: 0.75rem;
+    border-radius: var(--r-sm, 6px);
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1px var(--hairline);
+  }
+  .execucao-texto summary {
+    cursor: pointer;
+    color: var(--text2);
+    font-size: 0.8125rem;
+  }
+  .execucao-texto summary:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+  .execucao-texto p {
+    margin: 0.5rem 0 0;
+    padding: 0.625rem;
     border-radius: var(--r-sm, 6px);
     background: var(--bg);
-    color: var(--text);
-    box-shadow: inset 0 0 0 1px var(--control-border);
-    font: 400 0.84375rem/1.45 var(--font-ui);
-    resize: vertical;
-  }
-  .despacho-acoes {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 0.5rem;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
   .checklist-lista {
     display: grid;
@@ -906,6 +1055,37 @@ const OPS_BASE_CSS = `@layer forseti-ops {
     color: var(--text2);
     font-weight: 600;
   }
+  .revisao-correcao {
+    border: 1px solid var(--hairline);
+    border-radius: var(--r-sm, 6px);
+    padding: 0.5rem 0.625rem;
+    background: color-mix(in srgb, var(--surface2) 46%, transparent);
+  }
+  .revisao-correcao summary {
+    cursor: pointer;
+    font-weight: 650;
+    min-height: 2rem;
+  }
+  .revisao-correcao-grade {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+    gap: 0.625rem;
+    margin-top: 0.625rem;
+  }
+  .revisao-correcao-campo {
+    display: grid;
+    gap: 0.25rem;
+  }
+  .revisao-correcao-campo input,
+  .revisao-correcao-campo select {
+    min-height: 2.5rem;
+    border: 1px solid var(--hairline);
+    border-radius: var(--r-sm, 6px);
+    background: var(--surface);
+    color: var(--text);
+    padding: 0.375rem 0.5625rem;
+    font: inherit;
+  }
   .drawer-pre {
     margin: 0;
     padding: 0.625rem 0.75rem;
@@ -1067,7 +1247,7 @@ const OPS_BASE_CSS = `@layer forseti-ops {
   }
 
   @media (forced-colors: active) {
-    .palco-genui, .palco-bloco, .domino-motor, .domino-no, .drawer-panel, .drawer-card, .despacho-card, .sim-vivo-campo,
+    .palco-genui, .palco-bloco, .domino-motor, .domino-no, .drawer-panel, .drawer-card, .despacho-card, .execucao-item, .sim-vivo-campo,
     .agente-texto code {
       border: 1px solid CanvasText;
     }

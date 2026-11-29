@@ -23,7 +23,7 @@ import {
   type RespostaSimulacao,
   type ViewSpecV2,
 } from '../../../shared/model.ts';
-import { aplicarHipoteseComoPlanilha, obterViewSpecV2 } from '../apiOps.ts';
+import { aplicarHipoteseComoPlanilha, obterViewSpecV2, type OpcoesNotificarDireto } from '../apiOps.ts';
 import { copiarTexto } from '../copiar.ts';
 import {
   chaveAgrupada,
@@ -92,7 +92,7 @@ interface Props {
   aoAbrirAgenda: (parte?: Parte) => void;
   aoAbrirAssistente: (comando?: string) => void;
   aoGarantirSessao: (pedidoId?: string | null) => Promise<string | null>;
-  aoNotificar: (parte: Parte, campo?: CampoVigiado) => Promise<void>;
+  aoNotificar: (parte: Parte, campo?: CampoVigiado, opcoes?: OpcoesNotificarDireto) => Promise<void>;
   aoRecarregarPedido: () => Promise<void>;
   aoAnunciar: (texto: string) => void;
   aoSelecionar: (pedidoId: string) => void;

@@ -11,6 +11,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { verificarCadeia } from '../shared/chain.js';
 import type { EventoStreamMandato, ResultadoAgente } from '../shared/model.js';
 import { docDataParaPayload, projetar } from '../shared/projection.js';
+import { validarMensagensA2uiOperacional } from '../shared/a2uiOperacional.js';
 import { comporGenUIAgente } from './agente/compositorGenUI.js';
 import { executarTool, resolverPedido, type ClienteLlmAgente, type ContextoTools } from './agente/ferramentas.js';
 import { executarAgente } from './agente/motor.js';
@@ -408,21 +409,19 @@ describe('ferramentas do agente sobre PGlite (T311/T312)', () => {
     expect(rascunho?.mensagemSugerida).toContain('25/01/2026');
     expect(rascunho?.campo).toBe('previsaoEntrega');
     expect(r.dados['podeEnviar']).toBe(true);
-    expect(r.blocosSugeridos).toEqual(['cartoes_despacho', 'checklist_papel']);
+    expect(r.blocosSugeridos).toEqual(['cartoes_despacho', 'execucao_resultado', 'checklist_papel']);
   });
 
-  it('enviar_notificacao grava notificacao + mandato na sessao; Nvoip fora vira desligado', async () => {
+  it('enviar_notificacao esta descontinuado: erro explicito, sem efeito externo nem evento', async () => {
     const f = vi.fn();
     vi.stubGlobal('fetch', f);
     const antes = (await sessao.eventosDoPedido(CHAVE)).length;
     const r = await executarTool(ctx, 'enviar_notificacao', { pedido: CHAVE, parte: 'cd' });
-    expect(r.ok).toBe(true);
-    expect(r.dados).toMatchObject({ parte: 'cd', status: 'nao_entregue', motivo: 'desligado' });
+    expect(r.ok).toBe(false);
+    expect(r.dados['erro']).toBe('envio_direto_descontinuado');
     expect(f).not.toHaveBeenCalled();
-    expect(r.blocosSugeridos).toEqual(['cartoes_despacho', 'checklist_papel']);
-    expect(r.eventos?.map((e) => e.tipo)).toEqual(['notificacao', 'mandato']);
     const depois = await sessao.eventosDoPedido(CHAVE);
-    expect(depois).toHaveLength(antes + 2);
+    expect(depois).toHaveLength(antes);
     expect((await verificarCadeia(depois)).valida).toBe(true);
   });
 
@@ -443,11 +442,9 @@ describe('ferramentas do agente sobre PGlite (T311/T312)', () => {
   it('tools de escrita na seed devolvem seed_somente_leitura estruturado', async () => {
     const antes = (await store.eventosDoPedido(CHAVE_SEED)).length;
     const esperado: Record<string, { parte?: string; blocos: string[] }> = {
-      enviar_notificacao: { parte: 'cd', blocos: ['cartoes_despacho'] },
       propagar_divergencias: { blocos: ['domino_impacto'] },
     };
     for (const [nome, args] of [
-      ['enviar_notificacao', { pedido: CHAVE_SEED, parte: 'cd' }],
       ['propagar_divergencias', { pedido: CHAVE_SEED }],
     ] as const) {
       const r = await executarTool(ctx, nome, args);
@@ -468,7 +465,7 @@ describe('ferramentas do agente sobre PGlite (T311/T312)', () => {
     const invalido = await executarTool(ctx, 'consultar_pedido', { pedido: 42 });
     expect(invalido.dados['erro']).toBe('argumentos_invalidos');
     const semParte = await executarTool(ctx, 'enviar_notificacao', { pedido: CHAVE });
-    expect(semParte.dados['erro']).toBe('argumentos_invalidos');
+    expect(semParte.dados['erro']).toBe('envio_direto_descontinuado');
   });
 });
 
@@ -677,17 +674,23 @@ describe('motor do agente com LLM sequenciada (T313)', () => {
     // respostas do fetch stub, mas sem tocar na rede nem em stubGlobal.
     type RespostaStub = {
       texto?: string;
+      streamarTexto?: boolean;
       toolCalls?: Array<{ nome: string; argumentos?: Record<string, unknown> }>;
     };
 
     const llmDeTeste = (...resps: RespostaStub[]): ClienteLlmAgente => {
       const q = [...resps];
       return {
-        chatComTools: async () => {
+        chatComTools: async (_mensagens, _tools, opcoes) => {
           const r = q.shift();
           if (!r) throw new Error('fila de respostas da LLM esgotada');
+          const texto = r.texto ?? '';
+          if (r.streamarTexto && texto !== '') {
+            for (const delta of texto.split(/(?<=\s)/u).filter(Boolean)) opcoes?.onDelta?.(delta);
+          }
           return {
-            texto: r.texto ?? '',
+            texto,
+            streamouTexto: Boolean(r.streamarTexto),
             toolCalls: (r.toolCalls ?? []).map((t, i) => ({
               id: `call_${i}`,
               nome: t.nome,
@@ -728,6 +731,25 @@ describe('motor do agente com LLM sequenciada (T313)', () => {
       ]);
       expect(saida.viewSpec?.layout).toBe('investigacao');
       expect(saida.resultado?.['consulta']).toBeDefined();
+    });
+
+    it('com texto streamado pelo provedor, o primeiro bloco sai antes do primeiro delta', async () => {
+      const eventos: EventoStreamMandato[] = [];
+      await executarAgente({
+        ...base(),
+        pergunta: 'como esta o pedido?',
+        llm: llmDeTeste(
+          { toolCalls: [{ nome: 'consultar_pedido', argumentos: { pedido: CHAVE } }] },
+          { texto: 'O pedido tem divergência de prazo e tarefas abertas.', streamarTexto: true },
+        ),
+        onEvento: (e) => eventos.push(e),
+      });
+      const tipos = eventos.map((e) => e.tipo);
+      expect(tipos.indexOf('bloco')).toBeGreaterThanOrEqual(0);
+      expect(tipos.indexOf('texto_delta')).toBeGreaterThanOrEqual(0);
+      expect(tipos.indexOf('bloco')).toBeLessThan(tipos.indexOf('texto_delta'));
+      // Segunda composicao com o mesmo conteudo nao duplica o evento do card.
+      expect(tipos.filter((t) => t === 'bloco')).toHaveLength(new Set(eventos.filter((e) => e.tipo === 'bloco').map((e) => (e as { bloco: { id: string } }).bloco.id)).size);
     });
 
     it('comparar_fontes garante comparador_conflito e matriz_focada com o campo pedido', async () => {
@@ -804,23 +826,45 @@ describe('motor do agente com LLM sequenciada (T313)', () => {
       expect(saida.eventos.map((e) => e.tipo)).toEqual(['mandato']);
     });
 
-    it('enviar_notificacao na sessao emite cartoes e checklist da parte avisada', async () => {
+    it('preparar_notificacao na sessao emite cartoes sem executar efeito externo', async () => {
+      const antes = (await sessao.eventosDoPedido(CHAVE)).length;
+      const eventos: EventoStreamMandato[] = [];
+      const saida = await executarAgente({
+        ...base(),
+        pergunta: 'avise o CD sobre a divergencia',
+        llm: llmDeTeste(
+          { toolCalls: [{ nome: 'preparar_notificacao', argumentos: { pedido: CHAVE, parte: 'cd' } }] },
+          { texto: 'O cartão está pronto para revisão; nada foi enviado.' },
+        ),
+        onEvento: (e) => eventos.push(e),
+      });
+      expect(saida.viewSpec?.layout).toBe('despacho');
+      // Sem execucao nao ha execucao_resultado: o bloco so existe quando a projecao tem intencao ou recibo.
+      expect(tiposBloco(eventos)).toEqual(['cartoes_despacho', 'checklist_papel']);
+      const cartao = eventos.find((e) => e.tipo === 'bloco' && e.bloco.tipo === 'cartoes_despacho');
+      const a2ui = cartao?.tipo === 'bloco' && cartao.bloco.tipo === 'cartoes_despacho' ? cartao.bloco.a2ui : undefined;
+      expect(a2ui?.superficies.length).toBeGreaterThan(0);
+      expect(a2ui?.superficies.every((s) => validarMensagensA2uiOperacional(s.mensagens).ok)).toBe(true);
+      expect((await sessao.eventosDoPedido(CHAVE)).length).toBe(antes);
+    });
+
+    it('enviar_notificacao alucinado pelo modelo vira erro estruturado sem efeito externo', async () => {
+      const antes = (await sessao.eventosDoPedido(CHAVE)).length;
       const eventos: EventoStreamMandato[] = [];
       const saida = await executarAgente({
         ...base(),
         pergunta: 'avise o CD sobre a divergencia',
         llm: llmDeTeste(
           { toolCalls: [{ nome: 'enviar_notificacao', argumentos: { pedido: CHAVE, parte: 'cd' } }] },
-          { texto: 'Registrei o aviso para o CD; a provedora está desligada nesta sessão.' },
+          { texto: 'Não posso enviar direto; preparei o cartão para sua revisão.' },
         ),
         onEvento: (e) => eventos.push(e),
       });
-      expect(saida.viewSpec?.layout).toBe('despacho');
-      expect(tiposBloco(eventos)).toEqual(['cartoes_despacho', 'checklist_papel']);
-      expect(saida.eventos.map((e) => e.tipo)).toEqual(['notificacao', 'mandato']);
+      expect(saida.toolsExecutadas[0]?.status).toBe('erro');
+      expect((await sessao.eventosDoPedido(CHAVE)).length).toBe(antes);
     });
 
-    it('enviar_notificacao na seed explica o bloqueio e ainda compoe os cartoes do exemplo', async () => {
+    it('enviar_notificacao na seed e descontinuado antes de qualquer efeito', async () => {
       const antes = (await store.eventosDoPedido(CHAVE_SEED)).length;
       const eventos: EventoStreamMandato[] = [];
       const saida = await executarAgente({
@@ -828,14 +872,11 @@ describe('motor do agente com LLM sequenciada (T313)', () => {
         pergunta: 'avise o CD do pedido packsul',
         llm: llmDeTeste(
           { toolCalls: [{ nome: 'enviar_notificacao', argumentos: { pedido: 'packsul', parte: 'cd' } }] },
-          { texto: 'Este pedido é só leitura: envie os seus arquivos para comandar de verdade.' },
+          { texto: 'Não executo envio direto; o cartao de despacho leva à revisão humana.' },
         ),
         onEvento: (e) => eventos.push(e),
       });
       expect(saida.toolsExecutadas[0]?.status).toBe('erro');
-      expect(saida.pedidoIdResolvido).toBe(CHAVE_SEED);
-      expect(saida.viewSpec?.layout).toBe('despacho');
-      expect(tiposBloco(eventos)).toEqual(['cartoes_despacho']);
       expect((await store.eventosDoPedido(CHAVE_SEED)).length).toBe(antes);
     });
   });
@@ -872,7 +913,7 @@ describe('POST /api/mandatos/stream com socket real (T314)', () => {
       body: JSON.stringify(payload),
     });
 
-  it('emite etapa, tool, texto_delta, bloco, fim e concluido na ordem', async () => {
+  it('emite etapa, tool, bloco, texto_delta, fim e concluido na ordem progressiva', async () => {
     envLlm();
     filaLlm(
       respTools([{ nome: 'simular_cenario', argumentos: { campo: 'previsaoEntrega', valor: '2026-02-01' } }]),
@@ -889,7 +930,7 @@ describe('POST /api/mandatos/stream com socket real (T314)', () => {
     expect(tipos.at(-2)).toBe('fim');
     expect(tipos.filter((t) => t === 'tool')).toHaveLength(2); // executando + concluida
     expect(tipos.indexOf('tool')).toBeLessThan(tipos.indexOf('texto_delta'));
-    expect(tipos.indexOf('texto_delta')).toBeLessThan(tipos.indexOf('bloco'));
+    expect(tipos.indexOf('bloco')).toBeLessThan(tipos.indexOf('texto_delta'));
 
     const blocos = eventos.filter(
       (e): e is Extract<EventoStreamMandato, { tipo: 'bloco' }> => e.tipo === 'bloco',

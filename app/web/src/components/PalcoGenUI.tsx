@@ -92,12 +92,14 @@ export function PalcoGenUI({
 
   const ctxBloco: ContextoBlocoPadrao = {
     projecao,
+    pedidoId,
     contatos,
     focoAtivo,
     aoAlternarFoco: alternarFoco,
     aoSelecionarPapel,
     aoNotificar,
     aoAbrirAgenda,
+    aoExecutarComando,
     aoAnunciar,
   };
 

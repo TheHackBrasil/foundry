@@ -16,18 +16,16 @@ import {
   type Evento,
   type FiltrosMandato,
   type MandatoParseado,
-  type Notificacao,
   type Parte,
   type ProjecaoPedido,
 } from '../shared/model.js';
 import { camposPorFonte, projetar } from '../shared/projection.js';
 import { propagarTodas } from '../shared/rules.js';
 import { chatJson } from './llm.js';
-import { notificarTarefa } from './nvoip.js';
 import { ErroRequisicao, mensagens } from './protecao.js';
 import type { LedgerStore } from './store.js';
 
-export type MotivoMandato = 'parse_falhou' | 'acao_ambigua' | 'sem_alvo' | 'filtro_largo';
+export type MotivoMandato = 'parse_falhou' | 'acao_ambigua' | 'sem_alvo' | 'filtro_largo' | 'efeito_direto_descontinuado';
 
 // Recusa declarativa do mandato: a rota responde 422 com o motivo.
 export class ErroMandato extends Error {
@@ -396,21 +394,25 @@ async function resumirPedido(
 
 // Despacha a notificacao da ultima tarefa da parte pelo nvoip.ts; o evento
 // 'notificacao' registra o que saiu de verdade ou o motivo da falha.
-async function notificarPedido(tx: LedgerStore, pedidoId: string, f: FiltrosMandato): Promise<ExecucaoPedido> {
-  const parte = f.parte;
-  if (!parte) {
+async function notificarPedido(_tx: LedgerStore, _pedidoId: string, f: FiltrosMandato): Promise<ExecucaoPedido> {
+  // Terceira revisão (spec 0023): o efeito direto do mandato clássico era
+  // inseguro por desenho e não existe correção local que o salve — a intenção
+  // e o efeito externo comitavam na mesma transação (crash entre transporte e
+  // commit entregava sem auditoria), a pendência incerta não bloqueava nova
+  // tentativa (duplo efeito possível), o operacaoId era fraco (sem impressão
+  // da carga) e, decisivo, o texto saía sem revisão tipada do operador, o que
+  // a spec proíbe para efeito externo. Extrair a máquina de intenção para
+  // dentro da transação do mandato reabriria essas violações: a máquina
+  // correta é necessariamente bifásica (intenção comita, efeito fora da tx),
+  // incompatível com o enquadramento RF5 de ação+evento numa única transação.
+  // A decisão é descontinuar com erro estruturado e apontar o caminho seguro.
+  if (!f.parte) {
     throw new ErroMandato('sem_alvo', 'Notificar precisa da parte a avisar (ex.: "avise o CD").');
   }
-  const proj = projetar(await tx.eventosDoPedido(pedidoId));
-  const tarefa =
-    [...proj.tarefas].reverse().find((t) => t.parte === parte && (!f.campo || t.divergencia.campo === f.campo)) ?? null;
-  const ev = await notificarTarefa(tx, pedidoId, tarefa, { registrarSempre: true, parte });
-  const n = ev?.payload as unknown as Notificacao | undefined;
-  return {
-    eventos: ev ? [ev] : [],
-    resumo: { status: n?.status ?? 'nao_entregue', ...(n?.motivo ? { motivo: n.motivo } : {}) },
-    resultado: { pedidoId, parte, status: n?.status ?? 'nao_entregue', ...(n?.motivo ? { motivo: n.motivo } : {}) },
-  };
+  throw new ErroMandato(
+    'efeito_direto_descontinuado',
+    'Envio direto pelo mandato foi descontinuado: efeito externo exige revisão humana tipada. Abra o assistente do pedido, revise o rascunho no cartão de despacho e confirme o envio.',
+  );
 }
 
 function executarAcao(

@@ -1,7 +1,9 @@
 import {
   useId,
   useMemo,
+  useRef,
   useState,
+  Suspense,
   type ChangeEvent,
   type CSSProperties,
 } from 'react';
@@ -12,6 +14,15 @@ import type {
   Parte,
   ProjecaoPedido,
 } from '../../../../shared/model.ts';
+import { type OpcoesNotificarDireto } from '../../apiOps.ts';
+import { CobrancaA2uiLazy } from '../../a2ui/lazy.ts';
+import {
+  decisaoEnvioNativa,
+  estadoNativoAposFalha,
+  estadoNativoDivergenciaExterna,
+  observarRevisaoNativa,
+  type EstadoNotificacaoNativa,
+} from '../../notificacaoRetry.ts';
 import {
   rotuloCampo,
   rotuloCanalContato,
@@ -26,7 +37,7 @@ export interface BlocoCartoesDespachoProps {
   indice: number;
   contatos: readonly Contato[];
   projecao: ProjecaoPedido;
-  aoNotificar: (parte: Parte, campo?: CampoVigiado) => Promise<void>;
+  aoNotificar: (parte: Parte, campo?: CampoVigiado, opcoes?: OpcoesNotificarDireto) => Promise<void>;
   aoAbrirAgenda: (parte?: Parte) => void;
   aoAnunciar: (texto: string) => void;
 }
@@ -46,6 +57,30 @@ export function BlocoCartoesDespacho({
   const [recibos, setRecibos] = useState<
     Record<string, { tipo: 'ok' | 'erro'; texto: string }>
   >({});
+  const [conflitosVersao, setConflitosVersao] = useState<Record<string, EstadoNotificacaoNativa>>({});
+  const operacoesRef = useRef<Record<string, string>>({});
+  const versoesDecisaoRef = useRef<Record<string, number>>({});
+  // Surfaces que falharam ao subir (payload inválido, catálogo ausente): o pai
+  // derruba a surface e passa a renderizar o editor nativo de verdade.
+  const [surfacesFalhas, setSurfacesFalhas] = useState<Record<string, boolean>>({});
+
+  function versaoDecisaoDa(chave: string): number {
+    const congelada = versoesDecisaoRef.current[chave];
+    if (typeof congelada === 'number') return congelada;
+    versoesDecisaoRef.current[chave] = projecao.totalEventos;
+    return projecao.totalEventos;
+  }
+
+  function operacaoIdDa(chave: string): string {
+    const atual = operacoesRef.current[chave];
+    if (atual) return atual;
+    const gerado =
+      typeof crypto !== 'undefined' && 'randomUUID' in crypto
+        ? crypto.randomUUID().replaceAll('-', '').slice(0, 24)
+        : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
+    operacoesRef.current[chave] = gerado;
+    return gerado;
+  }
 
   const partesUnicas = useMemo(
     () => Array.from(new Set(bloco.partes)),
@@ -57,7 +92,7 @@ export function BlocoCartoesDespacho({
     [contatos],
   );
 
-  async function dispararAviso(parte: Parte, campo?: CampoVigiado) {
+  async function dispararAviso(parte: Parte, campo: CampoVigiado | undefined, chave: string, mensagem: string) {
     setEnviando((prev) => ({ ...prev, [parte]: true }));
     setRecibos((prev) => {
       const copia = { ...prev };
@@ -65,11 +100,42 @@ export function BlocoCartoesDespacho({
       return copia;
     });
     try {
-      await aoNotificar(parte, campo);
-      const msg = `Aviso disparado para ${rotuloParte(parte)}.`;
+      const operacaoBase = operacaoIdDa(chave);
+      const decisao = decisaoEnvioNativa(operacaoBase, versaoDecisaoDa(chave), conflitosVersao[chave]);
+      if (!decisao) {
+        throw new Error('Revise o texto com os dados atuais antes de confirmar a notificação.');
+      }
+      await aoNotificar(parte, campo, {
+        mensagem,
+        versao: decisao.versao,
+        operacaoId: decisao.operacaoId,
+      });
+      const msg = `Aviso disparado para ${rotuloParte(parte)} com o texto aprovado.`;
       setRecibos((prev) => ({ ...prev, [parte]: { tipo: 'ok', texto: msg } }));
       aoAnunciar(msg);
+      // O proximo envio intencional e outro ato humano. A repeticao de rede
+      // deste ato, antes do recibo, continua usando o id anterior.
+      delete operacoesRef.current[chave];
+      delete versoesDecisaoRef.current[chave];
+      setConflitosVersao((prev) => {
+        const copia = { ...prev };
+        delete copia[chave];
+        return copia;
+      });
     } catch (err) {
+      // O mesmo redutor classifica versão obsoleta, conflito, revogação e
+      // falha sem efeito no A2UI e no fallback. Conflito exige revisão antes
+      // de :rN; falha conservadora não altera a operação nem tenta de novo.
+      setConflitosVersao((prev) => {
+        const proximo = estadoNativoAposFalha(prev[chave], err);
+        if (proximo === prev[chave] || (!proximo && !prev[chave])) return prev;
+        if (!proximo) {
+          const copia = { ...prev };
+          delete copia[chave];
+          return copia;
+        }
+        return { ...prev, [chave]: proximo };
+      });
       const msg =
         err instanceof Error
           ? err.message
@@ -108,11 +174,24 @@ export function BlocoCartoesDespacho({
                 : `Atualização do pedido para ${rotuloParte(parte)}.`;
             const chave = `${bloco.id}:${parte}`;
             const valorTexto = rascunhosEditados[chave] ?? rascunho?.mensagemSugerida ?? fallbackMsg;
+            const textoVazio = !valorTexto.trim();
+            const textoLongo = valorTexto.length > 300;
             const canalIncompativel = contato?.canal === 'email';
             const bloqueadoCanal = !contato || canalIncompativel;
             const emEnvio = Boolean(enviando[parte]);
             const recibo = recibos[parte];
+            const conflitoVersaoBruto = conflitosVersao[chave];
             const textareaId = `${baseId}-${parte}`;
+            const superficie = bloco.a2ui?.superficies.find((sp) => sp.parte === parte);
+            // P1 da revisao: quando a surface A2UI existe e o canal permite,
+            // ela e a implementacao principal da cobranca — um unico editor.
+            // O formulario nativo so aparece como fallback (sem surface ou
+            // canal bloqueado), nunca como segundo editor paralelo.
+            const surfacePrincipal = Boolean(superficie) && !bloqueadoCanal && !surfacesFalhas[chave];
+            const versaoDecisao = surfacePrincipal ? null : versaoDecisaoDa(chave);
+            const divergenciaAntesDoClique =
+              !surfacePrincipal && !conflitoVersaoBruto && versaoDecisao !== null && projecao.totalEventos !== versaoDecisao;
+            const conflitoVersao = conflitoVersaoBruto ?? (divergenciaAntesDoClique ? estadoNativoDivergenciaExterna() : undefined);
 
             return (
               <div
@@ -150,24 +229,84 @@ export function BlocoCartoesDespacho({
                   </p>
                 )}
 
-                <div className="drawer-field">
-                  <div className="domino-no-topo">
-                    <label htmlFor={textareaId}>Mensagem</label>
-                    {rascunho && (
-                      <span className="pilula-sutil">{rotuloCampo(rascunho.campo)}</span>
-                    )}
+                {surfacePrincipal && superficie ? (
+                  <Suspense fallback={<p className="meta" role="status">Carregando editor da cobrança…</p>}>
+                    <CobrancaA2uiLazy
+                      superficie={superficie}
+                      draftLocalEditado={rascunhosEditados[chave]}
+                      aoNotificar={(p, c, opcoes) => aoNotificar(p, c, opcoes)}
+                      aoFalhar={() =>
+                        setSurfacesFalhas((prev) => (prev[chave] ? prev : { ...prev, [chave]: true }))
+                      }
+                    />
+                  </Suspense>
+                ) : (
+                  <div className="drawer-field">
+                    <div className="domino-no-topo">
+                      <label htmlFor={textareaId}>Mensagem</label>
+                      {rascunho && (
+                        <span className="pilula-sutil">{rotuloCampo(rascunho.campo)}</span>
+                      )}
+                    </div>
+                    <textarea
+                      id={textareaId}
+                      className="despacho-textarea"
+                      value={valorTexto}
+                      maxLength={320}
+                      aria-invalid={textoVazio || textoLongo || undefined}
+                      aria-describedby={`${textareaId}-contagem`}
+                      onChange={(e: ChangeEvent<HTMLTextAreaElement>) =>
+                        setRascunhosEditados((prev) => ({ ...prev, [chave]: e.target.value }))
+                      }
+                    />
+                    <div className="domino-no-topo">
+                      <span id={`${textareaId}-contagem`} className={textoLongo ? 'pilula-erro' : 'meta'}>
+                        {valorTexto.length}/300 caracteres
+                      </span>
+                      {rascunhosEditados[chave] !== undefined && (
+                        <span className="pilula-sutil">texto editado</span>
+                      )}
+                    </div>
+                    {textoVazio && <p className="erro-campo">Escreva a mensagem antes de avisar.</p>}
+                    {textoLongo && <p className="erro-campo">Reduza a mensagem para 300 caracteres.</p>}
                   </div>
-                  <textarea
-                    id={textareaId}
-                    className="despacho-textarea"
-                    value={valorTexto}
-                    onChange={(e: ChangeEvent<HTMLTextAreaElement>) =>
-                      setRascunhosEditados((prev) => ({ ...prev, [chave]: e.target.value }))
-                    }
-                  />
-                </div>
+                )}
 
-                {recibo && (
+                {!surfacePrincipal && conflitoVersao?.revisaoPendente && (
+                  <div className="drawer-field" role="alert">
+                    <p className="erro-campo">
+                      O contexto desta decisão mudou. Revise o texto contra a cópia atual do pedido antes de
+                      confirmar; o próximo clique explícito usará a versão observada e criará uma operação nova.
+                    </p>
+                    <button
+                      type="button"
+                      className="botao"
+                      onClick={() =>
+                        setConflitosVersao((prev) => {
+                          const atual = prev[chave];
+                          if (!atual) {
+                            if (!divergenciaAntesDoClique) return prev;
+                            const versaoObservadaInicial = projecao.totalEventos;
+                            return {
+                              ...prev,
+                              [chave]: observarRevisaoNativa(estadoNativoDivergenciaExterna(), versaoObservadaInicial),
+                            };
+                          }
+                          // Observação explícita no clique: usa o número mais
+                          // recente conhecido entre a projeção e o 409. Quando
+                          // o 409 não trouxe versaoAtual, este clique é a nova
+                          // observação; nada é assumido silenciosamente.
+                          const versaoObservada = Math.max(projecao.totalEventos, atual.versaoAtual ?? -1);
+                          return { ...prev, [chave]: observarRevisaoNativa(atual, versaoObservada) };
+                        })
+                      }
+                    >
+                      Revisei o texto com os dados atuais
+                    </button>
+                  </div>
+                )}
+
+                {!surfacePrincipal && recibo && (
                   <span
                     role={recibo.tipo === 'erro' ? 'alert' : 'status'}
                     className={recibo.tipo === 'erro' ? 'pilula-erro' : 'pilula-ok'}
@@ -187,22 +326,35 @@ export function BlocoCartoesDespacho({
                     {bloqueadoCanal ? 'Configurar contato' : 'Editar contato'}
                   </button>
 
-                  <button
-                    type="button"
-                    className="cmd-btn-enviar"
-                    disabled={bloqueadoCanal || emEnvio}
-                    onClick={() => void dispararAviso(parte, rascunho?.campo)}
-                  >
-                    {emEnvio ? (
-                      <>
-                        <span className="cmd-spinner" aria-hidden="true" />
-                        Avisando…
-                      </>
-                    ) : (
-                      `Avisar ${rotuloParte(parte)}`
-                    )}
-                  </button>
+                  {!surfacePrincipal && (
+                    <button
+                      type="button"
+                      className="cmd-btn-enviar"
+                      disabled={
+                        bloqueadoCanal ||
+                        emEnvio ||
+                        textoVazio ||
+                        textoLongo ||
+                        Boolean(
+                          conflitoVersao &&
+                            (conflitoVersao.revisaoPendente ||
+                              (conflitoVersao.exigePromocao && typeof conflitoVersao.versaoRevisada !== 'number')),
+                        )
+                      }
+                      onClick={() => void dispararAviso(parte, rascunho?.campo, chave, valorTexto)}
+                    >
+                      {emEnvio ? (
+                        <>
+                          <span className="cmd-spinner" aria-hidden="true" />
+                          Avisando…
+                        </>
+                      ) : (
+                        `Avisar ${rotuloParte(parte)}`
+                      )}
+                    </button>
+                  )}
                 </div>
+
               </div>
             );
           })}

@@ -120,7 +120,6 @@ function resumoDoQueEncontrei(executadas: ToolExecutada[]): string {
 // decidir layout e lente da visao GenUI.
 const CHAVE_RESULTADO: Record<string, string> = {
   simular_cenario: 'simulacao',
-  enviar_notificacao: 'notificacao',
   propagar_divergencias: 'propagacao',
   preparar_notificacao: 'despacho',
   consultar_auditoria: 'auditoria',
@@ -263,6 +262,35 @@ export async function executarAgente(op: OpcoesAgente): Promise<SaidaAgente> {
   let pedidoIdResolvido: string | undefined;
   let textoFinal = '';
   let textoJaStreamado = false;
+  let viewSpec: ViewSpecV2 | undefined;
+  const assinaturasBlocosEmitidos = new Map<string, string>();
+
+  // A UI útil sai assim que uma tool visual fecha o resultado estruturado,
+  // antes da próxima chamada de síntese da LLM. Reemitimos o mesmo id apenas
+  // quando o conteúdo muda: o front reconcilia o card existente em vez de
+  // empilhar uma cópia ou perder estado de edição/foco.
+  const emitirGenUIProgressiva = async (): Promise<void> => {
+    if (!pedidoIdResolvido || blocosSugeridos.size === 0) return;
+    // O resolvedor anotou o workspace do pedido no mapa do contexto;
+    // wsDoPedido fica como recuo para resolucao fora do caminho comum.
+    const dono = ctx.wsDePedidos?.get(pedidoIdResolvido) ?? (await op.sessao.wsDoPedido(pedidoIdResolvido));
+    const leitor = dono === null ? null : dono === op.sessao.workspace ? op.sessao : op.sessao.paraWorkspace(dono);
+    if (!leitor) return;
+    const proj = projetar(await leitor.eventosDoPedido(pedidoIdResolvido));
+    const genui = comporGenUIAgente({
+      proj,
+      pergunta: op.pergunta,
+      sugestoes: [...blocosSugeridos],
+      resultado: resultadoEstruturado,
+    });
+    viewSpec = genui.viewSpec;
+    for (const bloco of genui.blocos) {
+      const assinatura = JSON.stringify(bloco);
+      if (assinaturasBlocosEmitidos.get(bloco.id) === assinatura) continue;
+      assinaturasBlocosEmitidos.set(bloco.id, assinatura);
+      emitir({ tipo: 'bloco', bloco });
+    }
+  };
 
   for (let i = 0; i < MAX_ITERACOES; i++) {
     emitir({
@@ -363,7 +391,18 @@ export async function executarAgente(op: OpcoesAgente): Promise<SaidaAgente> {
         resultadoEstruturado[chave] = r.dados;
       }
     }
+
+    // GenUI progressiva (spec 0023, RF10): a primeira UI util sai antes da
+    // próxima chamada da LLM. Se a síntese streamar texto em tempo real, os
+    // cards já estão na tela e a prosa chega como explicação, não como
+    // condição da ação.
+    await emitirGenUIProgressiva();
   }
+
+  // O compositor roda de novo no fim para capturar uma tool visual da última
+  // iteração ou uma mudança de fatos gravada por tool de escrita. A dedupe
+  // por assinatura evita repetir eventos idênticos.
+  await emitirGenUIProgressiva();
 
   // Streaming do texto final: quando o provedor suportou SSE no chatComTools,
   // cada token ja saiu em tempo real por onDelta; no fallback JSON comum ou
@@ -382,28 +421,6 @@ export async function executarAgente(op: OpcoesAgente): Promise<SaidaAgente> {
     }
   } else if (!textoJaStreamado) {
     for (const delta of fatiarTexto(textoFinal)) emitir({ tipo: 'texto_delta', delta });
-  }
-
-  // GenUI (RF15): so compoe quando alguma tool visual sinalizou bloco e ha
-  // pedido resolvido no loop; o compositor decide layout, lente e quais
-  // blocos saem por evento.
-  let viewSpec: ViewSpecV2 | undefined;
-  if (pedidoIdResolvido && blocosSugeridos.size > 0) {
-    // O resolvedor anotou o workspace do pedido no mapa do contexto;
-    // wsDoPedido fica como recuo para resolucao fora do caminho comum.
-    const dono = ctx.wsDePedidos?.get(pedidoIdResolvido) ?? (await op.sessao.wsDoPedido(pedidoIdResolvido));
-    const leitor = dono === null ? null : dono === op.sessao.workspace ? op.sessao : op.sessao.paraWorkspace(dono);
-    if (leitor) {
-      const proj = projetar(await leitor.eventosDoPedido(pedidoIdResolvido));
-      const genui = comporGenUIAgente({
-        proj,
-        pergunta: op.pergunta,
-        sugestoes: [...blocosSugeridos],
-        resultado: resultadoEstruturado,
-      });
-      viewSpec = genui.viewSpec;
-      for (const bloco of genui.blocos) emitir({ tipo: 'bloco', bloco });
-    }
   }
 
   const respostaCompat: RespostaMandato = {

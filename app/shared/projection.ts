@@ -3,6 +3,8 @@
 
 import { PARTES, TIPOS_DOCUMENTO } from './model.js';
 import type {
+  IntencaoNotificacao,
+  RevogacaoNotificacao,
   CamposObservados,
   ContatoDoc,
   Divergencia,
@@ -74,6 +76,8 @@ export function projetar(eventos: Evento[]): ProjecaoPedido {
   const tarefas: Tarefa[] = [];
   const sinais: Sinal[] = [];
   const notificacoes: Notificacao[] = [];
+  const intencoesNotificacao: IntencaoNotificacao[] = [];
+  const revogacoesNotificacao: RevogacaoNotificacao[] = [];
   let pedido: Pedido | null = null;
 
   for (const ev of eventos) {
@@ -129,12 +133,38 @@ export function projetar(eventos: Evento[]): ProjecaoPedido {
       continue;
     }
     if (ev.tipo === 'notificacao') {
-      notificacoes.push(ev.payload as unknown as Notificacao);
+      const n = { ...(ev.payload as unknown as Notificacao), em: ev.ts };
+      notificacoes.push(n);
+      if (n.operacaoId) {
+        const intencao = intencoesNotificacao.find((i) => i.operacaoId === n.operacaoId);
+        if (intencao) intencao.estado = 'executada';
+      }
+      continue;
+    }
+    if (ev.tipo === 'notificacao_intencao') {
+      intencoesNotificacao.push({ ...(ev.payload as unknown as IntencaoNotificacao), em: ev.ts });
+      continue;
+    }
+    if (ev.tipo === 'notificacao_revogada') {
+      const r = { ...(ev.payload as unknown as RevogacaoNotificacao), em: ev.ts };
+      revogacoesNotificacao.push(r);
+      const intencao = intencoesNotificacao.find((i) => i.operacaoId === r.operacaoId);
+      if (intencao) intencao.estado = 'revogada';
     }
   }
 
   if (pedido) pedido.campos = consolidarCampos(porFonte);
-  return { pedido, versoes, divergencias, tarefas, sinais, notificacoes, totalEventos: eventos.length };
+  return {
+    pedido,
+    versoes,
+    divergencias,
+    tarefas,
+    sinais,
+    notificacoes,
+    intencoesNotificacao,
+    revogacoesNotificacao,
+    totalEventos: eventos.length,
+  };
 }
 
 // Campos por fonte do historico: base do calculo incremental no ingest.

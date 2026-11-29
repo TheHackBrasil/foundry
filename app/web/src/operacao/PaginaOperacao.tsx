@@ -38,9 +38,10 @@ import {
 } from './api.ts';
 import { LinhaTempoCaso, type CargaLinha } from './LinhaTempoCaso.tsx';
 import { PainelAprovacao } from './PainelAprovacao.tsx';
+import { SimulacaoCaso } from './SimulacaoCaso.tsx';
 import { DecisoesCaso } from '../components/DecisoesCaso.tsx';
 import { DossieCaso } from '../components/DossieCaso.tsx';
-import { motivoDoPlano, ordenarPlanos, planoPedeDecisao, rotuloItemLinha } from './operador.ts';
+import { compararPlanosContato, formatarBrl, motivoDoPlano, ordenarPlanos, planoPedeDecisao, rotuloItemLinha } from './operador.ts';
 import {
   cartoesMetricas,
   classeStatusCaso,
@@ -409,6 +410,7 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
   const operadorJaAcionado =
     linha.estado === 'ok' && linha.itens.some((i) => i.tipo === 'operador_assumiu');
   const planosOrdenados = planos.estado === 'ok' ? ordenarPlanos(planos.dados) : [];
+  const comparacaoPlanos = compararPlanosContato(planosOrdenados);
   const itensLinha = linha.estado === 'ok' ? linha.itens : [];
   const casoDoPasso = detalhe.estado === 'ok' ? detalhe.dados.caso : null;
   const planoPendente = planosOrdenados.find((pl) => planoPedeDecisao(pl)) ?? null;
@@ -870,6 +872,16 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
                 </section>
               )}
 
+              <SimulacaoCaso
+                pedidoId={casoAtual.pedidoId}
+                daSessao={ehDadoRealDaSessao(casoAtual)}
+                aoAnunciar={aoAnunciar}
+                aoAplicada={() => {
+                  void recarregar();
+                  return carregarDetalhe(casoAtual.id, true);
+                }}
+              />
+
               <section className="op-operador" aria-labelledby="op-operador-t">
                 <h3 id="op-operador-t" className="op-aprovacao-t">
                   Operador
@@ -881,6 +893,52 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
                   <p className="meta">Nenhum plano de WhatsApp ou ligação para decidir.</p>
                 )}
                 <div id="op-planos" />
+                {comparacaoPlanos.length > 1 && (
+                  <section className="op-comparacao-planos" aria-labelledby="op-comparacao-planos-t">
+                    <div className="op-comparacao-planos-cab">
+                      <h4 id="op-comparacao-planos-t">Comparar planos pendentes</h4>
+                      <span className="pilula-sutil">sem recomendação automática</span>
+                    </div>
+                    <p className="meta">
+                      A tabela compara apenas canal, prazo, custo estimado e efeito real de aprovar. A decisão continua no painel de cada plano.
+                    </p>
+                    <div className="op-comparacao-scroll">
+                      <table className="op-tabela-comparacao">
+                        <thead>
+                          <tr>
+                            <th scope="col">Canal</th>
+                            <th scope="col">Custo estimado</th>
+                            <th scope="col">Decidir até</th>
+                            <th scope="col">Efeito de aprovar</th>
+                            <th scope="col">Painel</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {comparacaoPlanos.map((linhaComp) => (
+                            <tr key={linhaComp.planoId}>
+                              <th scope="row">{linhaComp.canal} <span className="meta num">v{linhaComp.versao}</span></th>
+                              <td className="num">{formatarBrl(linhaComp.custoEstimadoBrl)}</td>
+                              <td className="mono"><time dateTime={linhaComp.prazo}>{formatarMomento(linhaComp.prazo)}</time></td>
+                              <td>
+                                {linhaComp.efeitoAprovacao}
+                                <span className="meta op-comparacao-limite">{linhaComp.limite}</span>
+                              </td>
+                              <td>
+                                <button
+                                  type="button"
+                                  className="botao-sutil"
+                                  onClick={() => rolarAte(document.getElementById(`op-plano-${linhaComp.planoId}`))}
+                                >
+                                  Decidir
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </section>
+                )}
                 {planosOrdenados.map((pl) => (
                   <div key={`${pl.planoId}-${pl.versao}`} id={`op-plano-${pl.planoId}`}>
                     <PainelAprovacao

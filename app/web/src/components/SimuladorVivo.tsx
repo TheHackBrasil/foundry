@@ -49,6 +49,7 @@ export interface SimuladorVivoProps {
     res: { hipotese: CamposObservados; resultado: RespostaSimulacao } | null,
   ) => void;
   aoAplicarNaSessao?: (hipotese: CamposObservados) => Promise<void> | void;
+  aoAplicada?: () => Promise<void> | void;
   aoFechar?: () => void;
   aoAnunciar: (texto: string) => void;
 }
@@ -122,6 +123,7 @@ export function SimuladorVivo({
   daSessao,
   aoResultadoSimulacao,
   aoAplicarNaSessao,
+  aoAplicada,
   aoFechar,
   aoAnunciar,
 }: SimuladorVivoProps) {
@@ -163,6 +165,8 @@ export function SimuladorVivo({
   aoResultadoRef.current = aoResultadoSimulacao;
   const aoAnunciarRef = useRef(aoAnunciar);
   aoAnunciarRef.current = aoAnunciar;
+  const aoAplicadaRef = useRef(aoAplicada);
+  aoAplicadaRef.current = aoAplicada;
   const debounceMsRef = useRef(0);
 
   // Reinicia os campos quando o pedido ou a semente inicial muda.
@@ -322,6 +326,7 @@ export function SimuladorVivo({
           const texto = 'Cópia criada na sua sessão e atualização aplicada como planilha.';
           setFeedbackAplicar({ tipo: 'ok', texto });
           aoAnunciarRef.current(texto);
+          void aoAplicadaRef.current?.();
         } else {
           const texto =
             'Pedido de exemplo é somente leitura. Carregue exemplos na sua sessão para gravar esta atualização.';
@@ -338,6 +343,7 @@ export function SimuladorVivo({
           : 'Planilha enviada sem alterações adicionais (valores já registrados).';
       setFeedbackAplicar({ tipo: 'ok', texto });
       aoAnunciarRef.current(texto);
+      void aoAplicadaRef.current?.();
     } catch (err) {
       if (err instanceof ErroApi && err.status === 403 && aoAplicarNaSessao) {
         try {
@@ -345,6 +351,7 @@ export function SimuladorVivo({
           const texto = 'Cópia criada na sua sessão e atualização aplicada como planilha.';
           setFeedbackAplicar({ tipo: 'ok', texto });
           aoAnunciarRef.current(texto);
+          void aoAplicadaRef.current?.();
           return;
         } catch (errFork) {
           const msgFork =

@@ -25,6 +25,16 @@ export async function executarTool(ctx: ContextoTools, nome: string, argsBrutos:
   }
   const disponiveis = [...TOOLS_AGENTE, ...(ctx.toolsExtras ?? [])];
   const tool = disponiveis.find((t) => t.nome === nome);
+  // P1 da revisao: envio externo direto pelo assistente foi descontinuado.
+  // O nome continua interceptado porque modelos podem emitir a chamada por
+  // memoria de versoes anteriores; a resposta precisa ensinar o caminho seguro.
+  if (nome === 'enviar_notificacao') {
+    return erro(
+      'envio_direto_descontinuado',
+      'O assistente nao executa mais efeito externo. Use preparar_notificacao para montar o cartao; o envio so acontece depois da confirmacao humana no cartao de despacho.',
+      'Envio direto descontinuado; prepare o cartao para revisao humana',
+    );
+  }
   if (!tool) {
     return erro(
       'tool_desconhecida',

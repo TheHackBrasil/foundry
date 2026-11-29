@@ -31,6 +31,7 @@ import {
   type ViewSpecV2,
 } from '../shared/model.js';
 import { projetar } from '../shared/projection.js';
+import { validarCorrecaoExtracao } from '../shared/correcaoExtracao.js';
 import { metricasDosCasos, projetarCasos, tokenDoCaso } from '../shared/casos.js';
 import { projetarExcecoes } from '../shared/excecoes.js';
 import { estimarCusto } from '../shared/custo.js';
@@ -724,52 +725,238 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
     },
   );
 
-  // Notificacao deterministica direta (sem consumo de cota LLM): localiza a
-  // tarefa mais recente da parte e dispara/registra pela Nvoip na sessao.
-  app.post<{ Body: { pedidoId?: unknown; parte?: unknown; campo?: unknown } }>(
-    '/api/notificar',
-    { config: limiteEscrita },
-    async (req, reply) => {
-      const pedidoIdBruto = req.body?.pedidoId;
-      const parteBruta = req.body?.parte;
-      const campoBruto = req.body?.campo;
-      if (typeof pedidoIdBruto !== 'string' || !pedidoIdBruto.trim()) {
-        return reply.code(400).send({ erro: 'pedidoId obrigatório' });
+  // Notificacao deterministica direta (sem consumo de cota LLM). O ato
+  // humano vira primeiro um evento duravel de intencao; o efeito externo e o
+  // recibo acontecem depois do commit. Se o processo cair entre os dois, a
+  // repeticao conservadora responde pendencia incerta em vez de duplicar um
+  // transporte que nao oferece exactly-once universal.
+  app.post<{
+    Body: {
+      pedidoId?: unknown;
+      parte?: unknown;
+      campo?: unknown;
+      mensagem?: unknown;
+      versao?: unknown;
+      operacaoId?: unknown;
+    };
+  }>('/api/notificar', { config: limiteEscrita }, async (req, reply) => {
+    const pedidoIdBruto = req.body?.pedidoId;
+    const parteBruta = req.body?.parte;
+    const campoBruto = req.body?.campo;
+    const mensagemBruta = req.body?.mensagem;
+    const versaoBruta = req.body?.versao;
+    const operacaoBruta = req.body?.operacaoId;
+    if (typeof pedidoIdBruto !== 'string' || !pedidoIdBruto.trim()) {
+      return reply.code(400).send({ erro: 'pedidoId obrigatório' });
+    }
+    if (typeof parteBruta !== 'string' || !(PARTES as readonly string[]).includes(parteBruta)) {
+      return reply.code(400).send({ erro: `parte inválida; use uma das partes: ${PARTES.join(', ')}` });
+    }
+    if (campoBruto !== undefined && (typeof campoBruto !== 'string' || !(CAMPOS_VIGIADOS as readonly string[]).includes(campoBruto))) {
+      return reply.code(400).send({ erro: `campo inválido; use um dos campos: ${CAMPOS_VIGIADOS.join(', ')}` });
+    }
+    let mensagem: string | undefined;
+    if (mensagemBruta !== undefined) {
+      if (typeof mensagemBruta !== 'string' || !mensagemBruta.trim()) {
+        return reply.code(422).send({ erro: 'mensagem editada não pode ser vazia', codigo: 'mensagem_vazia' });
       }
-      if (typeof parteBruta !== 'string' || !(PARTES as readonly string[]).includes(parteBruta)) {
-        return reply.code(400).send({ erro: `parte inválida; use uma das partes: ${PARTES.join(', ')}` });
+      if (mensagemBruta.length > 300) {
+        return reply.code(422).send({ erro: 'mensagem editada excede 300 caracteres', codigo: 'mensagem_longa' });
       }
-      if (campoBruto !== undefined && (typeof campoBruto !== 'string' || !(CAMPOS_VIGIADOS as readonly string[]).includes(campoBruto))) {
-        return reply.code(400).send({ erro: `campo inválido; use um dos campos: ${CAMPOS_VIGIADOS.join(', ')}` });
+      if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/u.test(mensagemBruta)) {
+        return reply.code(422).send({ erro: 'mensagem editada contém caractere de controle', codigo: 'mensagem_invalida' });
       }
-      const pedidoId = pedidoIdBruto.trim();
-      const parte = parteBruta as Parte;
-      const campo = campoBruto as CampoVigiado | undefined;
+      mensagem = mensagemBruta;
+    }
+    if (versaoBruta !== undefined && (!Number.isInteger(versaoBruta) || (versaoBruta as number) < 0)) {
+      return reply.code(400).send({ erro: 'versao deve ser inteiro não negativo' });
+    }
+    if (
+      operacaoBruta !== undefined &&
+      (typeof operacaoBruta !== 'string' || !/^[A-Za-z0-9:_-]{8,80}$/.test(operacaoBruta))
+    ) {
+      return reply.code(400).send({ erro: 'operacaoId inválido' });
+    }
+    if (mensagem !== undefined && operacaoBruta === undefined) {
+      return reply.code(400).send({
+        erro: 'operacaoId obrigatório no envio de texto editado',
+        codigo: 'operacao_obrigatoria',
+      });
+    }
+    const pedidoId = pedidoIdBruto.trim();
+    const parte = parteBruta as Parte;
+    const campo = campoBruto as CampoVigiado | undefined;
+    const versao = versaoBruta as number | undefined;
+    const operacaoIdInformado = operacaoBruta as string | undefined;
 
-      exigirGravavel(req.workspace, 'enviar notificações');
-      const s = await storeDoPedido(store.paraWorkspace(req.workspace), pedidoId);
-      if (!s) return reply.code(404).send({ erro: 'pedido não encontrado' });
-      exigirGravavel(s.workspace, 'notificar sobre um pedido de exemplo');
-      await guarda.exigirEspaco();
+    exigirGravavel(req.workspace, 'enviar notificações');
+    const s = await storeDoPedido(store.paraWorkspace(req.workspace), pedidoId);
+    if (!s) return reply.code(404).send({ erro: 'pedido não encontrado' });
+    exigirGravavel(s.workspace, 'notificar sobre um pedido de exemplo');
+    await guarda.exigirEspaco();
 
-      const ev = await s.transaction(async (tx) => {
-        await tx.travarPedido(pedidoId);
-        const proj = projetar(await tx.eventosDoPedido(pedidoId));
-        const tarefa =
-          [...proj.tarefas].reverse().find((t) => t.parte === parte && (!campo || t.divergencia.campo === campo)) ?? null;
-        return notificarTarefa(tx, pedidoId, tarefa, { registrarSempre: true, parte });
+    const preparado = await s.transaction(async (tx) => {
+      await tx.travarPedido(pedidoId);
+      const eventos = await tx.eventosDoPedido(pedidoId);
+      const proj = projetar(eventos);
+      const operacaoId =
+        operacaoIdInformado ?? `srv-${randomUUID().replaceAll('-', '').slice(0, 24)}`;
+      // Impressão completa da operação: o operacaoId representa uma intenção
+      // humana específica (parte/campo/texto/versão), não uma chave solta.
+      // Reuso com carga divergente é conflito; retry da mesma carga é idempotente.
+      const mesmaCarga = (payload: Record<string, unknown>): boolean =>
+        payload['parte'] === parte &&
+        (payload['campo'] ?? undefined) === campo &&
+        payload['mensagem'] === (mensagem ?? payload['mensagem']) &&
+        (mensagem === undefined || payload['mensagem'] === mensagem) &&
+        (versao === undefined || payload['versaoObservada'] === undefined || payload['versaoObservada'] === versao);
+      const intencaoExistente = operacaoIdInformado
+        ? eventos.find((ev) => ev.tipo === 'notificacao_intencao' && ev.payload['operacaoId'] === operacaoId)
+        : undefined;
+      const resultadoExistente = operacaoIdInformado
+        ? [...eventos].reverse().find((ev) => {
+            if (ev.tipo !== 'notificacao') return false;
+            const n = ev.payload as unknown as Notificacao;
+            return n.operacaoId === operacaoId;
+          })
+        : undefined;
+      if (resultadoExistente) {
+        const carga = intencaoExistente?.payload ?? resultadoExistente.payload;
+        if (!mesmaCarga(carga)) {
+          return { tipo: 'conflitante' as const, versaoAtual: proj.totalEventos, operacaoId };
+        }
+        return { tipo: 'repetida' as const, ev: resultadoExistente, versaoAtual: proj.totalEventos, operacaoId };
+      }
+      const revogada = operacaoIdInformado
+        ? eventos.some((ev) => ev.tipo === 'notificacao_revogada' && ev.payload['operacaoId'] === operacaoId)
+        : false;
+      if (revogada) return { tipo: 'revogada' as const, versaoAtual: proj.totalEventos, operacaoId };
+      if (intencaoExistente) {
+        if (!mesmaCarga(intencaoExistente.payload)) {
+          return { tipo: 'conflitante' as const, versaoAtual: proj.totalEventos, operacaoId };
+        }
+        return { tipo: 'pendente_incerta' as const, versaoAtual: proj.totalEventos, operacaoId };
+      }
+      // Versao obsoleta: so conta mudanca factual posterior a decisao.
+      // Eventos 'mandato' sao registros do proprio comando humano (inclusive
+      // o que abriu este cartao), nunca alteracao de fatos do pedido —
+      // sem este recorte, o primeiro confirm apos a emissao ja caia em 409.
+      if (
+        versao !== undefined &&
+        versao !== proj.totalEventos &&
+        (versao > eventos.length || eventos.slice(versao).some((ev) => ev.tipo !== 'mandato'))
+      ) {
+        return { tipo: 'obsoleto' as const, versaoAtual: proj.totalEventos, operacaoId };
+      }
+      const tarefa =
+        [...proj.tarefas].reverse().find((t) => t.parte === parte && (!campo || t.divergencia.campo === campo)) ??
+        null;
+      const intencao = await tx.append(pedidoId, 'notificacao_intencao', {
+        operacaoId,
+        parte,
+        ...(campo ? { campo } : {}),
+        mensagem: mensagem ?? '',
+        versaoObservada: versao ?? proj.totalEventos,
+        estado: 'pendente',
+      });
+      return { tipo: 'pronta' as const, intencao, tarefa, versaoAtual: proj.totalEventos, operacaoId };
+    });
+
+    if (preparado.tipo === 'obsoleto') {
+      return reply.code(409).send({
+        erro: 'pedido mudou depois que o card foi aberto; recarregue antes de enviar',
+        codigo: 'versao_obsoleta',
+        versaoAtual: preparado.versaoAtual,
+      });
+    }
+    if (preparado.tipo === 'revogada') {
+      return reply.code(409).send({
+        erro: 'aprovação revogada; crie uma nova operação depois de revisar o texto',
+        codigo: 'aprovacao_revogada',
+        operacaoId: preparado.operacaoId,
+      });
+    }
+    if (preparado.tipo === 'pendente_incerta') {
+      return reply.code(409).send({
+        erro: 'execução anterior ficou pendente ou incerta; verifique o recibo no caso antes de qualquer nova tentativa',
+        codigo: 'execucao_pendente_incerta',
+        operacaoId: preparado.operacaoId,
+      });
+    }
+    if (preparado.tipo === 'conflitante') {
+      return reply.code(409).send({
+        erro: 'operacaoId já representa outra decisão (parte, campo, texto ou versão divergem); crie uma operação nova após revisar',
+        codigo: 'operacao_conflitante',
+        operacaoId: preparado.operacaoId,
+      });
+    }
+
+    let ev = preparado.tipo === 'repetida' ? preparado.ev : null;
+    if (preparado.tipo === 'pronta') {
+      canal.evento(preparado.intencao, s.workspace);
+      ev = await notificarTarefa(s, pedidoId, preparado.tarefa, {
+        registrarSempre: true,
+        parte,
+        mensagem,
+        operacaoId: preparado.operacaoId,
       });
       if (ev) canal.evento(ev, s.workspace);
-      const n = ev?.payload as unknown as Notificacao | undefined;
-      return reply.send({
-        pedidoId,
-        parte,
-        status: n?.status ?? 'nao_entregue',
-        ...(n?.motivo !== undefined ? { motivo: n.motivo } : {}),
-        ...(n?.canal !== undefined && n.canal !== null ? { canal: n.canal } : {}),
-        ...(n?.destino !== undefined && n.destino !== null ? { destino: n.destino } : {}),
-        ...(n?.mensagem ? { mensagem: n.mensagem } : {}),
+    }
+    const n = ev?.payload as unknown as Notificacao | undefined;
+    return reply.send({
+      pedidoId,
+      parte,
+      operacaoId: preparado.operacaoId,
+      status: n?.status ?? 'nao_entregue',
+      versao: preparado.versaoAtual,
+      repetida: preparado.tipo === 'repetida',
+      ...(n?.motivo !== undefined ? { motivo: n.motivo } : {}),
+      ...(n?.canal !== undefined && n.canal !== null ? { canal: n.canal } : {}),
+      ...(n?.destino !== undefined && n.destino !== null ? { destino: n.destino } : {}),
+      ...(n?.mensagem ? { mensagem: n.mensagem } : {}),
+    });
+  });
+
+  // Revoga uma intenção que ainda não produziu recibo. O caso normal e
+  // síncrono executa rápido demais para cancelamento posterior; este endpoint
+  // cobre falha entre intenção e recibo e impede retomada acidental.
+  app.post<{ Body: { pedidoId?: unknown; operacaoId?: unknown; motivo?: unknown } }>(
+    '/api/notificar/revogar',
+    { config: limiteEscrita },
+    async (req, reply) => {
+      const pedidoId = typeof req.body?.pedidoId === 'string' ? req.body.pedidoId.trim() : '';
+      const operacaoId = req.body?.operacaoId;
+      const motivo = typeof req.body?.motivo === 'string' ? req.body.motivo.slice(0, 300) : undefined;
+      if (!pedidoId) return reply.code(400).send({ erro: 'pedidoId obrigatório' });
+      if (typeof operacaoId !== 'string' || !/^[A-Za-z0-9:_-]{8,80}$/.test(operacaoId)) {
+        return reply.code(400).send({ erro: 'operacaoId inválido' });
+      }
+      exigirGravavel(req.workspace, 'revogar notificações');
+      const s = await storeDoPedido(store.paraWorkspace(req.workspace), pedidoId);
+      if (!s) return reply.code(404).send({ erro: 'pedido não encontrado' });
+      exigirGravavel(s.workspace, 'revogar notificação de exemplo');
+      const r = await s.transaction(async (tx) => {
+        await tx.travarPedido(pedidoId);
+        const eventos = await tx.eventosDoPedido(pedidoId);
+        const intencao = eventos.find((ev) => ev.tipo === 'notificacao_intencao' && ev.payload['operacaoId'] === operacaoId);
+        if (!intencao) return { tipo: 'ausente' as const };
+        const resultado = eventos.find((ev) => ev.tipo === 'notificacao' && (ev.payload as unknown as Notificacao).operacaoId === operacaoId);
+        if (resultado) return { tipo: 'executada' as const };
+        const anterior = eventos.find((ev) => ev.tipo === 'notificacao_revogada' && ev.payload['operacaoId'] === operacaoId);
+        if (anterior) return { tipo: 'repetida' as const, ev: anterior };
+        const ev = await tx.append(pedidoId, 'notificacao_revogada', {
+          operacaoId,
+          parte: intencao.payload['parte'],
+          ...(motivo ? { motivo } : {}),
+        });
+        return { tipo: 'revogada' as const, ev };
       });
+      if (r.tipo === 'ausente') return reply.code(404).send({ erro: 'intenção não encontrada' });
+      if (r.tipo === 'executada') {
+        return reply.code(409).send({ erro: 'execução já possui recibo; revogação não altera efeito externo', codigo: 'execucao_ja_registrada' });
+      }
+      if (r.tipo === 'revogada') canal.evento(r.ev, s.workspace);
+      return reply.send({ ok: true, operacaoId, repetida: r.tipo === 'repetida' });
     },
   );
 
@@ -957,7 +1144,7 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
   app.get('/api/revisao', async (req) => ({
     itens: await store.paraWorkspace(req.workspace).listarRevisao(),
   }));
-  app.post<{ Params: { id: string }; Body: { status?: string } }>(
+  app.post<{ Params: { id: string }; Body: { status?: string; camposCorrigidos?: unknown; versaoRevisao?: unknown; justificativa?: unknown } }>(
     '/api/revisao/:id/decisao',
     { config: limiteEscrita },
     async (req, reply) => {
@@ -975,7 +1162,33 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
       exigirGravavel(String(item['workspace_id']), 'decidir itens da fila de revisão de exemplo');
       if (status === 'aprovado') {
         await guarda.exigirEspaco();
-        const eventos = await aprovarRevisao(s, canal, id);
+        let correcaoValidada;
+        let metadadosCorrecao: { versaoRevisao: string; justificativa?: string } | undefined;
+        if (req.body?.camposCorrigidos !== undefined) {
+          const tsItem = item['ts'] instanceof Date ? item['ts'].toISOString() : typeof item['ts'] === 'string' ? item['ts'] : null;
+          if (typeof req.body.versaoRevisao !== 'string' || !req.body.versaoRevisao) {
+            return reply.code(400).send({ erro: 'versaoRevisao obrigatória para corrigir extração', codigo: 'versao_revisao_obrigatoria' });
+          }
+          if (!tsItem || req.body.versaoRevisao !== tsItem) {
+            return reply.code(409).send({ erro: 'item de revisão mudou; recarregue a fila antes de corrigir', codigo: 'versao_revisao_obsoleta' });
+          }
+          let justificativa: string | undefined;
+          if (req.body.justificativa !== undefined) {
+            if (typeof req.body.justificativa !== 'string' || req.body.justificativa.length > 500 || /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/u.test(req.body.justificativa)) {
+              return reply.code(422).send({ erro: 'justificativa inválida', codigo: 'justificativa_invalida' });
+            }
+            justificativa = req.body.justificativa.trim() || undefined;
+          }
+          const payload = item['payload'] as { campos?: unknown } | undefined;
+          const validada = validarCorrecaoExtracao(
+            req.body.camposCorrigidos,
+            (payload?.campos ?? {}) as CamposObservados,
+          );
+          if (!validada.ok) return reply.code(422).send({ erro: validada.erro, codigo: 'correcao_invalida' });
+          correcaoValidada = validada.correcao;
+          metadadosCorrecao = { versaoRevisao: req.body.versaoRevisao, ...(justificativa ? { justificativa } : {}) };
+        }
+        const eventos = await aprovarRevisao(s, canal, id, correcaoValidada, metadadosCorrecao);
         if (eventos === null) return reply.code(404).send({ erro: 'item não encontrado ou já decidido' });
         return { ok: true, eventos: eventos.length };
       }

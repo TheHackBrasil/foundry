@@ -25,6 +25,7 @@ export interface BlocoComparadorConflitoProps {
   projecao: ProjecaoPedido;
   focoAtivo: AlvoFocoGenUI | null;
   aoAlternarFoco: AoAlternarFoco;
+  aoExecutarComando?: (texto: string) => void;
 }
 
 export function BlocoComparadorConflito({
@@ -33,6 +34,7 @@ export function BlocoComparadorConflito({
   projecao,
   focoAtivo,
   aoAlternarFoco,
+  aoExecutarComando,
 }: BlocoComparadorConflitoProps) {
   const dadoA = lerValorFonte(projecao, bloco.fonteA, bloco.campo);
   const dadoB = lerValorFonte(projecao, bloco.fonteB, bloco.campo);
@@ -121,6 +123,37 @@ export function BlocoComparadorConflito({
           <strong>Regra factual:</strong> {bloco.notaRegra}
         </p>
       )}
+
+      <details className="comparador-decisao">
+        <summary>Encaminhamento assistido</summary>
+        <p className="meta">
+          A citação só destaca evidência; este bloco não decide nem aprova nada. As ações abaixo
+          pedem ao assistente um rascunho ou uma simulação. Destino, parte e texto final só valem
+          depois da revisão humana no cartão de despacho, que mostra o destinatário antes do envio.
+        </p>
+        {aoExecutarComando ? (
+          <div className="demo-acoes">
+            <button
+              type="button"
+              className="botao"
+              onClick={() =>
+                aoExecutarComando(`preparar notificação sobre ${bloco.campo}`)
+              }
+            >
+              Preparar rascunho de cobrança
+            </button>
+            <button
+              type="button"
+              className="botao-sutil"
+              onClick={() => aoExecutarComando(`simular impacto se ${bloco.campo} mudar`)}
+            >
+              Simular impacto
+            </button>
+          </div>
+        ) : (
+          <p className="dica">Ações indisponíveis neste contexto.</p>
+        )}
+      </details>
     </article>
   );
 }

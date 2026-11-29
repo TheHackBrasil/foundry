@@ -24,6 +24,25 @@ import {
   type PropostaMapeamento,
   type Sinal,
 } from '../shared/model.js';
+import type { CorrecaoExtracaoValidada, MetadadosCorrecaoRevisao, ReferenciaTrechoCorrecao } from '../shared/correcaoExtracao.js';
+
+// A fila guarda no máximo uma prévia, não offsets no arquivo original. A
+// referência auditável aponta esse escopo de forma explícita e carrega hash
+// do trecho disponível; nunca finge endereço linha/coluna que o domínio não tem.
+export function referenciaTrechoRevisao(payload: Record<string, unknown>): ReferenciaTrechoCorrecao {
+  const textoPreview = typeof payload['textoPreview'] === 'string' ? payload['textoPreview'] : null;
+  const amostraCsv = typeof payload['amostraCsv'] === 'string' ? payload['amostraCsv'] : null;
+  const [tipo, texto] = textoPreview ? (['textoPreview', textoPreview] as const) : amostraCsv ? (['amostraCsv', amostraCsv] as const) : [null, null] as const;
+  if (!tipo || texto === null || texto.length === 0) return { tipo: 'sem_trecho_enderecavel' };
+  return {
+    tipo,
+    escopo: 'preview_completo',
+    inicio: 0,
+    fim: texto.length,
+    totalCaracteres: texto.length,
+    hash: createHash('sha256').update(texto, 'utf8').digest('hex'),
+  };
+}
 import { avisarOperador } from './sinais-operador.js';
 import { camposPorFonte, docDataParaPayload } from '../shared/projection.js';
 import { cobrancaDaReferencia, solicitacaoDaReferencia } from './cobranca.js';
@@ -742,6 +761,8 @@ export async function aprovarRevisao(
   store: LedgerStore,
   canal: CanalSSE,
   id: number,
+  correcao?: CorrecaoExtracaoValidada,
+  metadadosCorrecao?: Omit<MetadadosCorrecaoRevisao, 'trecho'>,
 ): Promise<Evento[] | null> {
   const item = await store.buscarRevisao(id);
   if (!item || item['status'] !== 'pendente') return null;
@@ -772,12 +793,31 @@ export async function aprovarRevisao(
   const prometidoEm = tsItem instanceof Date ? tsItem.toISOString() : typeof tsItem === 'string' ? tsItem : null;
   const compromisso = baseCompromisso === null ? null : { ...baseCompromisso, prometidoEm };
   const confianca = (item['payload'] as { confianca?: unknown }).confianca;
+  const tsRevisao = item['ts'] instanceof Date ? item['ts'].toISOString() : String(item['ts'] ?? '');
+  const metadados = correcao
+    ? {
+        versaoRevisao: metadadosCorrecao?.versaoRevisao ?? tsRevisao,
+        ...(metadadosCorrecao?.justificativa ? { justificativa: metadadosCorrecao.justificativa } : {}),
+        trecho: referenciaTrechoRevisao(item['payload'] as Record<string, unknown>),
+      }
+    : null;
+  const dadosCorrigidos = correcao
+    ? {
+        ...p.dados,
+        correcaoExtracao: {
+          originais: correcao.originais,
+          alterados: correcao.alterados,
+          baseadoEm: 'payload da fila de revisão',
+          ...(metadados ? metadados : {}),
+        },
+      }
+    : p.dados;
   const doc: DocData = {
     fonte: p.fonte,
     docTipo: p.docTipo,
     pedidoId: p.pedidoId,
-    campos: p.campos,
-    dados: p.dados,
+    campos: correcao?.campos ?? p.campos,
+    dados: dadosCorrigidos,
     // Declaracao do operador guarda a confianca da extracao (A7, RF26).
     ...(ehDeclaracao && typeof confianca === 'number' && Number.isFinite(confianca) ? { confianca } : {}),
   };
@@ -786,6 +826,20 @@ export async function aprovarRevisao(
     await tx.travarPedido(doc.pedidoId);
     if (!(await tx.resolverRevisao(id, 'aprovado'))) return null;
     let gravados: Evento[];
+    const correcaoEvento = correcao
+      ? await tx.append(doc.pedidoId, 'revisao_corrigida', {
+          revisaoId: id,
+          fonte: doc.fonte,
+          docTipo: doc.docTipo,
+          originais: correcao.originais,
+          corrigidos: correcao.alterados.reduce<Record<string, unknown>>((acc, campo) => {
+            acc[campo] = correcao.campos[campo];
+            return acc;
+          }, {}),
+          alterados: correcao.alterados,
+          ...(metadados ? metadados : {}),
+        })
+      : null;
     if (compromisso !== null) {
       // RF4: promessa aprovada nao vira doc — vira compromisso da
       // contraparte com o prazo validado na hora da aprovacao.
@@ -814,6 +868,7 @@ export async function aprovarRevisao(
         }
       }
     }
+    if (correcaoEvento) gravados.push(correcaoEvento);
     // RF18: aprovar a declaracao de canal sem assinatura sinaliza o
     // operador, na mesma tx do status_declarado. Compromisso aprovado nao
     // gera sinal: nao ha doc nem reinicio de prazo, so o compromisso vigente.

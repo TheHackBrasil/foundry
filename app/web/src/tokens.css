@@ -23,6 +23,7 @@
   --change-bg: #ede5fe;
   --cord: #d7c5ea; /* corda lavanda: só fio gráfico sobre o monólito */
   --ok: #31693f;
+  --on-ok: #ffffff;
   --ok-bg: #dff3e2;
   --warn: #865812;
   --warn-bg: #fbebcf;
@@ -66,6 +67,7 @@
   --change-bg: #35294a;
   --cord: #d7c5ea;
   --ok: #95d7a2;
+  --on-ok: #0e1f1d;
   --ok-bg: #1c3422;
   --warn: #f0c374;
   --warn-bg: #3f2c10;

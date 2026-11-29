@@ -38,6 +38,9 @@ export type TipoEvento =
   | 'mandato'
   | 'sinal'
   | 'notificacao'
+  | 'notificacao_intencao'
+  | 'notificacao_revogada'
+  | 'revisao_corrigida'
   | 'caso_atribuido'
   | 'caso_resolvido'
   | 'caso_reaberto'
@@ -471,8 +474,35 @@ export interface Notificacao {
   canal: CanalContato | null;
   destino: string | null;
   mensagem: string;
+  // Presente quando o disparo partiu de um card editavel; permite tratar
+  // reenvio do mesmo ato humano como repeticao idempotente.
+  operacaoId?: string;
+  // Preenchido na projecao a partir do ts do evento; o payload gravado nao
+  // duplica o relogio do ledger.
+  em?: string;
   status: 'entregue' | 'nao_entregue';
   motivo?: 'desligado' | 'sem_parte' | 'sem_tarefa' | 'sem_contato' | 'canal_incompativel' | 'falha_envio';
+}
+
+// Ato humano duravel que autorizou o aviso editavel. Fica separado do
+// resultado porque o transporte externo nao oferece exactly-once universal:
+// uma queda entre intencao e recibo precisa ser visivel como pendente/incerta,
+// nao sumir nem virar sucesso.
+export interface IntencaoNotificacao {
+  operacaoId: string;
+  parte: Parte;
+  campo?: CampoVigiado;
+  mensagem: string;
+  versaoObservada: number;
+  estado: 'pendente' | 'executada' | 'revogada';
+  em?: string;
+}
+
+export interface RevogacaoNotificacao {
+  operacaoId: string;
+  parte?: Parte;
+  motivo?: string;
+  em?: string;
 }
 
 // Contrato de interface generativa (RF9): o servidor valida contra o schema
@@ -492,6 +522,7 @@ export const TIPOS_BLOCO_GENUI = [
   'linha_tempo_causal',
   'simulador_interativo',
   'cartoes_despacho',
+  'execucao_resultado',
   'matriz_focada',
   'checklist_papel',
 ] as const;
@@ -563,6 +594,24 @@ export type BlocoGenUI =
         mensagemSugerida: string;
         via: 'llm' | 'deterministico';
       }>;
+      // Mensagens A2UI 1.0 produzidas no servidor/shared a partir deste
+      // bloco. O renderer consome o envelope; não fabrica surface local.
+      a2ui?: {
+        catalogoId: string;
+        superficies: Array<{
+          surfaceId: string;
+          parte: Parte;
+          campo?: CampoVigiado;
+          operacaoId: string;
+          mensagens: Array<Record<string, unknown>>;
+        }>;
+      };
+    }
+  | {
+      id: string;
+      tipo: 'execucao_resultado';
+      titulo: string;
+      parte?: Parte;
     }
   | {
       id: string;
@@ -675,6 +724,8 @@ export interface ProjecaoPedido {
   // calculo de divergencias nem de tarefas.
   sinais: Sinal[];
   notificacoes: Notificacao[];
+  intencoesNotificacao: IntencaoNotificacao[];
+  revogacoesNotificacao: RevogacaoNotificacao[];
   totalEventos: number;
 }
 

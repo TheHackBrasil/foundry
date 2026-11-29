@@ -527,20 +527,6 @@
   padding-block-start: 0.25rem;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .mesa-sec-recolhivel > summary::before {
-    transition: none;
-  }
-  .demo-passos li,
-  .demo-resultado,
-  .mesa-sec-recolhivel[open] .mesa-sec,
-  .op-metricas-recolhivel[open] .op-metricas,
-  .op-custo-recolhivel[open] .op-custo {
-    animation: none;
-  }
-}
-
-
 /* A abertura do details é instantânea para teclado/leitor; o conteúdo ganha
    só um fade curto. Em redução de movimento a transição some. */
 .mesa-sec-recolhivel[open] .mesa-sec,
@@ -646,13 +632,17 @@
   display: inline-grid;
   place-items: center;
   background: var(--ok);
-  color: white;
+  color: var(--on-ok);
   font-size: 0.78rem;
 }
 
 .demo-corpo { display: grid; gap: 12px; min-width: 0; }
 .demo-corpo code { overflow-wrap: anywhere; }
 .demo-fatos { margin: 0; }
+.demo-tecnicas { margin: 0; }
+.demo-tecnicas > summary { cursor: pointer; color: var(--text2); font-size: var(--fs-meta); }
+.demo-tecnicas > summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
+.demo-tecnicas[open] > summary { margin-bottom: 8px; }
 .demo-proxima {
   display: flex;
   justify-content: space-between;
@@ -682,6 +672,20 @@
 }
 .demo-resultado h3 { margin: 0; font-size: 1rem; }
 .demo-resultado p { margin: 0; }
+
+
+@media (prefers-reduced-motion: reduce) {
+  .mesa-sec-recolhivel > summary::before {
+    transition: none;
+  }
+  .demo-passos li,
+  .demo-resultado,
+  .mesa-sec-recolhivel[open] .mesa-sec,
+  .op-metricas-recolhivel[open] .op-metricas,
+  .op-custo-recolhivel[open] .op-custo {
+    animation: none;
+  }
+}
 
 
 .resultados-controles {

@@ -147,11 +147,14 @@ export function DemoInterativa({
       )}
       {estado === 'ok' && cenario && (
         <div className="demo-corpo">
-          <dl className="op-fatos demo-fatos">
-            <div><dt>Namespace isolado</dt><dd><code>{sessao?.namespace ?? String(estadoInterno?.['namespace'] ?? cenario.estado.namespace ?? 'informado na sessão')}</code></dd></div>
-            {typeof estadoInterno?.['pedidoId'] === 'string' && <div><dt>Pedido sintético</dt><dd><code>{String(estadoInterno['pedidoId'])}</code></dd></div>}
-            {quota && <div><dt>Quota</dt><dd>{quota}</dd></div>}
-          </dl>
+          <details className="demo-tecnicas">
+            <summary>Detalhes técnicos</summary>
+            <dl className="op-fatos demo-fatos">
+              <div><dt>Namespace isolado</dt><dd><code>{sessao?.namespace ?? String(estadoInterno?.['namespace'] ?? cenario.estado.namespace ?? 'informado na sessão')}</code></dd></div>
+              {typeof estadoInterno?.['pedidoId'] === 'string' && <div><dt>Pedido sintético</dt><dd><code>{String(estadoInterno['pedidoId'])}</code></dd></div>}
+              {quota && <div><dt>Quota</dt><dd>{quota}</dd></div>}
+            </dl>
+          </details>
           <div className="demo-proxima">
             <strong>{rotuloProximaAcao(cenario.proximaAcao)}</strong>
             <div className="demo-acoes">

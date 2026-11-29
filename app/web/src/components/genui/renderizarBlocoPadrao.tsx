@@ -6,9 +6,11 @@ import type {
   Parte,
   ProjecaoPedido,
 } from '../../../../shared/model.ts';
+import type { OpcoesNotificarDireto } from '../../apiOps.ts';
 import { BlocoCartoesDespacho } from './BlocoCartoesDespacho.tsx';
 import { BlocoChecklistPapel } from './BlocoChecklistPapel.tsx';
 import { BlocoComparadorConflito } from './BlocoComparadorConflito.tsx';
+import { BlocoExecucaoResultado } from './BlocoExecucaoResultado.tsx';
 import { BlocoLinhaTempoCausal } from './BlocoLinhaTempoCausal.tsx';
 import { BlocoMatrizFocada } from './BlocoMatrizFocada.tsx';
 import { BlocoResumoCitado } from './BlocoResumoCitado.tsx';
@@ -23,11 +25,13 @@ export type BlocoPadrao = Exclude<
 
 export interface ContextoBlocoPadrao {
   projecao: ProjecaoPedido;
+  pedidoId: string;
   contatos: readonly Contato[];
   focoAtivo: AlvoFocoGenUI | null;
   aoAlternarFoco: AoAlternarFoco;
   aoSelecionarPapel: (papel: Parte) => void;
-  aoNotificar: (parte: Parte, campo?: CampoVigiado) => Promise<void>;
+  aoNotificar: (parte: Parte, campo?: CampoVigiado, opcoes?: OpcoesNotificarDireto) => Promise<void>;
+  aoExecutarComando?: (texto: string) => void;
   aoAbrirAgenda: (parte?: Parte) => void;
   aoAnunciar: (texto: string) => void;
 }
@@ -58,6 +62,7 @@ export function renderizarBlocoPadrao(
           projecao={ctx.projecao}
           focoAtivo={ctx.focoAtivo}
           aoAlternarFoco={ctx.aoAlternarFoco}
+          aoExecutarComando={ctx.aoExecutarComando}
         />
       );
 
@@ -84,6 +89,17 @@ export function renderizarBlocoPadrao(
           aoNotificar={ctx.aoNotificar}
           aoAbrirAgenda={ctx.aoAbrirAgenda}
           aoAnunciar={ctx.aoAnunciar}
+        />
+      );
+
+    case 'execucao_resultado':
+      return (
+        <BlocoExecucaoResultado
+          key={bloco.id}
+          bloco={bloco}
+          indice={indice}
+          projecao={ctx.projecao}
+          pedidoId={ctx.pedidoId}
         />
       );
 

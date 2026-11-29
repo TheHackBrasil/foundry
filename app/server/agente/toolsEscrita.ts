@@ -1,14 +1,14 @@
 // Tools de escrita do agente (spec 0009, RF8-RF10): rascunho deterministico
-// e escritas reais por notificarTarefa e pelo motor de propagacao, dentro
+// e escritas reais pelo motor de propagacao, dentro
 // de transacao e so sobre pedido gravavel da sessao. Pedido da seed volta
 // seed_somente_leitura estruturado — o GenUI do exemplo ainda compoe, e o
 // modelo explica o bloqueio sem quebrar o loop.
 
 import { divergenciasDaNovaFonte } from '../../shared/divergence.js';
-import { CANAIS_CONTATO, type CampoVigiado, type Divergencia, type Evento, type Notificacao, type Parte } from '../../shared/model.js';
+import { CANAIS_CONTATO, type CampoVigiado, type Divergencia, type Evento, type Parte } from '../../shared/model.js';
 import { camposPorFonte } from '../../shared/projection.js';
 import { propagarTodas } from '../../shared/rules.js';
-import { canalEntrega, notificarTarefa } from '../nvoip.js';
+import { canalEntrega } from '../nvoip.js';
 import { pedidoDaTool, recusaSeedSomenteLeitura } from './resolvedor.js';
 import type { ToolAgente } from './tipos.js';
 import {
@@ -43,7 +43,7 @@ export const TOOLS_ESCRITA: ToolAgente[] = [
       if ('falha' in r) return r.falha;
       const { pedidoId, projecao: proj } = r.resolvido;
       const tarefa = [...proj.tarefas].reverse().find((t) => t.parte === args.parte) ?? null;
-      // Mesmo contato que enviar_notificacao usaria (notificarTarefa).
+      // Mesmo contato que a confirmacao humana no cartao usaria (/api/notificar).
       const contato = await ctx.sessao.contatoDaParte(args.parte, CANAIS_CONTATO);
       const canalOk = contato !== null && canalEntrega(contato.canal);
       const podeEnviar = tarefa !== null && canalOk;
@@ -70,72 +70,7 @@ export const TOOLS_ESCRITA: ToolAgente[] = [
             ? `Sem tarefa aberta para ${ROTULO_PARTE[args.parte]} no pedido ${pedidoId.slice(-6)}`
             : `Rascunho para ${ROTULO_PARTE[args.parte]} pronto${canalOk ? '' : ' (sem canal de envio)'}`,
         pedidoIdResolvido: pedidoId,
-        blocosSugeridos: ['cartoes_despacho', 'checklist_papel'],
-      };
-    },
-  }),
-
-  definirTool<{ pedido?: string; parte: Parte }>({
-    nome: 'enviar_notificacao',
-    descricao:
-      'Envia de verdade o aviso da ultima tarefa do setor pela provedora configurada e grava o evento de notificacao no pedido. So funciona em pedido da sessao, nunca nos exemplos.',
-    schema: {
-      type: 'object',
-      properties: { ...PROP_PEDIDO, parte: { ...ENUM_PARTE, description: 'Setor a avisar' } },
-      required: ['parte'],
-    },
-    validar: (args) => {
-      const obj = exigirObjeto(args);
-      return { pedido: textoOpcional(obj, 'pedido'), parte: exigirParte(obj) };
-    },
-    executar: async (ctx, args) => {
-      const r = await pedidoDaTool(ctx, args.pedido);
-      if ('falha' in r) return r.falha;
-      const { pedidoId, workspaceId } = r.resolvido;
-      // A9: pedido do exemplo compartilhado e somente leitura para todos.
-      // A recusa carrega a parte pedida: o GenUI ainda monta os cartoes de
-      // despacho do exemplo para ilustrar o que seria enviado.
-      if (workspaceId === ctx.seedWs) {
-        return recusaSeedSomenteLeitura({ pedidoId, parte: args.parte, blocos: ['cartoes_despacho'] });
-      }
-      // Tarefa projetada fora do lock: textoParaTarefa (LLM) e o POST da
-      // provedora ja ocupam a transacao tempo demais para carregar tambem
-      // a leitura+projecao do pedido (a projecao resolvida ja veio da
-      // tool). A tx segura o lock so para a sequencia enviar->registrar.
-      const tarefa = [...r.resolvido.projecao.tarefas].reverse().find((t) => t.parte === args.parte) ?? null;
-      const exec = await ctx.sessao.transaction(async (tx) => {
-        await tx.travarPedido(pedidoId);
-        const ev = await notificarTarefa(tx, pedidoId, tarefa, { registrarSempre: true, parte: args.parte });
-        const n = ev?.payload as unknown as Notificacao | undefined;
-        const gravados: Evento[] = ev ? [ev] : [];
-        const evMandato = await tx.append(pedidoId, 'mandato', {
-          ator: 'workspace',
-          texto: (ctx.texto ?? '').slice(0, 500),
-          acao: 'notificar',
-          filtros: { parte: args.parte },
-          resultado: { status: n?.status ?? 'nao_entregue', ...(n?.motivo ? { motivo: n.motivo } : {}) },
-        });
-        gravados.push(evMandato);
-        return { n, gravados };
-      });
-      const n = exec.n;
-      return {
-        ok: true,
-        dados: {
-          pedidoId,
-          parte: args.parte,
-          status: n?.status ?? 'nao_entregue',
-          ...(n?.motivo !== undefined ? { motivo: n.motivo } : {}),
-          ...(n?.canal !== undefined && n.canal !== null ? { canal: n.canal } : {}),
-          ...(n?.mensagem ? { mensagem: n.mensagem } : {}),
-        },
-        resumo:
-          n?.status === 'entregue'
-            ? `Aviso entregue para ${ROTULO_PARTE[args.parte]}${n.canal ? ` por ${n.canal}` : ''}`
-            : `Aviso não entregue para ${ROTULO_PARTE[args.parte]}${n?.motivo ? ` (${n.motivo})` : ''}`,
-        pedidoIdResolvido: pedidoId,
-        blocosSugeridos: ['cartoes_despacho', 'checklist_papel'],
-        eventos: exec.gravados,
+        blocosSugeridos: ['cartoes_despacho', 'execucao_resultado', 'checklist_papel'],
       };
     },
   }),

@@ -31,7 +31,7 @@ export const ORDEM_ETAPAS_DEMO = [
 export type EtapaDemoRotulo = (typeof ORDEM_ETAPAS_DEMO)[number];
 
 export const ROTULO_ETAPA_DEMO: Record<EtapaDemoRotulo, string> = {
-  cobranca: 'Enviar cobrança sintética pelo SMTP local',
+  cobranca: 'Enviar cobrança sintética',
   resposta_insuficiente: 'Receber promessa sem posição e abrir revisão',
   retorno_prometido: 'Avançar o relógio da demo e receber o retorno',
   revisao: 'Descartar a promessa superada e aprovar a posição recebida',

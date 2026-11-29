@@ -89,6 +89,8 @@ const projecao: ProjecaoPedido = {
     },
   ],
   notificacoes: [],
+  intencoesNotificacao: [],
+  revogacoesNotificacao: [],
   totalEventos: 7,
 };
 
