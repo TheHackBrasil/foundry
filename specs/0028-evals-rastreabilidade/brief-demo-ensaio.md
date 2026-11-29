@@ -94,3 +94,38 @@ checar se o outro Devin está testando e registrar que a checagem foi feita.
 Reportar commits, arquivos, contrato final da fixture, comandos com cwd e
 exit code, modo de execução observado, evidências e limitações. Não marcar a
 spec 0028 como concluída.
+
+## Decisões da frente
+
+- D-DE-01 (fixture): a montagem usa só a fronteira real do produto:
+  `POST /api/demo/sessoes` (namespace `demo-*` válido), `POST /api/ingest`
+  com a planilha CSV sintética e `PUT /api/contatos`. Os dois casos abrem
+  pelo tick real de pendências; nada escreve no store por fora. Para o
+  tick abrir em segundos, a instância dedicada sobe com
+  `PENDENCIA_TICK_MS=3000` e `PENDENCIA_HORAS=0.001`, valores declarados no
+  manifesto e sem efeito fora desta execução.
+- D-DE-02 (infra): Postgres dedicado em container, volume e projeto
+  próprios (`foundry-pg-demo-ensaio`, `foundry-demo-ensaio`), porta livre
+  em 5560+. O gate de prontidão é sonda TCP, não `docker exec`: nesta
+  máquina /tmp (tmpfs compartilhada) lota e o exec falha, embora o Postgres
+  aceite conexão. `parar` nunca toca processo ou banco alheio.
+- D-DE-03 (percurso): a pausa/retomada/revogação roda num segundo mandato
+  de vigência futura curta (`segundosAteInicio: 45`). Determinístico: a
+  intenção `aguardando` só é revalidada depois de `retomarEm`; com o
+  mandato já revogado ela vira `cancelado` (`mandato_revogado`) com zero
+  efeito. Vigor longo adiaria o cancelamento pelo mesmo motivo.
+- D-DE-04 (dedupe): o mandato de pausa embute a deduplicação entre
+  mandatos: seu primeiro alvo repete o alvo 1 do mandato principal e
+  gera `vinculo` (`estadoOrigem: aceito`) em vez de segundo transporte.
+- D-DE-05 (credencial): `OPERADOR_APROVADOR_TOKEN=demo-ensaio-aprovador` é
+  credencial de ensaio declarada não secreta (mínimo de 16 caracteres
+  exigido por `bearerConfere`). Existe só na instância local descartável.
+- D-DE-06 (evidência): a saída estruturada do percurso é efêmera
+  (`app/harness/demo-mandatos/.local/ensaio-*.json`, fora do git);
+  `evidencias-demo.md` registra os valores observados da execução e como
+  regenerar.
+- D-DE-07 (checagem de concorrência): antes da suíte ampla, conferido que
+  o outro Devin estava testando (`foundry-wt-mandatos-autonomia` e
+  `foundry-wt-costuras-harness` com vitest em execução). A suíte desta
+  frente rodou no worktree próprio com `--maxWorkers=1`, sem interferência
+  nos processos alheios.
