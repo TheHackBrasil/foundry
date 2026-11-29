@@ -9,6 +9,7 @@ Commits da landing a publicar sobre `origin/main`:
 - `9f98bfe` sitemap publico da landing
 - `bd109ad` rotulo `Demonstracao local` no rodape
 - `b03422e` descricao honesta do WhatsApp em sandbox Twilio
+- `e4dfd14` limite explicito do WhatsApp ao ambiente de demonstracao
 
 O merge `af13efe` trouxe trabalho humano de produto ja existente em `origin/main`.
 Nao reverter esse merge: isso removeria codigo de produto que nao pertence ao lote da landing.
@@ -21,7 +22,7 @@ como rollback: ambos apagariam ou ignorariam trabalho humano posterior de produt
 Na branch de trabalho, sem reescrever historia:
 
 ```sh
-git revert --no-commit b03422e bd109ad 9f98bfe 3a14e88 331e8e3 1e8c65c d20817a
+git revert --no-commit e4dfd14 b03422e bd109ad 9f98bfe 3a14e88 331e8e3 1e8c65c d20817a
 git commit -m "revert: rollback lote landing exp04 canais seo"
 git push origin HEAD:main
 ```
