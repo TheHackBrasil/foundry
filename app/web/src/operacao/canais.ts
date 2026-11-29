@@ -8,6 +8,7 @@
 import type { Contato, Parte } from '../../../shared/model.ts';
 import type { ItemLinhaTempo, PlanoContatoProjetado } from '../../../shared/casos.ts';
 import { propagar } from '../../../shared/rules.ts';
+import { rotuloParte } from '../format.ts';
 import type { CasoLista } from './dominio.ts';
 import { mascararTelefone } from './operador.ts';
 
@@ -168,4 +169,17 @@ export function dicaDoCanal(c: CanalDoCaso, preferido?: string, derivada = false
   if (preferido === c.canal) partes.push('o operador começa por aqui');
   else if (derivada) partes.push('contato cadastrado na agenda — a política decide na hora');
   return partes.join(' — ');
+}
+
+// Estado vazio por origem do dado. A faixa derivada só sabe da agenda:
+// "nenhum contato usável". A do servidor sabe da disponibilidade: diz
+// "nenhum canal disponível" e aponta os motivos — nunca promete escalada,
+// porque a rota não a executa.
+export function textoFaixaVazia(canais: CanaisDoCaso, derivada: boolean): string {
+  const parte = rotuloParte(canais.parte);
+  if (derivada) return `a agenda não tem contato usável da parte ${parte}.`;
+  const soSemContato = canais.canais.every((c) => c.disponivel || c.motivo === 'sem_contato');
+  return soSemContato
+    ? `a parte ${parte} não tem canal disponível: nenhum contato cadastrado serve para o operador.`
+    : `a parte ${parte} não tem canal disponível — o motivo está em cada canal.`;
 }

@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { ResumoOperador } from './api.ts';
-import { briefingTemConteudo, comporSlidesBriefing, dataLonga, haQuanto } from './briefing.ts';
+import { briefingTemConteudo, comporSlidesBriefing, dataLonga, haQuanto, rotuloEscopo } from './briefing.ts';
 import { narrarDecisao, rotuloMotivoEscalada } from './operador.ts';
 
 const resumoBase = (extra: Partial<ResumoOperador> = {}): ResumoOperador => ({
@@ -120,6 +120,27 @@ describe('comporSlidesBriefing', () => {
     ]) {
       expect(JSON.stringify(comporSlidesBriefing(r))).not.toMatch(/undefined|NaN/);
     }
+  });
+
+  it('escopo declarado aparece na capa; sem o campo, nada é afirmado', () => {
+    // Contrato 0032: o servidor manda o rótulo da fronteira (trilha legada,
+    // mandatos fora); a capa o exibe verbatim em vez de somar os mundos.
+    const comEscopo = comporSlidesBriefing(
+      resumoBase({
+        escopo: {
+          cobertura: 'trilha_operador_legada',
+          excluidos: ['mandatos'],
+          rotulo: 'Cobrança tradicional do período; decisões e efeitos de mandato ficam fora destas contagens.',
+        },
+      }),
+    ).find((s) => s.tipo === 'capa');
+    expect(comEscopo?.texto).toBe(
+      'Cobrança tradicional do período; decisões e efeitos de mandato ficam fora destas contagens.',
+    );
+
+    const semEscopo = comporSlidesBriefing(resumoBase()).find((s) => s.tipo === 'capa');
+    expect(semEscopo?.texto).toBeUndefined();
+    expect(rotuloEscopo(resumoBase({ escopo: { cobertura: 'x', excluidos: [], rotulo: '  ' } }))).toBeUndefined();
   });
 
   it('títulos e ajudas usam plural real, sem "(s)"', () => {

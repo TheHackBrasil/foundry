@@ -28,7 +28,8 @@ import {
 } from '../format.ts';
 import { usePresencaAnimada } from '../usePresencaAnimada.ts';
 import { useFocoInicialDialogo } from '../useFocoInicialDialogo.ts';
-import { EvidenciaHash } from '../operacao/LinhaTempoCaso.tsx';
+import { EvidenciaBotao, EvidenciaHash } from '../operacao/LinhaTempoCaso.tsx';
+import { obterEvidenciaRevisao } from '../operacao/api.ts';
 import { IconeConfere, IconeDiverge, IconeErro, IconeFechar, IconeOk } from './icones.tsx';
 
 // Quem chamou a revisão (spec 0019, RF16): o caso/pedido em contexto sobe na
@@ -68,6 +69,20 @@ export function particionarRevisao(
 // O que a decisão faz de verdade, por tipo de item — a consequência real que
 // já está no pipeline, não um botão cenográfico.
 export function consequenciaRevisao(item: ItemRevisao): { aprovar: string; descartar: string } {
+  // Comprovante (contrato 0032): a decisão humana grava o veredito no
+  // pedido — nunca promove o documento nem a leitura. Sem pedido
+  // vinculado o item resolve a fila sem evento, e o texto diz isso.
+  if (item.origem === 'comprovante') {
+    const vinculado = Boolean(item.payload?.['pedidoId']);
+    return {
+      aprovar: vinculado
+        ? 'Registra o veredito "comprovante aceito" no pedido; a leitura não muda.'
+        : 'Resolve o item na fila; sem pedido vinculado o veredito não é gravado.',
+      descartar: vinculado
+        ? 'Registra o veredito "comprovante descartado" no pedido; a leitura não muda.'
+        : 'Tira o item da fila; sem pedido vinculado nenhum veredito é gravado.',
+    };
+  }
   if (item.proposta) {
     return {
       aprovar: 'Roda a planilha pelo mapeamento proposto e salva o template do remetente.',
@@ -121,6 +136,13 @@ const ROTULO_MOTIVO = new Map<string, string>([
   ['fonte_invalida', 'Fonte fora do canal do operador'],
   ['data_referencia_invalida', 'Data de referência da declaração inválida'],
   ['resposta_baixa_confianca', 'Resposta lida com confiança baixa'],
+  // Motivos da leitura de comprovante por visão (contrato 0032, RF3/RF8).
+  ['comprovante_visao_desligada', 'Comprovante sem leitura por visão nesta instalação'],
+  ['comprovante_sem_permissao', 'Leitura do comprovante não autorizada pela política'],
+  ['comprovante_nao_lido', 'Comprovante recebido sem leitura concluída'],
+  ['comprovante_sem_pedido', 'Comprovante sem pedido correspondente no registro'],
+  ['documento_diverge', 'Comprovante diverge da declaração da transportadora'],
+  ['leitura_inconclusiva', 'Leitura do comprovante inconclusiva'],
 ]);
 
 export function rotuloMotivo(codigo: string): string {
@@ -134,6 +156,7 @@ function rotuloCampoMapeado(campo: string): string {
 }
 
 function rotuloOrigem(origem: string): string {
+  if (origem === 'comprovante') return 'comprovante de entrega';
   if (FONTES_SET.has(origem)) return rotuloFonte(origem as FonteDocumento);
   return origem;
 }
@@ -447,6 +470,11 @@ export function DrawerRevisao({
     const arquivo = lerString(p, 'arquivo');
     const planilha = lerString(p, 'planilha');
     const pedidoId = lerString(p, 'pedidoId');
+    // Comprovante (contrato 0032): o item traz docId — hash da evidência
+    // guardada — e o documento abre pela rota da própria revisão, que isola
+    // por workspace. Com casoId no payload a rota do caso também vale;
+    // preferir a da revisão mantém o item como fonte do fato.
+    const docId = lerString(p, 'docId');
     const textoPreview = lerString(p, 'textoPreview');
     const declarada = lerDeclarada(p);
     const amostraCsv = lerString(p, 'amostraCsv');
@@ -774,6 +802,16 @@ export function DrawerRevisao({
                     A mensagem tenta dar ordens ao sistema. Leia com cuidado antes de aprovar.
                   </p>
                 )}
+              </div>
+            )}
+            {docId && (
+              <div style={{ display: 'grid', gap: '0.3125rem' }}>
+                <span className="meta">Documento do comprovante</span>
+                <EvidenciaBotao
+                  obter={() => obterEvidenciaRevisao(item.id)}
+                  rotulo="documento do comprovante"
+                  hash={docId}
+                />
               </div>
             )}
             {textoPreview && (

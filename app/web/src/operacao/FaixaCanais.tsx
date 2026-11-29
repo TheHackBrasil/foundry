@@ -13,7 +13,7 @@
 import { useState, type ReactElement } from 'react';
 import { rotuloParte } from '../format.ts';
 import type { CanaisDoCaso } from './canais.ts';
-import { dicaDoCanal, ROTULO_CANAL } from './canais.ts';
+import { dicaDoCanal, textoFaixaVazia, ROTULO_CANAL } from './canais.ts';
 import { IconeChat, IconeEnvelope, IconePortal, IconeTelefone } from './icones.tsx';
 
 const ICONE_DO_CANAL: Record<string, () => ReactElement> = {
@@ -74,11 +74,7 @@ export function FaixaCanais({ canais, derivada = false }: FaixaCanaisProps) {
         </p>
       )}
       {nenhumUsavel && (
-        <span className="meta op-canais-vazio">
-          {derivada
-            ? `a agenda não tem contato usável da parte ${rotuloParte(canais.parte)}.`
-            : `a parte ${rotuloParte(canais.parte)} não tem canal usável — o operador escala direto para você.`}
-        </span>
+        <span className="meta op-canais-vazio">{textoFaixaVazia(canais, derivada)}</span>
       )}
     </div>
   );
