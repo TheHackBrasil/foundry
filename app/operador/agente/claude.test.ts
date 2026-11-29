@@ -3,19 +3,29 @@ import { describe, expect, it } from 'vitest';
 import {
   contemDadoPessoal,
   criarClienteClaude,
+  criarClienteEstruturadoDoEnv,
+  criarClienteOpenAI,
   erroDaChamada,
   estimarCustoBrl,
   lerResposta,
+  lerRespostaOpenAI,
   lerUso,
+  lerUsoOpenAI,
   PRECOS_ESTIMADOS_PADRAO,
   MODELO_AGENTE_PADRAO,
   MODELO_EXTRACAO_PADRAO,
   montarRequisicao,
+  montarRequisicaoOpenAI,
+  portaOpenAI,
+  schemaEstritoOpenAI,
   redigirMensagem,
   REGRA_EVIDENCIA,
   sanearResumo,
   sanearTexto,
+  type ParamsMensagemOpenAI,
   type PortaMensagensClaude,
+  type PortaMensagensOpenAI,
+  type RespostaOpenAI,
   type PedidoEstruturado,
   type RespostaClaude,
   type ResumoCaso,
@@ -375,5 +385,282 @@ describe('custo estimado (RF9, A7)', () => {
     const haiku = lerUso(resposta({ model: MODELO_EXTRACAO_PADRAO, usage: { input_tokens: 2_000, output_tokens: 300 } }));
     expect(haiku?.custoEstimadoBrl).toBeGreaterThan(0);
     expect(haiku?.custoEstimadoBrl).toBeLessThan(0.01);
+  });
+});
+
+
+type ParamsOpenAI = ParamsMensagemOpenAI;
+
+function respostaOpenAI(valor: unknown, extra: Partial<RespostaOpenAI> = {}): RespostaOpenAI {
+  return {
+    model: 'gpt-teste',
+    choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(valor), refusal: null } }],
+    ...extra,
+  };
+}
+
+function portaOpenAIFalsa(fila: Array<RespostaOpenAI | Error>): { porta: PortaMensagensOpenAI; chamadas: ParamsOpenAI[] } {
+  const chamadas: ParamsOpenAI[] = [];
+  return {
+    chamadas,
+    porta: {
+      async create(params) {
+        chamadas.push(params);
+        const r = fila.shift();
+        if (!r) throw new Error('fila vazia');
+        if (r instanceof Error) throw r;
+        return r;
+      },
+    },
+  };
+}
+
+function clienteOpenAI(fila: Array<RespostaOpenAI | Error>) {
+  const f = portaOpenAIFalsa(fila);
+  const cfg = { url: 'http://openai.test/v1/chat/completions', chave: 'sk-teste-openai', modelo: 'gpt-teste', timeoutMs: 50 };
+  return { ...f, cfg, cliente: criarClienteOpenAI({ cfg, porta: f.porta }) };
+}
+
+describe('OpenAI estruturado do operador', () => {
+  const schemaComOpcional = {
+    type: 'object',
+    properties: {
+      fixo: { type: 'string' },
+      opcional: { type: 'string', enum: ['x'] },
+    },
+    required: ['fixo'],
+    additionalProperties: false,
+  };
+
+  it('monta response_format strict sem parametros de Anthropic e torna opcional nullable', () => {
+    const p = montarRequisicaoOpenAI('gpt-teste', { ...pedidoBase, schema: schemaComOpcional, esforco: 'low', maxTokens: 123 });
+    expect(p.model).toBe('gpt-teste');
+    expect(p.max_completion_tokens).toBe(123);
+    expect(p.reasoning_effort).toBe('low');
+    expect(p.response_format).toEqual({
+      type: 'json_schema',
+      json_schema: { name: 'resultado_operador', strict: true, schema: schemaEstritoOpenAI(schemaComOpcional) },
+    });
+    const schema = p.response_format.json_schema.schema as { required: string[]; additionalProperties: boolean; properties: Record<string, { type?: unknown; enum?: unknown[] }> };
+    expect(schema.required).toEqual(['fixo', 'opcional']);
+    expect(schema.additionalProperties).toBe(false);
+    expect(schema.properties['opcional']?.type).toEqual(['string', 'null']);
+    expect(schema.properties['opcional']?.enum).toEqual(['x', null]);
+    expect(montarRequisicaoOpenAI('gpt-teste', { ...pedidoBase, schema: schemaComOpcional, esforco: 'medium' })).not.toHaveProperty('reasoning_effort');
+    expect(p).not.toHaveProperty('output_config');
+    expect(p).not.toHaveProperty('fallbacks');
+    expect(p).not.toHaveProperty('temperature');
+  });
+
+  it('opcional null do wire strict volta a ser ausencia antes da validacao de dominio', async () => {
+    const schemaAninhado = {
+      type: 'object',
+      properties: {
+        fixo: { type: 'string' },
+        detalhe: {
+          type: 'object',
+          properties: { obrigatorio: { type: 'string' }, interno: { type: 'string' } },
+          required: ['obrigatorio'],
+          additionalProperties: false,
+        },
+      },
+      required: ['fixo'],
+      additionalProperties: false,
+    };
+    const { cliente: c } = clienteOpenAI([respostaOpenAI({ fixo: 'ok', opcional: null })]);
+    const r = await c.gerarEstruturado({ ...pedidoBase, schema: schemaComOpcional });
+    expect(r).toEqual({ ok: true, valor: { fixo: 'ok' }, modelo: 'gpt-teste' });
+
+    const aninhado = clienteOpenAI([respostaOpenAI({ fixo: 'ok', detalhe: { obrigatorio: 'x', interno: null } })]);
+    const rAninhado = await aninhado.cliente.gerarEstruturado({ ...pedidoBase, schema: schemaAninhado });
+    expect(rAninhado).toEqual({ ok: true, valor: { fixo: 'ok', detalhe: { obrigatorio: 'x' } }, modelo: 'gpt-teste' });
+  });
+
+  it('com as duas credenciais presentes a fabrica usa OpenAI e nao chama Anthropic', async () => {
+    const openai = portaOpenAIFalsa([respostaOpenAI({ ok: true })]);
+    let chamadasAnthropic = 0;
+    const portaAnthropicContada: PortaMensagensClaude = {
+      async create() {
+        chamadasAnthropic++;
+        return json({ ok: true });
+      },
+    };
+    const c = criarClienteEstruturadoDoEnv(
+      {
+        LLM_API_URL: 'http://openai.test/chat',
+        LLM_API_KEY: 'openai-teste',
+        LLM_MODEL: 'gpt-central',
+        ANTHROPIC_API_KEY: 'anthropic-teste',
+      },
+      'extracao',
+      { portaOpenAI: openai.porta, portaAnthropic: portaAnthropicContada },
+    );
+    expect(c.disponibilidade).toEqual({ disponivel: true, modelo: 'gpt-central' });
+    expect((await c.gerarEstruturado(pedidoBase)).ok).toBe(true);
+    expect(openai.chamadas).toHaveLength(1);
+    expect(chamadasAnthropic).toBe(0);
+  });
+
+  it('Anthropic so entra por opt-in explicito e nao ha fallback automatico', async () => {
+    let chamadasAnthropic = 0;
+    const portaAnthropicContada: PortaMensagensClaude = {
+      async create() {
+        chamadasAnthropic++;
+        return json({ ok: true });
+      },
+    };
+    const openai = portaOpenAIFalsa([respostaOpenAI({ ok: true })]);
+    const base = {
+      LLM_API_URL: 'http://openai.test/chat',
+      LLM_API_KEY: 'openai-teste',
+      LLM_MODEL: 'gpt-central',
+      OPERADOR_LLM_PROVIDER: 'anthropic',
+    };
+    const c = criarClienteEstruturadoDoEnv({ ...base, ANTHROPIC_API_KEY: 'anthropic-teste' }, 'extracao', {
+      portaOpenAI: openai.porta,
+      portaAnthropic: portaAnthropicContada,
+    });
+    expect((await c.gerarEstruturado(pedidoBase)).ok).toBe(true);
+    expect(chamadasAnthropic).toBe(1);
+    expect(openai.chamadas).toHaveLength(0);
+
+    const semAnthropic = criarClienteEstruturadoDoEnv(base, 'extracao', { portaOpenAI: openai.porta, portaAnthropic: portaAnthropicContada });
+    expect(semAnthropic.disponibilidade).toEqual({ disponivel: false, motivo: 'sem_chave' });
+    expect((await semAnthropic.gerarEstruturado(pedidoBase)).ok).toBe(false);
+    expect(openai.chamadas).toHaveLength(0);
+
+    const semOpenAI = criarClienteEstruturadoDoEnv({ ANTHROPIC_API_KEY: 'anthropic-teste' }, 'extracao', {
+      portaOpenAI: openai.porta,
+      portaAnthropic: portaAnthropicContada,
+    });
+    expect(semOpenAI.disponibilidade).toEqual({ disponivel: false, motivo: 'sem_url' });
+    expect((await semOpenAI.gerarEstruturado(pedidoBase)).ok).toBe(false);
+    expect(chamadasAnthropic).toBe(1);
+  });
+
+  it('provider invalido ou endpoint Anthropic na configuracao OpenAI falham sem rede', async () => {
+    const f = portaOpenAIFalsa([respostaOpenAI({ ok: true })]);
+    const invalido = criarClienteEstruturadoDoEnv(
+      { OPERADOR_LLM_PROVIDER: 'gemini', LLM_API_URL: 'http://openai.test/chat', LLM_API_KEY: 'x' },
+      'extracao',
+      { portaOpenAI: f.porta },
+    );
+    expect(invalido.disponibilidade).toEqual({ disponivel: false, motivo: 'provider_invalido' });
+    const cruzado = criarClienteEstruturadoDoEnv(
+      { LLM_API_URL: 'https://api.anthropic.com/v1/messages', LLM_API_KEY: 'x' },
+      'extracao',
+      { portaOpenAI: f.porta },
+    );
+    expect(cruzado.disponibilidade).toEqual({ disponivel: false, motivo: 'endpoint_incompativel' });
+    expect((await cruzado.gerarEstruturado(pedidoBase)).ok).toBe(false);
+    expect(f.chamadas).toHaveLength(0);
+  });
+
+  it('recusa, truncamento, JSON invalido e modelo ausente nao viram sucesso', () => {
+    expect(lerRespostaOpenAI(respostaOpenAI({}, { choices: [{ finish_reason: 'stop', message: { content: '', refusal: 'não posso' } }] }))).toEqual({
+      ok: false,
+      erro: { tipo: 'recusa', motivo: 'recusa_modelo', categoria: null },
+    });
+    expect(lerRespostaOpenAI(respostaOpenAI({}, { choices: [{ finish_reason: 'length', message: { content: '{"a":', refusal: null } }] }))).toEqual({
+      ok: false,
+      erro: { tipo: 'invalido', motivo: 'saida_truncada' },
+    });
+    expect(lerRespostaOpenAI(respostaOpenAI({}, { choices: [{ finish_reason: 'stop', message: { content: 'não json', refusal: null } }] }))).toEqual({
+      ok: false,
+      erro: { tipo: 'invalido', motivo: 'json_invalido' },
+    });
+    expect(lerRespostaOpenAI({ ...respostaOpenAI({ ok: true }), model: undefined })).toEqual({
+      ok: false,
+      erro: { tipo: 'invalido', motivo: 'modelo_ausente' },
+    });
+  });
+
+  it('usage OpenAI mede tokens e cache, mas custo fica desconhecido sem tabela propria', () => {
+    const uso = lerUsoOpenAI({
+      model: 'gpt-teste',
+      usage: {
+        prompt_tokens: 100,
+        completion_tokens: 20,
+        total_tokens: 120,
+        prompt_tokens_details: { cached_tokens: 30, cache_write_tokens: 10 },
+      },
+    });
+    expect(uso).toEqual({
+      modelo: 'gpt-teste',
+      tokensEntrada: 100,
+      tokensSaida: 20,
+      tokensEscritaCache: 10,
+      tokensLeituraCache: 30,
+      custoEstimadoBrl: null,
+      metodo: 'estimativa',
+    });
+  });
+
+  it('timeout e cancelamento abortam a chamada real da porta sem rede externa', async () => {
+    const esperandoAbort: typeof fetch = ((_url: unknown, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(init.signal?.reason ?? new Error('abort')));
+      })) as typeof fetch;
+    const cfg = { url: 'http://openai.test/chat', chave: 'sk-teste-openai', modelo: 'gpt-teste', timeoutMs: 5 };
+    const c = criarClienteOpenAI({ cfg, porta: portaOpenAI(cfg, { fetch: esperandoAbort }) });
+    const timeout = await c.gerarEstruturado(pedidoBase);
+    expect(timeout).toEqual({ ok: false, erro: { tipo: 'indisponivel', motivo: 'timeout' } });
+
+    const controlador = new AbortController();
+    const c2 = criarClienteOpenAI({ cfg: { ...cfg, timeoutMs: 1_000 }, porta: portaOpenAI({ ...cfg, timeoutMs: 1_000 }, { fetch: esperandoAbort }) });
+    const pendente = c2.gerarEstruturado({ ...pedidoBase, signal: controlador.signal });
+    controlador.abort();
+    expect(await pendente).toEqual({ ok: false, erro: { tipo: 'indisponivel', motivo: 'cancelada' } });
+
+    const corpoEsperandoAbort: typeof fetch = (async (_url: unknown, init?: RequestInit) =>
+      ({
+        ok: true,
+        json: () =>
+          new Promise<unknown>((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(init.signal?.reason ?? new Error('abort')));
+          }),
+      }) as Response) as typeof fetch;
+    const c3 = criarClienteOpenAI({ cfg, porta: portaOpenAI(cfg, { fetch: corpoEsperandoAbort }) });
+    expect(await c3.gerarEstruturado(pedidoBase)).toEqual({ ok: false, erro: { tipo: 'indisponivel', motivo: 'timeout' } });
+  });
+
+  it('HTTP do provedor vira erro tipado e dado pessoal bloqueia antes da porta', async () => {
+    const fetch429 = (async () => new Response('limite', { status: 429 })) as typeof fetch;
+    const cfg = { url: 'http://openai.test/chat', chave: 'sk-teste-openai', modelo: 'gpt-teste', timeoutMs: 50 };
+    const http = await criarClienteOpenAI({ cfg, porta: portaOpenAI(cfg, { fetch: fetch429, retentativas: 0 }) }).gerarEstruturado(pedidoBase);
+    expect(http).toEqual({ ok: false, erro: { tipo: 'indisponivel', motivo: 'limite_taxa', status: 429 } });
+
+    const fetchEnvelopeQuebrado = (async () => new Response('não json', { status: 200 })) as typeof fetch;
+    const envelope = await criarClienteOpenAI({ cfg, porta: portaOpenAI(cfg, { fetch: fetchEnvelopeQuebrado }) }).gerarEstruturado(pedidoBase);
+    expect(envelope).toEqual({ ok: false, erro: { tipo: 'invalido', motivo: 'envelope_json_invalido' } });
+
+    let urlVista = '';
+    let autorizacao: string | null = null;
+    const fetchConfereDestino = (async (url: unknown, init?: RequestInit) => {
+      urlVista = String(url);
+      autorizacao = new Headers(init?.headers).get('authorization');
+      return new Response(JSON.stringify(respostaOpenAI({ ok: true })), { status: 200 });
+    }) as typeof fetch;
+    await criarClienteOpenAI({ cfg, porta: portaOpenAI(cfg, { fetch: fetchConfereDestino }) }).gerarEstruturado(pedidoBase);
+    expect(urlVista).toBe(cfg.url);
+    expect(autorizacao).toBe('Bearer sk-teste-openai');
+
+    let tentativas = 0;
+    const fetch429DepoisOk = (async () => {
+      tentativas++;
+      if (tentativas === 1) return new Response('limite', { status: 429 });
+      return new Response(JSON.stringify(respostaOpenAI({ ok: true })), { status: 200 });
+    }) as typeof fetch;
+    const repetido = await criarClienteOpenAI({ cfg, porta: portaOpenAI(cfg, { fetch: fetch429DepoisOk, retentativas: 1, atrasoMs: 0 }) }).gerarEstruturado(
+      pedidoBase,
+    );
+    expect(repetido).toEqual({ ok: true, valor: { ok: true }, modelo: 'gpt-teste' });
+    expect(tentativas).toBe(2);
+
+    const f = portaOpenAIFalsa([respostaOpenAI({ ok: true })]);
+    const c = criarClienteOpenAI({ cfg, porta: f.porta });
+    const bloqueado = await c.gerarEstruturado({ ...pedidoBase, contexto: { obs: 'ligar 11 98765-4321' } });
+    expect(bloqueado).toEqual({ ok: false, erro: { tipo: 'invalido', motivo: 'dado_pessoal_no_envio' } });
+    expect(f.chamadas).toHaveLength(0);
   });
 });

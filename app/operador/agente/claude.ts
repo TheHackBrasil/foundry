@@ -1,11 +1,10 @@
-// Cliente Claude do operador (spec 0017, RF22, RF23 e RF25; T726). E a
-// fronteira unica com a API da Anthropic: monta a requisicao com saida por
-// schema estruturado, marca toda evidencia como dado e devolve resultado
-// tipado, sem lancar. O modulo nao le env: chave e modelo chegam do chamador
-// (ANTHROPIC_API_KEY e OPERADOR_MODELO_AGENTE ou OPERADOR_MODELO_EXTRACAO).
-// Sem chave, o cliente nasce degradado e declara o motivo (NFR-demo), como
-// llm.ts faz sem LLM_API_URL. A IA so redige e extrai: nenhum fato nasce
-// aqui (invariante 5), e quem grava e o motor ou a revisao do analista.
+// Cliente estruturado do operador (spec 0017, RF22, RF23 e RF25; T726 e
+// fatia OpenAI da spec 0026). A fronteira monta a requisicao com saida por
+// schema, marca toda evidencia como dado e devolve resultado tipado, sem
+// lancar. OpenAI usa a configuracao central LLM_*; Anthropic fica disponivel
+// por opt-in explicito. Sem configuracao, o cliente nasce degradado e declara
+// o motivo (NFR-demo). A IA so redige e extrai: nenhum fato nasce aqui
+// (invariante 5), e quem grava e o motor ou a revisao do analista.
 
 import Anthropic, {
   APIConnectionError,
@@ -19,6 +18,7 @@ import Anthropic, {
   RateLimitError,
 } from '@anthropic-ai/sdk';
 import type { CampoVigiado } from '../../shared/model.js';
+import { llmConfigDoEnv, type LlmConfig } from '../../server/llm.js';
 
 type ParamsMensagem = Anthropic.Beta.Messages.MessageCreateParamsNonStreaming;
 type BlocoTexto = Anthropic.Beta.Messages.BetaTextBlockParam;
@@ -384,16 +384,20 @@ export interface PedidoEstruturado {
 
 const MAX_TOKENS_PADRAO = 16_000;
 
-export function montarRequisicao(modelo: string, pedido: PedidoEstruturado): ParamsMensagem {
-  const nomes = pedido.nomesConhecidos ?? [];
+function blocosDoPedido(pedido: PedidoEstruturado): BlocoTexto[] {
   const blocos: BlocoTexto[] = [
     { type: 'text', text: pedido.tarefa },
     // Dado do sistema: vem do ledger e do motor, nao de terceiros.
     { type: 'text', text: JSON.stringify({ caso: pedido.contexto }) },
   ];
   if (pedido.evidencias && pedido.evidencias.length > 0) {
-    blocos.push(blocoEvidencia(pedido.evidencias, nomes));
+    blocos.push(blocoEvidencia(pedido.evidencias, pedido.nomesConhecidos ?? []));
   }
+  return blocos;
+}
+
+export function montarRequisicao(modelo: string, pedido: PedidoEstruturado): ParamsMensagem {
+  const blocos = blocosDoPedido(pedido);
   const fallback = modeloAceitaFallback(modelo);
   // Sem thinking explicito: Opus 5.5 e Haiku 5.5 rodam adaptativo por
   // padrao e o esforco controla a profundidade. Sem temperature, sem prefill
@@ -466,9 +470,355 @@ export function erroDaChamada(e: unknown): ErroClaude {
 }
 
 // ---------------------------------------------------------------------------
+// OpenAI em chat completions: mesmo contrato de resultado, outro envelope.
+
+export interface ConteudoTextoOpenAI {
+  type: 'text';
+  text: string;
+}
+
+export type MensagemOpenAI =
+  | { role: 'system'; content: string }
+  | { role: 'user'; content: ConteudoTextoOpenAI[] };
+
+export interface ParamsMensagemOpenAI {
+  model: string;
+  messages: MensagemOpenAI[];
+  max_completion_tokens: number;
+  response_format: {
+    type: 'json_schema';
+    json_schema: { name: string; strict: true; schema: Record<string, unknown> };
+  };
+  reasoning_effort?: Esforco;
+}
+
+export interface RespostaOpenAI {
+  model?: unknown;
+  choices?: Array<{
+    finish_reason?: unknown;
+    message?: { content?: unknown; refusal?: unknown } | null;
+  }>;
+  usage?: {
+    prompt_tokens?: unknown;
+    completion_tokens?: unknown;
+    total_tokens?: unknown;
+    prompt_tokens_details?: { cached_tokens?: unknown; cache_write_tokens?: unknown } | null;
+  } | null;
+}
+
+export interface PortaMensagensOpenAI {
+  create(params: ParamsMensagemOpenAI, opcoes?: { signal?: AbortSignal }): Promise<RespostaOpenAI>;
+}
+
+export interface OpcoesPortaOpenAI {
+  fetch?: typeof fetch;
+  retentativas?: number; // default 2, como o SDK Anthropic; o timeout total cobre as tentativas
+  atrasoMs?: number; // base do backoff linear entre tentativas
+}
+
+class ErroChamadaOpenAI extends Error {
+  constructor(readonly erro: ErroClaude) {
+    super(erro.motivo);
+    this.name = 'ErroChamadaOpenAI';
+  }
+}
+
+function erroHttpOpenAI(status: number): ErroClaude {
+  if (status === 401 || status === 403) return { tipo: 'indisponivel', motivo: 'credencial_recusada', status };
+  if (status === 429) return { tipo: 'indisponivel', motivo: 'limite_taxa', status };
+  if (status === 400) return { tipo: 'indisponivel', motivo: 'requisicao_recusada', status };
+  if (status >= 500) return { tipo: 'indisponivel', motivo: 'servidor', status };
+  return { tipo: 'indisponivel', motivo: 'http', status };
+}
+
+function sinalOpenAI(timeoutMs: number, externo?: AbortSignal): { signal: AbortSignal; timeout: AbortSignal } {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  if (!externo) return { signal: timeout, timeout };
+  const anyOf = (AbortSignal as { any?: (sinais: AbortSignal[]) => AbortSignal }).any;
+  return { signal: typeof anyOf === 'function' ? anyOf([timeout, externo]) : timeout, timeout };
+}
+
+// Sem SDK novo: a porta usa o endpoint OpenAI-compativel ja configurado no
+// produto. O corpo de erro nao entra em log nem no resultado, porque pode
+// repetir parte do payload recusado.
+function esperarEntreTentativas(ms: number, signal: AbortSignal): Promise<boolean> {
+  if (signal.aborted) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(true), ms);
+    signal.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(timer);
+        resolve(false);
+      },
+      { once: true },
+    );
+  });
+}
+
+function statusRepetivel(status: number): boolean {
+  return status === 408 || status === 409 || status === 429 || status >= 500;
+}
+
+export function portaOpenAI(cfg: Pick<LlmConfig, 'url' | 'chave' | 'timeoutMs'>, opcoes: OpcoesPortaOpenAI = {}): PortaMensagensOpenAI {
+  const fetchFn = opcoes.fetch ?? fetch;
+  const retentativas = Math.max(0, opcoes.retentativas ?? 2);
+  const atrasoMs = Math.max(0, opcoes.atrasoMs ?? 150);
+  return {
+    async create(params, o) {
+      const { signal, timeout } = sinalOpenAI(cfg.timeoutMs, o?.signal);
+      const abortada = (): ErroChamadaOpenAI => {
+        if (o?.signal?.aborted) return new ErroChamadaOpenAI({ tipo: 'indisponivel', motivo: 'cancelada' });
+        if (timeout.aborted) return new ErroChamadaOpenAI({ tipo: 'indisponivel', motivo: 'timeout' });
+        return new ErroChamadaOpenAI({ tipo: 'indisponivel', motivo: 'cancelada' });
+      };
+      for (let tentativa = 0; ; tentativa++) {
+        let resp: Response;
+        try {
+          resp = await fetchFn(cfg.url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.chave}` },
+            signal,
+            body: JSON.stringify(params),
+          });
+        } catch {
+          if (o?.signal?.aborted || timeout.aborted) throw abortada();
+          if (tentativa < retentativas && (await esperarEntreTentativas(atrasoMs * (tentativa + 1), signal))) continue;
+          if (signal.aborted) throw abortada();
+          throw new ErroChamadaOpenAI({ tipo: 'indisponivel', motivo: 'rede' });
+        }
+        if (!resp.ok) {
+          const erro = erroHttpOpenAI(resp.status);
+          if (statusRepetivel(resp.status) && tentativa < retentativas && (await esperarEntreTentativas(atrasoMs * (tentativa + 1), signal))) {
+            continue;
+          }
+          if (signal.aborted) throw abortada();
+          throw new ErroChamadaOpenAI(erro);
+        }
+        try {
+          return (await resp.json()) as RespostaOpenAI;
+        } catch {
+          if (o?.signal?.aborted) throw new ErroChamadaOpenAI({ tipo: 'indisponivel', motivo: 'cancelada' });
+          if (timeout.aborted) throw new ErroChamadaOpenAI({ tipo: 'indisponivel', motivo: 'timeout' });
+          throw new ErroChamadaOpenAI({ tipo: 'invalido', motivo: 'envelope_json_invalido' });
+        }
+      }
+    },
+  };
+}
+
+export function erroDaChamadaOpenAI(e: unknown): ErroClaude {
+  if (e instanceof ErroChamadaOpenAI) return e.erro;
+  const nome = typeof e === 'object' && e !== null ? (e as { name?: unknown }).name : undefined;
+  if (nome === 'AbortError') return { tipo: 'indisponivel', motivo: 'cancelada' };
+  if (nome === 'TimeoutError') return { tipo: 'indisponivel', motivo: 'timeout' };
+  return { tipo: 'indisponivel', motivo: 'falha_desconhecida' };
+}
+
+function objetoSchema(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+function tipoAceitaNulo(tipo: unknown): boolean {
+  return tipo === 'null' || (Array.isArray(tipo) && tipo.includes('null'));
+}
+
+function schemaAceitaNulo(schema: Record<string, unknown>): boolean {
+  if (tipoAceitaNulo(schema['type'])) return true;
+  const anyOf = schema['anyOf'];
+  if (Array.isArray(anyOf)) {
+    return anyOf.some((item) => objetoSchema(item) && schemaAceitaNulo(item));
+  }
+  return !('type' in schema) && !('enum' in schema) && !('const' in schema);
+}
+
+function tornarNullable(schema: Record<string, unknown>): Record<string, unknown> {
+  if (schemaAceitaNulo(schema)) return schema;
+  const anyOf = schema['anyOf'];
+  if (Array.isArray(anyOf)) return { ...schema, anyOf: [...anyOf, { type: 'null' }] };
+  if ('const' in schema) return { anyOf: [schema, { type: 'null' }] };
+  const tipo = schema['type'];
+  if (typeof tipo === 'string' || Array.isArray(tipo)) {
+    const tipos = Array.isArray(tipo) ? [...tipo] : [tipo];
+    const enumBruto = schema['enum'];
+    return {
+      ...schema,
+      type: [...tipos, 'null'],
+      ...(Array.isArray(enumBruto) && !enumBruto.includes(null) ? { enum: [...enumBruto, null] } : {}),
+    };
+  }
+  return { anyOf: [schema, { type: 'null' }] };
+}
+
+function transformarSchemaOpenAI(schema: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...schema };
+  const anyOf = schema['anyOf'];
+  if (Array.isArray(anyOf)) {
+    out['anyOf'] = anyOf.map((item) => (objetoSchema(item) ? transformarSchemaOpenAI(item) : item));
+  }
+  const items = schema['items'];
+  if (objetoSchema(items)) out['items'] = transformarSchemaOpenAI(items);
+  for (const chaveDefs of ['$defs', 'definitions'] as const) {
+    const defs = schema[chaveDefs];
+    if (objetoSchema(defs)) {
+      out[chaveDefs] = Object.fromEntries(
+        Object.entries(defs).map(([nome, def]) => [nome, objetoSchema(def) ? transformarSchemaOpenAI(def) : def]),
+      );
+    }
+  }
+  const properties = schema['properties'];
+  if (!objetoSchema(properties)) return out;
+
+  const obrigatorias = new Set(
+    Array.isArray(schema['required']) ? schema['required'].filter((nome): nome is string => typeof nome === 'string') : [],
+  );
+  const convertidas: Record<string, unknown> = {};
+  for (const [nome, bruto] of Object.entries(properties)) {
+    if (!objetoSchema(bruto)) {
+      convertidas[nome] = bruto;
+      continue;
+    }
+    const transformado = transformarSchemaOpenAI(bruto);
+    convertidas[nome] = obrigatorias.has(nome) ? transformado : tornarNullable(transformado);
+  }
+  out['properties'] = convertidas;
+  out['required'] = Object.keys(properties);
+  out['additionalProperties'] = false;
+  return out;
+}
+
+// Strict mode exige todas as chaves em required. Opcional vira nullable no
+// wire; antes da validacao de dominio, null dessas chaves volta a ser ausencia.
+export function schemaEstritoOpenAI(schema: Record<string, unknown>): Record<string, unknown> {
+  return transformarSchemaOpenAI(schema);
+}
+
+function schemaDeObjeto(schema: Record<string, unknown>): Record<string, unknown> | null {
+  if (objetoSchema(schema['properties'])) return schema;
+  const anyOf = schema['anyOf'];
+  if (!Array.isArray(anyOf)) return null;
+  for (const item of anyOf) {
+    if (!objetoSchema(item)) continue;
+    const interno = schemaDeObjeto(item);
+    if (interno) return interno;
+  }
+  return null;
+}
+
+function limparOpcionaisNulos(valor: unknown, schema: Record<string, unknown>): unknown {
+  if (Array.isArray(valor)) {
+    const items = schema['items'];
+    return objetoSchema(items) ? valor.map((item) => limparOpcionaisNulos(item, items)) : valor;
+  }
+  if (typeof valor !== 'object' || valor === null) return valor;
+  const schemaObjeto = schemaDeObjeto(schema);
+  if (!schemaObjeto) return valor;
+  const properties = schemaObjeto['properties'];
+  if (!objetoSchema(properties)) return valor;
+  const obrigatorias = new Set(
+    Array.isArray(schemaObjeto['required']) ? schemaObjeto['required'].filter((nome): nome is string => typeof nome === 'string') : [],
+  );
+  const out = { ...(valor as Record<string, unknown>) };
+  for (const [nome, bruto] of Object.entries(properties)) {
+    if (!obrigatorias.has(nome) && out[nome] === null) {
+      delete out[nome];
+      continue;
+    }
+    if (nome in out && objetoSchema(bruto)) out[nome] = limparOpcionaisNulos(out[nome], bruto);
+  }
+  return out;
+}
+
+function removerOpcionaisNulos(valor: Record<string, unknown>, schema: Record<string, unknown>): Record<string, unknown> {
+  return limparOpcionaisNulos(valor, schema) as Record<string, unknown>;
+}
+
+export function montarRequisicaoOpenAI(modelo: string, pedido: PedidoEstruturado): ParamsMensagemOpenAI {
+  return {
+    model: modelo,
+    max_completion_tokens: pedido.maxTokens ?? MAX_TOKENS_PADRAO,
+    messages: [
+      { role: 'system', content: `${pedido.sistema}\n\n${REGRA_EVIDENCIA}` },
+      { role: 'user', content: blocosDoPedido(pedido).map((b) => ({ type: 'text' as const, text: b.text })) },
+    ],
+    response_format: {
+      type: 'json_schema',
+      json_schema: { name: 'resultado_operador', strict: true, schema: schemaEstritoOpenAI(pedido.schema) },
+    },
+    // O default do endpoint ja e medium; omitir evita 400 em compativel que
+    // nao conhece o campo. Esforco diferente segue explicito e falha declarado.
+    ...(pedido.esforco && pedido.esforco !== 'medium' ? { reasoning_effort: pedido.esforco } : {}),
+  };
+}
+
+export function lerRespostaOpenAI(
+  resp: RespostaOpenAI,
+  schemaOriginal?: Record<string, unknown>,
+): ResultadoClaude<Record<string, unknown>> {
+  const escolha = resp.choices?.[0];
+  const msg = escolha?.message;
+  if (typeof msg !== 'object' || msg === null) return falhaClaude('invalido', 'envelope_sem_mensagem');
+  if (typeof msg.refusal === 'string' && msg.refusal.trim() !== '') {
+    return falhaClaude('recusa', 'recusa_modelo', { categoria: null });
+  }
+  if (escolha?.finish_reason === 'content_filter') {
+    return falhaClaude('recusa', 'recusa_modelo', { categoria: 'content_filter' });
+  }
+  if (escolha?.finish_reason === 'length') return falhaClaude('invalido', 'saida_truncada');
+  if (typeof resp.model !== 'string' || resp.model.trim() === '') return falhaClaude('invalido', 'modelo_ausente');
+  const texto = typeof msg.content === 'string' ? msg.content.trim() : '';
+  if (texto === '') return falhaClaude('invalido', 'saida_vazia');
+  let valor: unknown;
+  try {
+    valor = JSON.parse(texto);
+  } catch {
+    return falhaClaude('invalido', 'json_invalido');
+  }
+  if (typeof valor !== 'object' || valor === null || Array.isArray(valor)) {
+    return falhaClaude('invalido', 'json_nao_objeto');
+  }
+  const objeto = valor as Record<string, unknown>;
+  return { ok: true, valor: schemaOriginal ? removerOpcionaisNulos(objeto, schemaOriginal) : objeto, modelo: resp.model };
+}
+
+function inteiroMedido(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : null;
+}
+
+// Sem tabela OpenAI auditada nesta fatia: tokens medidos entram, custo fica
+// null. Reusar preco de Claude seria numero inventado.
+export const PRECOS_OPENAI_PADRAO: TabelaPrecos = {};
+
+export function lerUsoOpenAI(resp: RespostaOpenAI, precos: TabelaPrecos = PRECOS_OPENAI_PADRAO): UsoClaude | null {
+  if (typeof resp.model !== 'string' || resp.model.trim() === '') return null;
+  const u = resp.usage;
+  if (!u || typeof u !== 'object') return null;
+  const entrada = inteiroMedido(u.prompt_tokens);
+  const saida = inteiroMedido(u.completion_tokens);
+  if (entrada === null || saida === null) return null;
+  const detalhes = u.prompt_tokens_details ?? {};
+  const base = {
+    modelo: resp.model,
+    tokensEntrada: entrada,
+    tokensSaida: saida,
+    tokensEscritaCache: inteiroMedido(detalhes.cache_write_tokens) ?? 0,
+    tokensLeituraCache: inteiroMedido(detalhes.cached_tokens) ?? 0,
+  };
+  return { ...base, custoEstimadoBrl: estimarCustoBrl(base, precos), metodo: 'estimativa' };
+}
+
+// ---------------------------------------------------------------------------
 // Cliente
 
-export type Disponibilidade = { disponivel: true; modelo: string } | { disponivel: false; motivo: 'sem_chave' };
+export type MotivoIndisponibilidade =
+  | 'sem_chave'
+  | 'sem_url'
+  | 'sem_modelo'
+  | 'sem_config'
+  | 'provider_invalido'
+  | 'endpoint_invalido'
+  | 'endpoint_incompativel';
+export type Disponibilidade = { disponivel: true; modelo: string } | { disponivel: false; motivo: MotivoIndisponibilidade };
 
 export interface ClienteClaude {
   readonly disponibilidade: Disponibilidade;
@@ -515,6 +865,104 @@ export function criarClienteClaude(config: ConfigClienteClaude, modeloPadrao: st
       return uso ? { ...r, uso } : r;
     },
   };
+}
+
+function clienteIndisponivel(motivo: MotivoIndisponibilidade): ClienteClaude {
+  return {
+    disponibilidade: { disponivel: false, motivo },
+    gerarEstruturado: async () => falhaClaude('indisponivel', motivo),
+  };
+}
+
+export interface ConfigClienteOpenAI {
+  cfg: LlmConfig | null;
+  porta?: PortaMensagensOpenAI;
+  precos?: TabelaPrecos;
+}
+
+function endpointOpenAI(url: string): 'ok' | 'invalido' | 'anthropic' {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return host === 'api.anthropic.com' || host.endsWith('.anthropic.com') ? 'anthropic' : 'ok';
+  } catch {
+    return 'invalido';
+  }
+}
+
+export function criarClienteOpenAI(config: ConfigClienteOpenAI): ClienteClaude {
+  const cfg = config.cfg;
+  if (!cfg) return clienteIndisponivel('sem_config');
+  const url = cfg.url.trim();
+  const apiKey = cfg.chave.trim();
+  const modelo = cfg.modelo.trim();
+  if (!url) return clienteIndisponivel('sem_url');
+  if (!apiKey) return clienteIndisponivel('sem_chave');
+  if (!modelo) return clienteIndisponivel('sem_modelo');
+  const endpoint = endpointOpenAI(url);
+  if (endpoint === 'invalido') return clienteIndisponivel('endpoint_invalido');
+  if (endpoint === 'anthropic') return clienteIndisponivel('endpoint_incompativel');
+
+  const cfgValida = { ...cfg, url, chave: apiKey, modelo };
+  const porta = config.porta ?? portaOpenAI(cfgValida);
+  return {
+    disponibilidade: { disponivel: true, modelo },
+    async gerarEstruturado(pedido) {
+      const params = montarRequisicaoOpenAI(modelo, pedido);
+      if (contemDadoPessoal(JSON.stringify(params), pedido.nomesConhecidos ?? [])) {
+        return falhaClaude('invalido', 'dado_pessoal_no_envio');
+      }
+      let resp: RespostaOpenAI;
+      try {
+        resp = await porta.create(params, pedido.signal ? { signal: pedido.signal } : undefined);
+      } catch (e) {
+        return { ok: false, erro: erroDaChamadaOpenAI(e) };
+      }
+      const r = lerRespostaOpenAI(resp, pedido.schema);
+      const uso = lerUsoOpenAI(resp, config.precos);
+      return uso ? { ...r, uso } : r;
+    },
+  };
+}
+
+export type PapelClienteOperador = 'agente' | 'extracao';
+
+export interface OpcoesClienteEstruturado {
+  portaOpenAI?: PortaMensagensOpenAI;
+  portaAnthropic?: PortaMensagensClaude;
+  precosOpenAI?: TabelaPrecos;
+  precosAnthropic?: TabelaPrecos;
+}
+
+// Selecao explicita: provedor ausente significa OpenAI; provider errado ou
+// credencial ausente degrada sem tentar o outro provedor.
+export function criarClienteEstruturadoDoEnv(
+  env: Record<string, string | undefined>,
+  papel: PapelClienteOperador = 'extracao',
+  opcoes: OpcoesClienteEstruturado = {},
+): ClienteClaude {
+  const provedor = (env['OPERADOR_LLM_PROVIDER']?.trim().toLowerCase() || 'openai') as string;
+  if (provedor === 'anthropic') {
+    const modelo = papel === 'extracao' ? env['OPERADOR_MODELO_EXTRACAO'] : env['OPERADOR_MODELO_AGENTE'];
+    return criarClienteClaude(
+      {
+        apiKey: env['ANTHROPIC_API_KEY'],
+        modelo,
+        ...(opcoes.portaAnthropic ? { porta: opcoes.portaAnthropic } : {}),
+        ...(opcoes.precosAnthropic ? { precos: opcoes.precosAnthropic } : {}),
+      },
+      papel === 'extracao' ? MODELO_EXTRACAO_PADRAO : MODELO_AGENTE_PADRAO,
+    );
+  }
+  if (provedor !== 'openai') return clienteIndisponivel('provider_invalido');
+  if (!env['LLM_API_URL']?.trim()) return clienteIndisponivel('sem_url');
+  if (!env['LLM_API_KEY']?.trim()) return clienteIndisponivel('sem_chave');
+  const cfg = llmConfigDoEnv(env);
+  if (!cfg) return clienteIndisponivel('sem_config');
+  return criarClienteOpenAI({
+    cfg,
+    ...(opcoes.portaOpenAI ? { porta: opcoes.portaOpenAI } : {}),
+    ...(opcoes.precosOpenAI ? { precos: opcoes.precosOpenAI } : {}),
+  });
 }
 
 // ---------------------------------------------------------------------------

@@ -1,6 +1,6 @@
 # Brief: OpenAI principal nas inferências do produto
 
-Status: autorizado pelo pedido do usuário em 29/11/2026; implementação pendente.
+Status: implementação local concluída nesta frente; integração e comparação ficam com o orquestrador.
 Base: 66e09c3. Fatia da spec 0026. Não conclui toda a spec.
 
 ## Objetivo e contrato
@@ -72,3 +72,14 @@ fábrica de cliente estruturado com OpenAI como padrão. A presença de
 - Fontes: [Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs?api-mode=chat)
   e o contrato atual do produto. Não presumir suporte a parâmetros de
   Anthropic em endpoint OpenAI.
+
+- OpenAI ficou como padrão das duas extrações pela fábrica de cliente
+  estruturado. Anthropic exige `OPERADOR_LLM_PROVIDER=anthropic`; ausência de
+  provedor configurado degrada sem tentar o outro lado.
+- `reasoning_effort` não é enviado quando o esforço pedido é `medium`, porque
+  esse é o default documentado do endpoint. Esforço diferente continua
+  explícito e pode falhar declarado em modelo que não o suporta.
+- Falhas transitórias do mesmo endpoint OpenAI repetem no máximo duas vezes,
+  dentro do mesmo timeout total. Não há troca de provedor nem de modelo.
+- Sem tabela de preços OpenAI auditada, tokens medidos são preservados e
+  `custoEstimadoBrl` fica `null`. Nenhum preço de Claude foi reutilizado.

@@ -1,6 +1,6 @@
 // Extracao da declaracao da transportadora a partir de mensagem de WhatsApp
 // ou transcricao de ligacao (spec 0017, RF18; T727, parte do modulo). Roda
-// no Claude Haiku 5.5 com saida por schema estruturado e devolve sempre um
+// no cliente estruturado do operador com saida por schema e devolve sempre um
 // item de revisao: canal sem assinatura nunca vira status_declarado direto,
 // e so a aprovacao do analista grava o fato (invariante 5). O resultado entra
 // na fila por enfileirarDeclaracaoOperador (app/server/pipeline.ts), e
@@ -295,7 +295,7 @@ export async function extrairDeclaracao(cliente: ClienteClaude, entrada: Entrada
 }
 
 // Resposta de e-mail a cobranca (spec 0010 e 0017, RF18): o mesmo schema e as
-// mesmas regras, no Claude Haiku, no lugar do LLM antigo do pipeline. O teto
+// mesmas regras, no cliente estruturado configurado, no lugar do LLM antigo do pipeline. O teto
 // por assinatura fica com o chamador, que conhece o DKIM (pipeline.ts), entao
 // aqui o teto e 1. Devolve null quando nao ha extracao: o pipeline manda para
 // a revisao com motivo extracao_indisponivel. Nunca lanca.

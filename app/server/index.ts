@@ -62,7 +62,7 @@ import { DemoStore } from './demo-store.js';
 import { configPendenciaDoEnv, detectarPendencias, iniciarTickPendencias } from './pendencia.js';
 import { assumirCasosPendentes, configOperadorDoEnv, registrarOperador, type AlvoOperador, type ModuloOperador } from '../operador/index.js';
 import { criarCanalEmail } from '../operador/canais/email.js';
-import { criarClienteClaude, MODELO_EXTRACAO_PADRAO } from '../operador/agente/claude.js';
+import { criarClienteEstruturadoDoEnv } from '../operador/agente/claude.js';
 import { extrairDeclaracaoEmail } from '../operador/agente/extracao.js';
 import { ConfigBackoffice, registrarRotasBackoffice } from './backoffice.js';
 import { portaEvidenciasDoStore, portasDoServidor, portasWebhookDoStore } from './portas-operador.js';
@@ -1103,10 +1103,7 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
   // da API; transcricao e audio viram evidencia e a declaracao vai para a
   // revisao. A URL publica vem do tunel ou da hospedagem.
   if (retell) {
-    const clienteExtracao = criarClienteClaude(
-      { apiKey: process.env['ANTHROPIC_API_KEY'], modelo: process.env['OPERADOR_MODELO_EXTRACAO'] },
-      MODELO_EXTRACAO_PADRAO,
-    );
+    const clienteExtracao = criarClienteEstruturadoDoEnv(process.env, 'extracao');
     await registrarRotaWebhook(app, {
       caminho: CAMINHO_WEBHOOK_RETELL,
       config: configWebhookRetell(retell.apiKey),
@@ -1588,13 +1585,10 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
 // IMAP: polling so liga quando IMAP_HOST esta configurado; canal do
 // operador. Anexo grava no WORKSPACE_SEED compartilhado (store da seed);
 // resposta de cobranca grava no workspace dono da cobranca.
-// Resposta de cobranca lida pelo Claude Haiku (spec 0017, RF18) quando ha
-// ANTHROPIC_API_KEY; sem ela, o extrator antigo do pipeline continua.
+// Resposta de cobranca lida pelo cliente estruturado (spec 0017, RF18; fatia
+// OpenAI da spec 0026). Sem provedor configurado, o extrator antigo do pipeline continua.
 function extratorEmailDoEnv(): ((corpo: string) => ReturnType<typeof extrairDeclaracaoEmail>) | null {
-  const cliente = criarClienteClaude(
-    { apiKey: process.env['ANTHROPIC_API_KEY'], modelo: process.env['OPERADOR_MODELO_EXTRACAO'] },
-    MODELO_EXTRACAO_PADRAO,
-  );
+  const cliente = criarClienteEstruturadoDoEnv(process.env, 'extracao');
   if (!cliente.disponibilidade.disponivel) return null;
   const hoje = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
   return (corpo) => extrairDeclaracaoEmail(cliente, corpo, hoje());
