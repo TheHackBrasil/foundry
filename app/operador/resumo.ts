@@ -123,6 +123,10 @@ export function calcularResumo(eventos: readonly Evento[], desde: string): Resum
   };
   for (const ev of eventos) {
     const p = (ev.payload ?? {}) as Record<string, unknown>;
+    // Efeito mandatado gravado no ledger carrega mandatoId/versaoMandato.
+    // Ele pertence a projecao do MandateStore, nao a trilha legada coberta
+    // por este resumo; contar aqui inflaria custo parcial e contadores.
+    if (typeof p['mandatoId'] === 'string' && p['mandatoId'] !== '') continue;
     switch (ev.tipo) {
       case 'operador_assumiu':
         r.casosAssumidos += 1;

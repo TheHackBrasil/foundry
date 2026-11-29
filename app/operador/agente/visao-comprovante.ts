@@ -97,8 +97,11 @@ export function parteMidia(entrada: ComprovanteEntrada): ParteConteudoOpenAI | n
   if (!data) return null;
   const mime = mimeNormal(entrada.mimeType);
   if (mime === 'application/pdf') {
-    const nome = (entrada.nomeArquivo?.trim() || 'comprovante.pdf').replace(/[^\w.\- ]/g, '_').slice(0, 120);
-    return { type: 'file', file: { filename: nome, file_data: `data:application/pdf;base64,${data}` } };
+    // O filename do file input e metadado visivel ao provedor. O nome
+    // original pode carregar pessoa, empresa ou pedido fora da politica de
+    // inferencia; a parte envia sempre um rotulo neutro. O nome saneado do
+    // arquivo segue apenas no contexto textual, atras do preflight.
+    return { type: 'file', file: { filename: 'comprovante.pdf', file_data: `data:application/pdf;base64,${data}` } };
   }
   if (mime === 'image/png' || mime === 'image/jpeg' || mime === 'image/gif' || mime === 'image/webp') {
     return { type: 'image_url', image_url: { url: `data:${mime};base64,${data}` } };

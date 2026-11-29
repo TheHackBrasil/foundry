@@ -523,15 +523,17 @@ export class LedgerStore {
     return rows.length > 0;
   }
 
-  // Uso da sessao contra os limites da demo: documento = evento de documento
-  // ou item da fila de revisao.
+  // Uso da sessao contra os limites da demo: documento = evento de documento,
+  // leitura positiva de comprovante ou item da fila de revisao. documento_lido
+  // nao entra em TIPOS_DOCUMENTO porque e evidencia derivada, nunca fonte do
+  // fold; ele entra aqui so para a midia consumir a mesma cota do envio.
   async uso(): Promise<{ eventos: number; documentos: number }> {
     const rows = await this.db.query<{ eventos: number; documentos: number }>(
       `SELECT
          (SELECT count(*) FROM events WHERE workspace_id = $1)::int AS eventos,
          ((SELECT count(*) FROM events WHERE workspace_id = $1 AND tipo = ANY($2::text[]))
           + (SELECT count(*) FROM review_queue WHERE workspace_id = $1))::int AS documentos`,
-      [this.workspace, [...TIPOS_DOCUMENTO]],
+      [this.workspace, [...TIPOS_DOCUMENTO, 'documento_lido']],
     );
     return { eventos: rows[0]?.eventos ?? 0, documentos: rows[0]?.documentos ?? 0 };
   }

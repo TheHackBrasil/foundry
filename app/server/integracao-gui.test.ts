@@ -253,6 +253,18 @@ describe('resumo do operador', () => {
     expect(r.escopo.excluidos).toEqual(['mandatos']);
     expect(r.escopo.rotulo.length).toBeGreaterThan(0);
   });
+
+  it('evento de efeito mandatado nao entra na projecao legada', () => {
+    const r = calcularResumo(
+      [
+        ev('p1', 1, 'operador_decidiu', { casoId: 'p1:1', acao: 'aguardar', custoEstimadoBrl: 2 }),
+        ev('p1', 2, 'contato_iniciado', { canal: 'email_loopback', mandatoId: 'mandato-sintetico' }),
+      ],
+      '2026-02-01T00:00:00Z',
+    );
+    expect(r.custoEstimadoBrl).toBe(2);
+    expect(r.custoParcial).toBe(false);
+  });
 });
 
 describe('decisor como proposta', () => {
@@ -313,6 +325,8 @@ describe('visao do comprovante', () => {
     expect(img).toMatchObject({ type: 'image_url' });
     const pdf = parteMidia({ mimeType: 'application/pdf', bytes: Buffer.from('%PDF-1.4') });
     expect(pdf).toMatchObject({ type: 'file' });
+    const nomeado = parteMidia({ mimeType: 'application/pdf', bytes: Buffer.from('%PDF-1.4'), nomeArquivo: 'comprovante-Pessoa Sintetica.pdf' });
+    expect(nomeado).toMatchObject({ type: 'file', file: { filename: 'comprovante.pdf' } });
     expect(parteMidia({ mimeType: 'text/plain', bytes: Buffer.from('oi') })).toBeNull();
   });
 
@@ -1138,5 +1152,40 @@ describe('cotas de midia no ingerir (PGlite)', () => {
     } finally {
       globalThis.fetch = fetchOriginal;
     }
+  });
+
+  it('leitura positiva consume cota persistida e o envio seguinte falha antes da porta', async () => {
+    const store = await storeSimples(`${WS}-cota2`);
+    const antes = await store.uso();
+    let chamadas = 0;
+    const visao = {
+      modelo: 'modelo-sintetico',
+      permitir: async () => true,
+      porta: {
+        create: async () => {
+          chamadas += 1;
+          return {
+            model: 'modelo-sintetico',
+            choices: [
+              {
+                finish_reason: 'stop',
+                message: {
+                  content: JSON.stringify({ ehComprovante: true, assinatura: true, dataEntrega: '2026-11-29', recebedor: null, ressalva: null }),
+                },
+              },
+            ],
+          };
+        },
+      },
+    };
+    const limites = { ...limitesBase, documentosPorWorkspace: antes.documentos + 1 };
+    const primeiro = await ingerir(store, new CanalSSE(), `comprovante-${CHAVE}.pdf`, Buffer.from('%PDF-1.4\ncomprovante um'), { visao, limites, uso: antes });
+    expect(primeiro.eventos.some((e) => e.tipo === 'documento_lido')).toBe(true);
+    const depois = await store.uso();
+    expect(depois.documentos).toBe(antes.documentos + 1);
+    await expect(
+      ingerir(store, new CanalSSE(), `comprovante-${CHAVE}.pdf`, Buffer.from('%PDF-1.4\ncomprovante dois'), { visao, limites, uso: depois }),
+    ).rejects.toMatchObject({ status: 429 });
+    expect(chamadas).toBe(1);
   });
 });

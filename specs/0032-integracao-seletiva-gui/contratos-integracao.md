@@ -107,7 +107,10 @@ sem o ajuste dela nem ajuste sem a decisão.
 Módulo `operador/agente/visao-comprovante.ts` sobre a porta OpenAI central
 (`PortaMensagensOpenAI`, `LLM_*`): a mídia entra como parte `image_url`
 (data URL base64) ou `file` (PDF em `file_data` data URL), antes dos
-blocos de texto. Anthropic não entra nesta fatia.
+blocos de texto. O `filename` do file input é sempre o rótulo neutro
+`comprovante.pdf`: o nome original pode conter pessoa ou empresa e não
+vira metadado do provedor; a pista textual do nome entra saneada no
+contexto e passa pelo preflight. Anthropic não entra nesta fatia.
 
 ```ts
 type MimeComprovante = 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp' | 'application/pdf';
@@ -142,7 +145,10 @@ canhoto passa primeiro por `conferirComprovante`, depois das cotas do
 envio: `exigirCabe(1)` (a mídia é um documento do envio) e, para PDF,
 `antesDoPdf` correm antes de qualquer armazenamento de evidência ou
 inferência, e uma única vez mesmo quando o arquivo cai no parse textual
-(sem cobrança dupla no fallback). A identificação vem antes dos gates de
+(sem cobrança dupla no fallback). A leitura positiva grava
+`documento_lido` e esse evento conta no uso persistido da sessão para as
+cotas de documentos, sem entrar em `TIPOS_DOCUMENTO` nem virar fonte do
+fold. A identificação vem antes dos gates de
 visão: pedido resolvido (por `pedidoId` explícito ou pelo nome do
 arquivo, chave de 44 dígitos ou número da nota) mais marca de
 comprovante no nome ou contexto de entrega (declaração no caso ou
@@ -307,9 +313,11 @@ interface ResumoOperador {
 }
 ```
 
-Custo ausente nunca vira zero: `custoEstimadoBrl` só é número quando ao
-menos um evento trouxe `custoEstimadoBrl` finito, e `custoParcial` marca
-mistura de eventos com e sem custo. Sem resolução, `custoPorResolucaoBrl`
+Eventos de efeito mandatado que porventura apareçam no ledger carregam
+`mandatoId` e ficam fora desta projeção legada; eles pertencem ao
+MandateStore. Custo ausente nunca vira zero: `custoEstimadoBrl` só é
+número quando ao menos um evento trouxe `custoEstimadoBrl` finito, e
+`custoParcial` marca mistura de eventos com e sem custo. Sem resolução, `custoPorResolucaoBrl`
 é null.
 
 ## 8. Canais do caso (RF5)
