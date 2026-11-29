@@ -74,7 +74,7 @@
           "name": "Como a plataforma busca dados de transportadoras sem API nem portal?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "A operação pode configurar cobranças de status por e-mail ou telefone dentro de mandatos autorizados, com limites de frequência e aprovação. A Forseti relaciona o retorno ao pedido e registra a fonte para conferência."
+            "text": "A operação pode configurar cobranças de status por e-mail dentro de mandatos autorizados, com limites de frequência e aprovação. O contato telefônico segue manual, feito pela equipe; a Forseti relaciona o retorno ao pedido e registra a fonte e o horário para conferência."
           }
         },
         {
@@ -780,7 +780,7 @@
       </div>
       <div class="faq-list" data-sc-in data-sc-stagger="60">
         <details><summary>A Forseti substitui nosso ERP, TMS ou WMS atual?<svg class="od-icon" aria-hidden="true"><use href="#i-plus"/></svg></summary><p>Não. A Forseti opera como camada de coordenação e busca ativa ao lado dos seus sistemas existentes, consumindo NF-e e CT-e sem exigir substituição nem migrações traumáticas.</p></details>
-        <details><summary>Como a plataforma busca dados de transportadoras sem API nem portal?<svg class="od-icon" aria-hidden="true"><use href="#i-plus"/></svg></summary><p>A operação pode configurar cobranças de status por e-mail ou telefone dentro de mandatos autorizados, com limites de frequência e aprovação. A Forseti relaciona o retorno ao pedido e registra a fonte para conferência.</p></details>
+        <details><summary>Como a plataforma busca dados de transportadoras sem API nem portal?<svg class="od-icon" aria-hidden="true"><use href="#i-plus"/></svg></summary><p>A operação pode configurar cobranças de status por e-mail dentro de mandatos autorizados, com limites de frequência e aprovação. O contato telefônico segue manual, feito pela equipe; a Forseti relaciona o retorno ao pedido e registra a fonte e o horário para conferência.</p></details>
         <details><summary>Os transportadores parceiros precisam instalar novos softwares?<svg class="od-icon" aria-hidden="true"><use href="#i-plus"/></svg></summary><p>Sem instalação para o parceiro: ele responde nos canais habituais da rotina, dentro do contato autorizado pela operação.</p></details>
         <details><summary>O que o histórico auditável da Forseti comprova?<svg class="od-icon" aria-hidden="true"><use href="#i-plus"/></svg></summary><p>Comprova a cronologia da entrega dentro do recorte implementado: fonte original, canal de contato, horário e evidências associadas ao pedido. Canais adicionais, como voz, entram quando estiverem implementados.</p></details>
       </div>
