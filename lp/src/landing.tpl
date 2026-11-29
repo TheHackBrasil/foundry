@@ -76,7 +76,7 @@
 :root [hidden]:where(:not([hidden="until-found" i])) { display: none; }
 /* /OD-LAYOUT-PRIMITIVES v1 */
   </style>
-  <link rel="stylesheet" href="styles.css?v=forseti-2026-11-29">
+  <link rel="stylesheet" href="styles.css?v=forseti-2026-11-29-mobile-1">
   <link rel="stylesheet" href="gargalo.css?v=templo-10">
   <link rel="stylesheet" href="renaissance-signals.css?v=papel-forseti-2">
   <link rel="stylesheet" href="signal-scroll.css?v=clear-2">
@@ -112,7 +112,7 @@
         <a href="#para-quem">Na sua operação</a>
         <a href="sobre-nos/">Sobre nós</a>
       </nav>
-      <a class="button button-compact header-cta" href="__PRODUCT_URL__">Abrir a Forseti <svg class="od-icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+      <a class="button button-compact header-cta" href="__PRODUCT_URL__" aria-label="Abrir a Forseti"><span class="header-cta-full">Abrir a Forseti</span><span class="header-cta-short">Abrir</span> <svg class="od-icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
     </div>
     <div class="reading-progress" aria-hidden="true"></div>
   </header>
@@ -157,8 +157,9 @@
           <p class="connection-kicker">SUA OPERAÇÃO EM UM SÓ LUGAR</p>
           <h3>Visibilidade para agir no momento certo.</h3>
           <div class="connection-screen">
-            <img src="assets/produto-torre-atual.png" alt="Torre operacional da Forseti com um pedido de demonstração, as divergências entre documentos e as tarefas por parceiro" width="1435" height="777" loading="lazy" decoding="async">
+            <img src="assets/produto-torre-atual.png?v=krona-2026-11-29" alt="Torre operacional da Forseti com o pedido de demonstração da Krona Eletrônicos, as divergências entre documentos e as tarefas por parceiro" width="1435" height="777" loading="lazy" decoding="async">
           </div>
+          <p class="connection-source">Captura da base pública de demonstração. Empresas, contatos e valores são fictícios.</p>
           <a class="button" href="__PRODUCT_URL__">Abrir a Forseti <svg class="od-icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
         </div>
       </div>

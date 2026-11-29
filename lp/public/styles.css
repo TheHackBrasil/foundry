@@ -89,6 +89,7 @@ h4 { font-size: 1.125rem; line-height: 1.25; letter-spacing: -.03em; }
 .reading-progress { position: absolute; bottom: -1px; left: 0; width: 100%; height: 2px; background: var(--petroleo); transform: scaleX(var(--progress, 0)); transform-origin: left; pointer-events: none; }
 .button { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: .75rem; min-height: 3.25rem; padding: .72rem 1.13rem; border: 1px solid var(--marmore-base); color: var(--deep); background: var(--marmore-base); text-decoration: none; font-weight: 800; font-size: .88rem; line-height: 1.3; white-space: nowrap; transition: background-color var(--duration) var(--ease), border-color var(--duration) var(--ease), color var(--duration) var(--ease); }
 .button-compact { min-height: 2.75rem; padding: .55rem .9rem; font-size: .78rem; }
+.header-cta-short { display: none; }
 .button .od-icon, .text-link .od-icon { --od-icon-size: 1.12em; }
 .button-outline { background: transparent; color: var(--petroleo); border-color: var(--mineral); }
 .button:disabled { background: var(--paper-soft); border-color: var(--line); color: var(--mineral); }
@@ -154,7 +155,7 @@ h4 { font-size: 1.125rem; line-height: 1.25; letter-spacing: -.03em; }
 }
 @media (max-width: 48rem) {
   .hero-layout { grid-template-columns: 1fr; gap: .65rem; padding-block: 2.6rem 2.25rem; }
-  .hero-stage::before { background: linear-gradient(180deg, #083a37b0, #083a3770 39%, transparent 66%); }
+  .hero-stage::before { background: linear-gradient(180deg, #083a37d8, #083a37a8 42%, #083a375f 64%, transparent 82%); }
   .hero-copy .eyebrow { margin-bottom: .9rem; }
   .hero h1 { font-size: clamp(2.9rem, 9.9vw, 4.3rem); }
   .hero-copy .lead { max-width: 43ch; margin-top: .9rem; }
@@ -591,12 +592,14 @@ h4 { font-size: 1.125rem; line-height: 1.25; letter-spacing: -.03em; }
 }
 
 @media (max-width: 39rem) {
-  html { scroll-padding-top: 7.5rem; }
+  html { scroll-padding-top: 5.25rem; }
   .header-inner { flex-wrap: wrap; gap: 0 .5rem; }
   .brand img { width: 7rem; }
-  .header-cta { order: 2; }
+  .header-cta { order: 1; }
+  .header-cta-full { display: none; }
+  .header-cta-short { display: inline; }
   .header-cta .od-icon { display: none; }
-  .js .header-cta { order: 3; width: 100%; margin-block: .2rem; }
+  .js .header-cta { order: 1; width: auto; margin: 0; padding-inline: .68rem; }
   .js .menu-toggle { order: 2; }
   .site-nav { justify-content: start; gap: 0 .75rem; }
   .site-nav a { padding-inline: .2rem; }
@@ -699,6 +702,14 @@ h4 { font-size: 1.125rem; line-height: 1.25; letter-spacing: -.03em; }
   display: block;
   width: 100%;
   height: auto;
+}
+
+.connection-source {
+  margin-top: .45rem;
+  color: var(--mineral);
+  font: 620 .66rem/1.45 var(--mono);
+  letter-spacing: .045em;
+  text-align: center;
 }
 
 @media (prefers-reduced-motion: no-preference) and (min-height: 34rem) {
