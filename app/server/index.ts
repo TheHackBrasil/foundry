@@ -116,6 +116,9 @@ export interface BuildOpts {
   // Modulo do operador ja montado (testes das rotas); sem ele, o servidor
   // registra o operador do env, desligado sem OPERADOR_ATIVO=1.
   operador?: AlvoOperador;
+  // Cliente do decisor da rota consultiva (spec 0032, RF4). Padrao: o
+  // cliente estruturado do env; testes injetam um falso sem rede.
+  decisorCliente?: import('../operador/agente/claude.js').ClienteClaude;
 }
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
@@ -1238,6 +1241,11 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
     aprovacaoAberta: () => backoffice.aprovacaoAberta(),
     canaisOperador: Object.keys(canaisOperador),
     destinosPermitidos: () => backoffice.destinos(),
+    decisorCliente: () => opts.decisorCliente ?? criarClienteEstruturadoDoEnv(process.env, 'agente'),
+    prazosRespostaMin: () => {
+      const a = backoffice.ajustes();
+      return { email: a.prazoEmailMin, whatsapp: a.prazoWhatsappMin };
+    },
   });
   const operadorComMandatos = operador as Partial<ModuloOperador>;
   const fluxoMandatosDaLideranca = () => (operadorComMandatos.operador?.lider ? (operadorComMandatos.fluxoMandatos?.() ?? null) : null);
