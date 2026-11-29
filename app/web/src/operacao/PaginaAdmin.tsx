@@ -110,6 +110,7 @@ export function PaginaAdmin() {
   // Spec 0021: sugestões do operador e o motivo digitado por cartão.
   const [sugestoes, setSugestoes] = useState<SugestaoOperador[] | null>(null);
   const [motivos, setMotivos] = useState<Record<string, string>>({});
+  const [selecionadas, setSelecionadas] = useState<Set<string>>(new Set());
   const senhaId = useId();
   const novoId = useId();
   const listaId = useId();
@@ -186,18 +187,34 @@ export function PaginaAdmin() {
   }
 
   // Aprovar aplica a preferência da transportadora; recusar pede o motivo
-  // (opcional). Os dois respondem com a lista nova de sugestões.
-  async function decidirSugestao(s: SugestaoOperador, acao: 'aprovar' | 'recusar') {
-    const motivo = motivos[s.id]?.trim() || undefined;
+  // (opcional). Em lote: uma decisão por selecionada, na ordem da fila; a
+  // última resposta traz a lista nova. Os dois respondem com a lista nova.
+  async function decidirSelecionadas(acao: 'aprovar' | 'recusar') {
+    const alvos = sugestoesPendentes.filter((s) => selecionadas.has(s.id));
+    if (alvos.length === 0) return;
     const r = await executar(
-      () => decidirSugestaoOperador(senha.trim(), s.id, acao, motivo),
-      () => (acao === 'aprovar' ? 'Sugestão aprovada: o operador passa a usar a preferência.' : 'Sugestão recusada.'),
+      async () => {
+        let ult: { sugestoes: SugestaoOperador[] } | null = null;
+        for (const s of alvos) {
+          ult = await decidirSugestaoOperador(senha.trim(), s.id, acao, motivos[s.id]?.trim() || undefined);
+        }
+        return ult;
+      },
+      () =>
+        alvos.length === 1
+          ? acao === 'aprovar'
+            ? 'Sugestão aprovada: o operador passa a usar a preferência.'
+            : 'Sugestão recusada.'
+          : acao === 'aprovar'
+            ? `${alvos.length} sugestões aprovadas: as preferências passam a valer nos próximos casos.`
+            : `${alvos.length} sugestões recusadas.`,
     );
     if (r) {
       setSugestoes(r.sugestoes);
+      setSelecionadas(new Set());
       setMotivos((m) => {
         const copia = { ...m };
-        delete copia[s.id];
+        for (const s of alvos) delete copia[s.id];
         return copia;
       });
     }
@@ -470,38 +487,74 @@ export function PaginaAdmin() {
               ) : (
                 <>
                   {sugestoesPendentes.length > 0 && (
-                    <ul className="op-admin-lista">
-                      {sugestoesPendentes.map((s) => (
-                        <li key={s.id}>
-                          <div className="op-admin-ajuste">
-                            <span className="op-acao-t">{descreverAjuste(s)}</span>
-                            {s.texto && <p className="meta">{s.texto}</p>}
-                            <div className="op-admin-linha">
-                              <label htmlFor={`mot-${s.id}`} className="so-leitor">
-                                Motivo da decisão (opcional)
+                    <>
+                      <ul className="op-admin-lista">
+                        {sugestoesPendentes.map((s) => (
+                          <li key={s.id}>
+                            <div className="op-admin-ajuste">
+                              <label className="op-check op-sugestao-sel">
+                                <input
+                                  type="checkbox"
+                                  checked={selecionadas.has(s.id)}
+                                  onChange={() =>
+                                    setSelecionadas((sel) => {
+                                      const n = new Set(sel);
+                                      if (n.has(s.id)) n.delete(s.id);
+                                      else n.add(s.id);
+                                      return n;
+                                    })
+                                  }
+                                />
+                                <span className="op-acao-t">{descreverAjuste(s)}</span>
                               </label>
-                              <input
-                                id={`mot-${s.id}`}
-                                type="text"
-                                className="op-busca"
-                                placeholder="Motivo (opcional, fica registrado)"
-                                autoComplete="off"
-                                value={motivos[s.id] ?? ''}
-                                onChange={(e) => setMotivos((m) => ({ ...m, [s.id]: e.target.value }))}
-                              />
+                              {s.texto && <p className="meta">{s.texto}</p>}
+                              <div className="op-admin-linha">
+                                <label htmlFor={`mot-${s.id}`} className="so-leitor">
+                                  Motivo da decisão (opcional)
+                                </label>
+                                <input
+                                  id={`mot-${s.id}`}
+                                  type="text"
+                                  className="op-busca"
+                                  placeholder="Motivo (opcional, fica registrado)"
+                                  autoComplete="off"
+                                  value={motivos[s.id] ?? ''}
+                                  onChange={(e) => setMotivos((m) => ({ ...m, [s.id]: e.target.value }))}
+                                />
+                              </div>
                             </div>
-                            <div className="op-admin-linha">
-                              <button type="button" className="botao" disabled={ocupado} onClick={() => void decidirSugestao(s, 'aprovar')}>
-                                Aprovar
-                              </button>
-                              <button type="button" className="botao-sutil" disabled={ocupado} onClick={() => void decidirSugestao(s, 'recusar')}>
-                                Recusar
-                              </button>
-                            </div>
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
+                          </li>
+                        ))}
+                      </ul>
+                      <div className="op-admin-linha op-sugestao-acoes">
+                        <label className="op-check meta">
+                          <input
+                            type="checkbox"
+                            checked={sugestoesPendentes.every((s) => selecionadas.has(s.id))}
+                            onChange={(e) =>
+                              setSelecionadas(e.target.checked ? new Set(sugestoesPendentes.map((s) => s.id)) : new Set())
+                            }
+                          />
+                          Todas ({sugestoesPendentes.filter((s) => selecionadas.has(s.id)).length} de {sugestoesPendentes.length})
+                        </label>
+                        <button
+                          type="button"
+                          className="botao"
+                          disabled={ocupado || sugestoesPendentes.every((s) => !selecionadas.has(s.id))}
+                          onClick={() => void decidirSelecionadas('aprovar')}
+                        >
+                          Aprovar selecionadas
+                        </button>
+                        <button
+                          type="button"
+                          className="botao-sutil"
+                          disabled={ocupado || sugestoesPendentes.every((s) => !selecionadas.has(s.id))}
+                          onClick={() => void decidirSelecionadas('recusar')}
+                        >
+                          Recusar selecionadas
+                        </button>
+                      </div>
+                    </>
                   )}
                   {sugestoesDecididas.length > 0 && (
                     <>

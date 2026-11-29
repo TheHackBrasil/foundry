@@ -334,14 +334,16 @@ export function registrarFluxoCaso(portas: PortasFluxo): FluxoCaso {
     const motivosPulo: Partial<Record<CanalEscada, MotivoPulo>> = {};
     const chavesPreferencia: string[] = [];
     for (const canal of CANAIS_ESCADA) {
-      const c = portas.canais[canal] ? await portas.contato(entrada.workspace, entrada.parte, canal) : null;
+      // O contato e lido mesmo sem adaptador no canal: o nome dele e chave
+      // de preferencia aprovada (a sugestao grava pelo nome da agenda).
+      const c = await portas.contato(entrada.workspace, entrada.parte, canal);
       if (c) {
         chavesPreferencia.push(String(c.id));
         const nome = c.nome.trim();
         if (nome) chavesPreferencia.push(nome);
       }
       let motivo: MotivoPulo | null = null;
-      if (!c) motivo = 'sem_contato';
+      if (!c || !portas.canais[canal]) motivo = 'sem_contato';
       else if (c.fonte === 'seed') motivo = 'contato_seed';
       else if (c.fonte === 'documento') motivo = 'contato_documento';
       else if (c.naoContatarIa) motivo = 'nao_contatar_ia';
@@ -682,9 +684,14 @@ export function registrarFluxoCaso(portas: PortasFluxo): FluxoCaso {
       return { tipo: 'escalar' };
     };
 
-    const primeira = await decidirPasso('inicio');
-    if (primeira?.tipo === 'escalar') return encerrar('analista', 'escalado_pelo_operador');
-    if (primeira?.tipo === 'canal') degrau = primeira.canal;
+    // Preferencia aprovada pelo analista e decisao de politica (RF6/T143):
+    // o fluxo ja abre no degrau dela e o agente so escolhe nos pontos
+    // seguintes. Sem bonus, o inicio e um ponto de escolha normal.
+    if (!bonus) {
+      const primeira = await decidirPasso('inicio');
+      if (primeira?.tipo === 'escalar') return encerrar('analista', 'escalado_pelo_operador');
+      if (primeira?.tipo === 'canal') degrau = primeira.canal;
+    }
     for (;;) {
       if (degrau === 'analista') return encerrar('analista', 'escada_esgotada');
       const canal: CanalEscada = degrau;

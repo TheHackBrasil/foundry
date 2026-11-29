@@ -882,6 +882,21 @@
 
 .op-admin-ajuste p { margin: 0; }
 
+/* Selecao em lote das sugestoes: o checkbox abre o titulo do ajuste e a
+   barra junta o "todas" com os botoes de decisao. */
+.op-sugestao-sel {
+  white-space: normal;
+  align-items: flex-start;
+  min-height: auto;
+}
+
+.op-sugestao-sel input { margin-top: 0.2rem; }
+
+.op-sugestao-acoes {
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--border);
+}
+
 .op-admin-numero {
   flex: 0 0 7rem;
   font-variant-numeric: tabular-nums;

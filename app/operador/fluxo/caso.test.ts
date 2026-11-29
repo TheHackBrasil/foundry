@@ -158,6 +158,19 @@ describe.skipIf(!URL_TESTE)('fluxo do caso no DBOS (Postgres)', () => {
     naoContatarIa: false,
   });
 
+  // Contato de WhatsApp vindo de documento, num canal sem adaptador: o
+  // nome dele e a chave que a sugestao aprovada grava na preferencia.
+  const contatoWhatsappDoc = (workspace: string): ContatoDaAgenda => ({
+    id: 43,
+    workspaceId: workspace,
+    parte: 'transportadora',
+    nome: 'RodoVia (doc)',
+    canal: 'whatsapp',
+    destino: '+5511900000000',
+    fonte: 'documento',
+    naoContatarIa: false,
+  });
+
   const subir = async (): Promise<void> => {
     const fonte = new FonteLedgerDbos({ databaseUrl: url }).registrar();
     const portas: PortasFluxo = {
@@ -415,12 +428,12 @@ describe.skipIf(!URL_TESTE)('fluxo do caso no DBOS (Postgres)', () => {
 
   // A sugestao aprovada no backoffice grava a preferencia pelo nome do
   // contato da transportadora — nao pelo id numerico. O fluxo casa o nome
-  // de qualquer contato achado, mesmo de outro canal (a preferencia da
-  // RodoVia veio do contato de WhatsApp, pedindo ligacao).
+  // de qualquer contato achado, mesmo num canal sem adaptador (a
+  // preferencia da RodoVia veio do contato de WhatsApp de documento).
   it('preferencia aprovada pelo nome do contato tambem antecipa o degrau', async () => {
     novoMundo();
-    agenda = { email: contatoEmail, portal: contatoPortal };
-    preferencias = { 'Equipe (teste)': { canalInicial: 'portal' } };
+    agenda = { whatsapp: contatoWhatsappDoc, email: contatoEmail, portal: contatoPortal };
+    preferencias = { 'RodoVia (doc)': { canalInicial: 'portal' } };
     const e = entrada();
     const r = await fluxo.abrir(e);
     if (!r.aberto) throw new Error('fluxo nao abriu');
