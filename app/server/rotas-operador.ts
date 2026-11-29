@@ -24,6 +24,10 @@ import { bearerConfere } from './controle.js';
 import { pedidoDoCaso } from './portas-operador.js';
 import type { CanalSSE } from './sse.js';
 import type { LedgerStore } from './store.js';
+import { memoriasPorTransportadora, type MemoriaSemantica } from '../operador/memoria.js';
+import { gerarSugestoes, type DecisaoSugestao, type SugestaoPolitica } from '../operador/sugestao.js';
+import { calcularResumo, inicioDoDiaSaoPaulo } from '../operador/resumo.js';
+import { ValorStore } from './valor-store.js';
 
 export interface OpcoesRotasOperador {
   store: LedgerStore; // raiz
@@ -288,6 +292,150 @@ export function registrarRotasOperador(app: FastifyInstance, o: OpcoesRotasOpera
         .header('content-security-policy', "default-src 'none'; sandbox")
         .header('x-evidencia-tipo', ev.tipo)
         .send(ev.conteudo);
+    }),
+  );
+
+  // --- Memoria, sugestoes, permissao de inferencia e resumo (spec 0032) ---
+  // Tudo escopado no workspace da sessao: a memoria e projecao do proprio
+  // ledger, a decisao de sugestao e a permissao de visao so gravam no
+  // workspace da sessao, e o resumo nao cruza fronteira. Aprovacao segue a
+  // mesma regra dos planos: credencial de aprovador, nunca so o cookie.
+
+  const DIAS_MEMORIA = 30;
+  const CHAVE_PREFS = 'preferencias_transportadora';
+  const CHAVE_DECIDIDAS = 'sugestoes_decididas';
+  const CHAVE_VISAO = 'permissao_visao';
+  const REGEX_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+  const aprovadorOk = (req: FastifyRequest): boolean => bearerConfere(req.headers.authorization, o.token) || o.aprovacaoAberta?.() === true;
+
+  // Memorias por transportadora do workspace + rotulo legivel quando a
+  // entidade existe (transp:<id> -> nome; as demais chaves valem por si).
+  async function memoriasDaSessao(s: LedgerStore): Promise<{ mapa: Map<string, MemoriaSemantica>; rotulos: Map<string, string> }> {
+    const desde = new Date(agora() - DIAS_MEMORIA * DIA_MS).toISOString();
+    const eventos = await s.eventosDoWorkspaceDesde(desde);
+    const mapa = memoriasPorTransportadora(eventos);
+    const rotulos = new Map<string, string>();
+    if ([...mapa.keys()].some((k) => k.startsWith('transp:'))) {
+      const v = new ValorStore(s.banco, s.workspace);
+      for (const t of await v.transportadoras()) {
+        const chave = `transp:${t.id}`;
+        if (mapa.has(chave)) rotulos.set(chave, t.nome);
+      }
+    }
+    for (const k of mapa.keys()) if (!rotulos.has(k)) rotulos.set(k, k);
+    return { mapa, rotulos };
+  }
+
+  // Sugestao com rotulo no texto (a chave estavel continua no id e no
+  // campo transportadora; o texto le o rotulo para o analista).
+  function sugestaoRotulada(s: SugestaoPolitica, rotulos: Map<string, string>): SugestaoPolitica & { rotulo: string } {
+    const rotulo = rotulos.get(s.transportadora) ?? s.transportadora;
+    return { ...s, rotulo, texto: s.texto.replace(`${s.transportadora}:`, `${rotulo}:`) };
+  }
+
+  app.get(
+    '/api/operador/memoria',
+    tratar(async (req) => {
+      const s = o.store.paraWorkspace(req.workspace);
+      const { mapa, rotulos } = await memoriasDaSessao(s);
+      const transportadoras = [...mapa.keys()].sort().map((chave) => ({
+        chave,
+        rotulo: rotulos.get(chave) ?? chave,
+        memoria: mapa.get(chave)!,
+      }));
+      return { geradaEm: new Date(agora()).toISOString(), transportadoras };
+    }),
+  );
+
+  app.get(
+    '/api/operador/sugestoes',
+    tratar(async (req) => {
+      const s = o.store.paraWorkspace(req.workspace);
+      const { mapa, rotulos } = await memoriasDaSessao(s);
+      const decididas = (await s.lerConfigWorkspace(CHAVE_DECIDIDAS)) as Record<string, DecisaoSugestao> | null;
+      const agoraIso = new Date(agora()).toISOString();
+      const sugestoes = gerarSugestoes(mapa, agoraIso).map((sg) => {
+        const d = decididas?.[sg.id];
+        return { ...sugestaoRotulada(sg, rotulos), status: d?.status ?? 'pendente', ...(d?.motivo ? { motivo: d.motivo } : {}), ...(d?.decididaEm ? { decididaEm: d.decididaEm } : {}) };
+      });
+      return { sugestoes };
+    }),
+  );
+
+  // Aprovar ou recusar a sugestao: credencial de aprovador, id por id. A
+  // aprovada vira preferencia do workspace so para a chave da propria
+  // sugestao — nunca amplia mandato nem troca destino.
+  app.post<{ Body: { id?: unknown; acao?: unknown; motivo?: unknown } }>(
+    '/api/operador/sugestoes/decidir',
+    { config: o.limiteEscrita ?? {} },
+    tratar(async (req) => {
+      if (!aprovadorOk(req)) throw new Recusa(401, 'Credencial de aprovador ausente ou inválida.');
+      const id = typeof req.body?.id === 'string' ? req.body.id : null;
+      const acao = req.body?.acao;
+      const motivo = typeof req.body?.motivo === 'string' ? req.body.motivo.slice(0, 200) : undefined;
+      if (!id || (acao !== 'aprovar' && acao !== 'recusar')) throw new Recusa(422, 'id e acao (aprovar|recusar) são obrigatórios');
+      const s = o.store.paraWorkspace(req.workspace);
+      const { mapa, rotulos } = await memoriasDaSessao(s);
+      const atual = gerarSugestoes(mapa, new Date(agora()).toISOString()).find((sg) => sg.id === id);
+      if (!atual) throw new Recusa(404, 'sugestão não encontrada');
+      const decididas = ((await s.lerConfigWorkspace(CHAVE_DECIDIDAS)) as Record<string, DecisaoSugestao> | null) ?? {};
+      decididas[id] = { status: acao === 'aprovar' ? 'aprovada' : 'recusada', ...(motivo ? { motivo } : {}), decididaEm: new Date(agora()).toISOString() };
+      await s.gravarConfigWorkspace(CHAVE_DECIDIDAS, decididas);
+      if (acao === 'aprovar') {
+        const prefs = ((await s.lerConfigWorkspace(CHAVE_PREFS)) as Record<string, Record<string, unknown>> | null) ?? {};
+        prefs[atual.transportadora] = { ...(prefs[atual.transportadora] ?? {}), ...atual.ajuste };
+        await s.gravarConfigWorkspace(CHAVE_PREFS, prefs);
+      } else {
+        // Recusar desfaz o ajuste que a mesma sugestao tinha aprovado.
+        const prefs = ((await s.lerConfigWorkspace(CHAVE_PREFS)) as Record<string, Record<string, unknown>> | null) ?? {};
+        const atual2 = prefs[atual.transportadora];
+        if (atual2) {
+          for (const k of Object.keys(atual.ajuste)) if (atual2[k] === (atual.ajuste as Record<string, unknown>)[k]) delete atual2[k];
+          if (Object.keys(atual2).length === 0) delete prefs[atual.transportadora];
+          await s.gravarConfigWorkspace(CHAVE_PREFS, prefs);
+        }
+      }
+      const comRotulo = sugestaoRotulada(atual, rotulos);
+      return { ok: true, sugestao: { ...comRotulo, status: decididas[id]!.status, ...(motivo ? { motivo } : {}), decididaEm: decididas[id]!.decididaEm } };
+    }),
+  );
+
+  // Permissao executavel de inferencia de comprovante, por workspace
+  // (spec 0032, RF3). GET le da sessao; PUT escreve so com credencial de
+  // aprovador — nao e flag de cliente nem a presenca de chave.
+  app.get(
+    '/api/operador/permissoes/visao',
+    tratar(async (req) => {
+      const s = o.store.paraWorkspace(req.workspace);
+      const v = await s.lerConfigWorkspace(CHAVE_VISAO);
+      return { workspaceId: s.workspace, visaoComprovante: !!v && typeof v === 'object' && (v as { visaoComprovante?: unknown }).visaoComprovante === true };
+    }),
+  );
+
+  app.put<{ Body: { workspaceId?: unknown; visaoComprovante?: unknown } }>(
+    '/api/operador/permissoes/visao',
+    { config: o.limiteEscrita ?? {} },
+    tratar(async (req) => {
+      if (!aprovadorOk(req)) throw new Recusa(401, 'Credencial de aprovador ausente ou inválida.');
+      const alvo = typeof req.body?.workspaceId === 'string' && REGEX_UUID.test(req.body.workspaceId) ? req.body.workspaceId : req.workspace;
+      const ligada = req.body?.visaoComprovante === true;
+      const s = o.store.paraWorkspace(alvo);
+      await s.gravarConfigWorkspace(CHAVE_VISAO, { visaoComprovante: ligada });
+      return { ok: true, workspaceId: alvo, visaoComprovante: ligada };
+    }),
+  );
+
+  // Resumo do operador (RF5): projecao do proprio ledger; desde opcional,
+  // padrao meia-noite de Sao Paulo. Nunca vaza entre workspaces.
+  app.get<{ Querystring: { desde?: string } }>(
+    '/api/operador/resumo',
+    tratar(async (req) => {
+      const desdeParam = req.query?.desde;
+      const desde = typeof desdeParam === 'string' && !Number.isNaN(Date.parse(desdeParam)) ? new Date(desdeParam).toISOString() : inicioDoDiaSaoPaulo(agora());
+      const s = o.store.paraWorkspace(req.workspace);
+      const eventos = await s.eventosDoWorkspaceDesde(desde);
+      return calcularResumo(eventos, desde);
     }),
   );
 }
