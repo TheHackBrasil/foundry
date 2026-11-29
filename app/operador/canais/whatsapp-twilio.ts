@@ -26,6 +26,7 @@ export interface ConfigWhatsappTwilio {
   sid: string; // TWILIO_SID (AC...)
   token: string; // TWILIO_TOKEN (auth token)
   de: string; // TWILIO_WA_FROM, formato whatsapp:+E164
+  contentSid: string | null; // TWILIO_CONTENT_SID (HX...): template aprovado; Body livre quando null
 }
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -36,7 +37,12 @@ export function configWhatsappTwilioDoEnv(env: Env = process.env): ConfigWhatsap
   const sid = env['TWILIO_SID']?.trim();
   const token = env['TWILIO_TOKEN']?.trim();
   if (!sid || !token) return null;
-  return { sid, token, de: env['TWILIO_WA_FROM']?.trim() || WHATSAPP_TWILIO_PADRAO };
+  return {
+    sid,
+    token,
+    de: env['TWILIO_WA_FROM']?.trim() || WHATSAPP_TWILIO_PADRAO,
+    contentSid: env['TWILIO_CONTENT_SID']?.trim() || null,
+  };
 }
 
 type FetchTwilio = (url: string, init: RequestInit) => Promise<Response>;
@@ -76,10 +82,20 @@ export function criarCanalWhatsappTwilio(o: OpcoesCanalWhatsappTwilio): Adaptado
       const roteiro = await o.lerRoteiro(pedido.workspace, pedido.hashRoteiro);
       if (!roteiro || roteiro.canal !== 'whatsapp') return { status: 'recusado', motivo: 'roteiro_indisponivel' };
 
+      // ContentSid quando configurado (trial e fora da janela de 24h num
+      // remetente proprio); sem ele, Body livre, o que o sandbox aceita.
+      const texto = textoWhatsapp(roteiro);
+      const form = new URLSearchParams({ From: o.config.de, To: `whatsapp:${destino}` });
+      if (o.config.contentSid) {
+        form.set('ContentSid', o.config.contentSid);
+        form.set('ContentVariables', JSON.stringify({ 1: texto }));
+      } else {
+        form.set('Body', texto);
+      }
       const r = await fetcher(url, {
         method: 'POST',
         headers: { authorization: autorizacao, 'content-type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ From: o.config.de, To: `whatsapp:${destino}`, Body: textoWhatsapp(roteiro) }).toString(),
+        body: form.toString(),
       });
       const corpo: unknown = await r.json().catch(() => null);
       // 5xx: nao se sabe se a mensagem saiu; lancar faz o fluxo consultar.
