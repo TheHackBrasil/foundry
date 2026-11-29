@@ -6,11 +6,14 @@
 // no pedido e exige pedido real; o modo mandatado nao grava nenhum desses
 // eventos e executa inclusive para pedido sintetico inexistente na agenda.
 
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createLiteDb, type Db } from './db.js';
 import { MandateStore } from './mandateStore.js';
 import { LedgerStore } from './store.js';
-import { EffectExecutorMandato } from './effectExecutor.js';
+import { EffectExecutorMandato, FalhaDefinitivaAdapter } from './effectExecutor.js';
 import type { OrdemEfeitoMandato } from '../shared/mandatePolicy.js';
 import { validarDefinicaoMandato, type DefinicaoMandato } from '../shared/mandate.js';
 import { definicaoMandatoTeste } from '../shared/mandatePolicy.test.js';
@@ -182,31 +185,25 @@ describe('núcleo de efeito seguro v2 (M2)', () => {
 
   it('cenário 13/14: precondicao falha na revalidacao cancela terminal sem captura', async () => {
     const { db, store } = await cenario();
-    // Janela futura fora do horario: a ordem fica aguardando antes do despacho.
+    // Janela 0h-1h em Sao Paulo (UTC-3 fixo): os dois instantes de teste sao
+    // deterministicos e independentes do relogio real da maquina.
     const def = defCom((d) => {
       d.limites.janela = { inicioHora: 0, fimHora: 1, todosOsDias: true };
     });
     const id = await mandatoAtivo(store, def);
+    const foraDaJanela = Date.parse('2026-06-15T15:00:00.000Z'); // 12h em Sao Paulo
+    const dentroDaJanela = Date.parse('2026-06-16T03:30:00.000Z'); // 0h30 em Sao Paulo
     let optout = false;
-    const executor = new EffectExecutorMandato(store, {}, {
-      registrarNoLedger: false,
-      precondicoes: async () => (optout ? 'optout_registrado' : null),
-    });
-    const agora = Date.now();
-    // Fora da janela salvo entre 0h e 1h de Sao Paulo; em vez de depender do
-    // relogio, forcamos a intencao aguardando diretamente pelo fluxo normal:
-    const r1 = await executor.processarOrdem(id, ordemValida(1));
-    if (r1.tipo !== 'aguardando') {
-      // Dentro da janela: despacho imediato e o cenario nao se aplica.
-      expect(r1.tipo).toBe('executada');
-      return;
-    }
+    const precondicoes = async () => (optout ? 'optout_registrado' : null);
+    const executorFora = new EffectExecutorMandato(store, {}, { registrarNoLedger: false, agora: () => foraDaJanela, precondicoes });
+    const r1 = await executorFora.processarOrdem(id, ordemValida(1));
+    expect(r1.tipo).toBe('aguardando');
     expect((await contagens(db, id)).capturas).toBe(0);
-    // Opt-out chega antes da retomada: a revalidacao cancela terminal.
+    // Opt-out chega antes da retomada: com a janela aberta no relogio injetado,
+    // a revalidacao passa pela decisao e cancela terminal na porta de precondicao.
     optout = true;
-    await db.query(`UPDATE mandato_intencoes SET retomar_em=$1 WHERE operacao_id=$2`, [new Date(agora - 1000).toISOString(), r1.operacaoId]);
-    void agora;
-    const r2 = await executor.despachar(r1.operacaoId);
+    const executorDentro = new EffectExecutorMandato(store, {}, { registrarNoLedger: false, agora: () => dentroDaJanela, precondicoes });
+    const r2 = await executorDentro.despachar(r1.operacaoId);
     expect(r2.tipo).toBe('bloqueada');
     const final = await store.intencaoPorOperacao(r1.operacaoId);
     expect(final?.estado).toBe('cancelado');
@@ -215,6 +212,116 @@ describe('núcleo de efeito seguro v2 (M2)', () => {
     expect(c.capturas).toBe(0);
     // Cancelado libera reserva: uso contabil zero.
     expect((await store.usoDoMandato(id)).efeitosReservadosOuIniciados).toBe(0);
+  });
+
+  it('P1-4: terminal sem efeito de um mandato não consome teto de tentativas de outro', async () => {
+    const { db, store } = await cenario();
+    const defA = defCom((d) => {
+      d.limites.maxTentativasPorEfeito = 1;
+    });
+    const idA = await mandatoAtivo(store, defA);
+    const executorSem = new EffectExecutorMandato(store, {}, { registrarNoLedger: false });
+    (executorSem as unknown as { adaptadores: Record<string, unknown> }).adaptadores = {};
+    const f1 = await executorSem.processarOrdem(idA, ordemValida(1));
+    expect(f1.tipo).toBe('falhou');
+    // Segundo mandato independente sobre o mesmo efeito: executa na tentativa 1.
+    const defB = defCom((d) => {
+      d.objetivo = 'segundo mandato independente do mesmo efeito';
+      d.limites.maxTentativasPorEfeito = 1;
+    });
+    const idB = await mandatoAtivo(store, defB);
+    const executor = new EffectExecutorMandato(store, {}, { registrarNoLedger: false });
+    const rB = await executor.processarOrdem(idB, ordemValida(1));
+    expect(rB.tipo).toBe('executada');
+    expect(rB.intencao?.tentativa).toBe(1);
+    expect((await contagens(db, idB)).capturas).toBe(1);
+  });
+
+  it('P1-5: falha definitiva antes do transporte vira falhou, libera reserva e permite retry', async () => {
+    const { db, store } = await cenario();
+    const id = await mandatoAtivo(store, defCom((d) => {
+      d.limites.maxTentativasPorEfeito = 2;
+    }));
+    const adaptadorDefinitivo = {
+      canal: 'email_loopback' as const,
+      enviar: async () => {
+        throw new FalhaDefinitivaAdapter('validacao_local_definitiva_antes_de_qualquer_transporte');
+      },
+      consultar: async () => ({ resultado: 'ausente' as const }),
+    };
+    const executorDef = new EffectExecutorMandato(store, { email_loopback: adaptadorDefinitivo }, { registrarNoLedger: false });
+    const r1 = await executorDef.processarOrdem(id, ordemValida(1));
+    expect(r1.tipo).toBe('falhou');
+    expect((await store.intencaoPorOperacao(r1.operacaoId))?.estado).toBe('falhou');
+    expect((await store.usoDoMandato(id)).efeitosReservadosOuIniciados).toBe(0);
+    expect((await contagens(db, id)).capturas).toBe(0);
+    // Retry numerado dentro do teto executa com adaptador saudavel.
+    const executorBom = new EffectExecutorMandato(store, {}, { registrarNoLedger: false });
+    const r2 = await executorBom.processarOrdem(id, ordemValida(1));
+    expect(r2.tipo).toBe('executada');
+    expect(r2.intencao?.tentativa).toBe(2);
+    // Excecao comum depois de possivel transporte continua incerta e nunca retenta.
+    const adaptadorIncerto = {
+      canal: 'email_loopback' as const,
+      enviar: async () => {
+        throw new Error('timeout_ambiguo_de_rede');
+      },
+      consultar: async () => ({ resultado: 'desconhecido' as const }),
+    };
+    const id2 = await mandatoAtivo(store, defCom((d) => {
+      d.objetivo = 'mandato do cenario incerto pos transporte';
+    }));
+    const executorInc = new EffectExecutorMandato(store, { email_loopback: adaptadorIncerto }, { registrarNoLedger: false });
+    // Alvo 2: o alvo 1 ja foi executado com sucesso pelo primeiro mandato
+    // acima e deduplicaria qualquer tentativa de incerteza.
+    const r3 = await executorInc.processarOrdem(id2, ordemValida(2));
+    expect(r3.tipo).toBe('incerta');
+    const r4 = await executorInc.processarOrdem(id2, ordemValida(2));
+    expect(['repetida', 'deduplicada']).toContain(r4.tipo);
+    expect((await store.intencoesPorEfeito(r3.efeitoKey)).filter((i) => i.mandatoId === id2)).toHaveLength(1);
+  });
+
+  it('P2-3: listarEfeitos não duplica captura depois de retry numerado', async () => {
+    const { store } = await cenario();
+    const id = await mandatoAtivo(store, defCom((d) => {
+      d.limites.maxTentativasPorEfeito = 2;
+    }));
+    const executorSem = new EffectExecutorMandato(store, {}, { registrarNoLedger: false });
+    (executorSem as unknown as { adaptadores: Record<string, unknown> }).adaptadores = {};
+    await executorSem.processarOrdem(id, ordemValida(1));
+    const executorBom = new EffectExecutorMandato(store, {}, { registrarNoLedger: false });
+    const r2 = await executorBom.processarOrdem(id, ordemValida(1));
+    expect(r2.tipo).toBe('executada');
+    // Duas intencoes com a mesma chave, uma captura fisica, uma linha projetada.
+    expect(await store.listarEfeitos(id)).toHaveLength(1);
+  });
+
+  it('P2-4: dedupe de cobertura factual precede limite de reserva batido', async () => {
+    const { store } = await cenario();
+    const idA = await mandatoAtivo(store, defCom());
+    const executor = new EffectExecutorMandato(store, {}, { registrarNoLedger: false });
+    const r1 = await executor.processarOrdem(idA, ordemValida(1));
+    expect(r1.tipo).toBe('executada');
+    // Mandato B com maxEfeitos 1 ja consumido por outro efeito proprio pede o
+    // efeito ja aceito por A: cobertura factual vira vinculo, nao bloqueio.
+    const defB = defCom((d) => {
+      d.objetivo = 'mandato com teto consumido pedindo efeito coberto';
+      d.escopo.alvos = [
+        { pedidoId: 'pedido-local-1', casoId: 'caso-local-1', destinatario: 'parceiro1@loopback.test' },
+        { pedidoId: 'pedido-local-2', casoId: 'caso-local-2', destinatario: 'parceiro2@loopback.test' },
+      ];
+      d.limites.maxEfeitos = 1;
+    });
+    const idB = await mandatoAtivo(store, defB);
+    const consumo = await executor.processarOrdem(idB, ordemValida(2));
+    expect(consumo.tipo).toBe('executada');
+    const rB = await executor.processarOrdem(idB, ordemValida(1));
+    expect(rB.tipo).toBe('deduplicada');
+    expect((await store.listarVinculos(idB)).length).toBe(1);
+    // Bloqueio duro continua dominando dedupe: mandato revogado nao vincula.
+    await store.transicionar(idB, 'revogar', 'aprovador', (await store.obter(idB))!.versao);
+    const rC = await executor.processarOrdem(idB, ordemValida(1));
+    expect(rC.tipo).toBe('bloqueada');
   });
 });
 
@@ -265,7 +372,7 @@ describe('ponte /api/notificar em modo mandatado (M2)', () => {
       db.query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM mandato_intencoes`),
       db.query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM mandato_efeitos_vinculados`),
       db.query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM efeitos_capturados`),
-      db.query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM eventos WHERE tipo LIKE 'notificacao%'`).catch(() => [{ n: -1 }]),
+      db.query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM events WHERE tipo LIKE 'notificacao%'`),
     ]);
     return { intencoes: i[0]!.n, vinculos: v[0]!.n, capturas: c[0]!.n, eventosLegados: ev[0]!.n };
   }
@@ -291,8 +398,9 @@ describe('ponte /api/notificar em modo mandatado (M2)', () => {
     expect(depois.capturas).toBe(antes.capturas + 1);
     expect(depois.intencoes).toBe(antes.intencoes + 1);
     // Prova instrumental contra notificarTarefa: nenhum evento legado
-    // notificacao_intencao/notificacao foi gravado no fluxo do pedido.
-    if (depois.eventosLegados >= 0) expect(depois.eventosLegados).toBe(0);
+    // notificacao_intencao/notificacao foi gravado na tabela events, sem
+    // excecao de contagem vacuosa.
+    expect(depois.eventosLegados).toBe(0);
     // Repeticao da mesma ordem: idempotente, zero captura nova.
     const r2 = await app.inject({ method: 'POST', url: '/api/notificar', payload: corpoAlvo2 });
     expect([200]).toContain(r2.statusCode);
@@ -310,7 +418,7 @@ describe('ponte /api/notificar em modo mandatado (M2)', () => {
     const c = await contagensBridge();
     expect(c.intencoes).toBe(0);
     expect(c.capturas).toBe(0);
-    if (c.eventosLegados >= 0) expect(c.eventosLegados).toBe(0);
+    expect(c.eventosLegados).toBe(0);
   });
 
   it('cenário 2/3: mandato proposto não executa e versão divergente dá 409', async () => {
@@ -338,7 +446,7 @@ describe('ponte /api/notificar em modo mandatado (M2)', () => {
     const r = await app.inject({
       method: 'POST',
       url: '/api/notificar',
-      payload: { ...corpoMandatado(mandato), mensagem: 'texto editado por humano', operacaoId: 'op-cliente-1' },
+      payload: { ...corpoMandatado(mandato), mensagem: 'texto editado por humano' },
     });
     expect(r.statusCode).toBe(422);
     expect((r.json() as { codigo: string }).codigo).toBe('mensagem_proibida_modo_mandato');
@@ -405,25 +513,103 @@ describe('ponte /api/notificar em modo mandatado (M2)', () => {
     expect(c.capturas).toBe(0);
   });
 
+  it('P1-2: /ordens preserva episodio e executa alvo com episodio da identidade v2', async () => {
+    await servidor();
+    const def = defCom((d) => {
+      d.escopo.alvos = [
+        { pedidoId: 'pedido-local-2', casoId: 'caso-local-2', destinatario: 'parceiro2@loopback.test' },
+        { pedidoId: 'pedido-local-1', casoId: 'caso-local-1', destinatario: 'parceiro1@loopback.test', episodio: 'ep1' },
+      ];
+    });
+    const r = await app.inject({ method: 'POST', url: '/api/autonomia/mandatos', payload: { definicao: def } });
+    const { mandato } = r.json() as { mandato: { mandatoId: string; versao: number } };
+    await app.inject({ method: 'POST', url: `/api/autonomia/mandatos/${mandato.mandatoId}/aprovar`, headers: { authorization: `Bearer ${TOKEN}` }, payload: { versao: mandato.versao } });
+    const ordemEp = {
+      ordem: { acao: 'solicitar_status', canal: 'email_loopback', pedidoId: 'pedido-local-1', casoId: 'caso-local-1', destinatario: 'parceiro1@loopback.test', episodio: 'ep1' },
+    };
+    const resp = await app.inject({ method: 'POST', url: `/api/autonomia/mandatos/${mandato.mandatoId}/ordens`, headers: { authorization: `Bearer ${TOKEN}` }, payload: ordemEp });
+    expect(resp.statusCode).toBe(200);
+    const corpo = resp.json() as { resultado: { tipo: string } };
+    expect(corpo.resultado.tipo).toBe('executada');
+    const episodios = await db.query<{ episodio: string }>(`SELECT episodio FROM mandato_intencoes`);
+    expect(episodios.map((e) => e.episodio)).toContain('ep1');
+    // Episodio invalido e recusa explicita, nunca descarte silencioso.
+    const invalido = await app.inject({
+      method: 'POST',
+      url: `/api/autonomia/mandatos/${mandato.mandatoId}/ordens`,
+      headers: { authorization: `Bearer ${TOKEN}` },
+      payload: { ordem: { acao: 'solicitar_status', canal: 'email_loopback', pedidoId: 'pedido-local-1', casoId: 'caso-local-1', destinatario: 'parceiro1@loopback.test', episodio: 'com espaço' } },
+    });
+    expect(invalido.statusCode).toBe(400);
+    expect((invalido.json() as { motivo?: string }).motivo ?? (invalido.json() as { erro: string }).erro).toContain('episodio');
+  });
+
+  it('P1-3: corpo misto com canal ou acao divergentes é recusado sem executar', async () => {
+    await servidor();
+    const mandato = await mandatoAprovado();
+    const antes = await contagensBridge();
+    for (const extra of [{ canal: 'whatsapp_real' }, { acao: 'avisar_parte' }, { canal: 'whatsapp_real', acao: 'avisar_parte' }]) {
+      const r = await app.inject({ method: 'POST', url: '/api/notificar', payload: { ...corpoMandatado(mandato), ...extra } });
+      expect(r.statusCode).toBe(400);
+    }
+    const depois = await contagensBridge();
+    expect(depois.capturas).toBe(antes.capturas);
+    expect(depois.intencoes).toBe(antes.intencoes);
+  });
+
+  it('P2-2: operacaoId de cliente é recusado no modo mandatado', async () => {
+    await servidor();
+    const mandato = await mandatoAprovado();
+    const r = await app.inject({ method: 'POST', url: '/api/notificar', payload: { ...corpoMandatado(mandato), operacaoId: 'opcliente999' } });
+    expect(r.statusCode).toBe(400);
+    expect((r.json() as { codigo: string }).codigo).toBe('operacao_proibida_modo_mandato');
+  });
+
+  it('P2-1: sem_executor precede qualquer validação de domínio no modo mandatado', async () => {
+    await servidor(false);
+    // Destinatario nao sintetico e mandato parcial tambem recebem 503, porque
+    // a fronteira de modo vem antes de qualquer validacao de dominio.
+    const naoSintetico = await app.inject({
+      method: 'POST',
+      url: '/api/notificar',
+      payload: { pedidoId: 'pedido-local-1', parte: 'transportadora', mandato: { id: 'x', versao: 1, casoId: 'caso-local-1', destinatario: 'pessoa@empresa.com.br' } },
+    });
+    expect(naoSintetico.statusCode).toBe(503);
+    const parcial = await app.inject({ method: 'POST', url: '/api/notificar', payload: { pedidoId: 'pedido-local-1', parte: 'transportadora', mandato: { id: 'x' } } });
+    expect(parcial.statusCode).toBe(503);
+    const comMensagem = await app.inject({
+      method: 'POST',
+      url: '/api/notificar',
+      payload: { pedidoId: 'pedido-local-1', parte: 'transportadora', mensagem: 'texto', mandato: { id: 'x', versao: 1, casoId: 'c', destinatario: 'a@loopback.test' } },
+    });
+    expect(comMensagem.statusCode).toBe(503);
+    const c = await contagensBridge();
+    expect(c.intencoes).toBe(0);
+    expect(c.capturas).toBe(0);
+  });
+
   it('cenário 4 contraste: modo legado sem mandato continua funcionando com pedido real', async () => {
     await servidor();
-    // Semeia um pedido real minimo pelo ingest factual do proprio servidor.
-    const csv = 'pedido,parte,campo,valor\npedido-legado-1,transportadora,status,em trânsito\n';
-    const ingest = await app.inject({
-      method: 'POST',
-      url: '/api/ingest',
-      payload: { nomeArquivo: 'carga.csv', conteudo: csv, mime: 'text/csv' },
-    });
-    void ingest;
-    const pedidoReal = await db.query<{ id: string }>(`SELECT pedido_id AS id FROM pedidos LIMIT 1`).catch(() => [] as Array<{ id: string }>);
-    if (pedidoReal.length === 0) return; // ingest nao semeou neste harness; o legado e coberto pelos testes antigos
+    // Ingest real da fixture NF-e: o pedido legado existe de verdade e o
+    // caminho legado preserva a edicao humana byte a byte, como antes da M2.
+    const FIX = join(dirname(fileURLToPath(import.meta.url)), 'fixtures');
+    const xml = readFileSync(join(FIX, 'nfe-ok.xml'), 'utf8');
+    const ingest = await app.inject({ method: 'POST', url: '/api/ingest', payload: { nome: 'nfe-ok.xml', conteudo: xml } });
+    expect(ingest.statusCode).toBe(200);
+    const pedidoId = (ingest.json() as { pedidoId: string }).pedidoId;
+    const proj = (await app.inject({ method: 'GET', url: `/api/pedidos/${pedidoId}` })).json() as { totalEventos: number };
+    const mensagem = 'edição humana preservada byte a byte, com acentos e ç';
     const r = await app.inject({
       method: 'POST',
       url: '/api/notificar',
-      payload: { pedidoId: pedidoReal[0]!.id, parte: 'transportadora', mensagem: 'edição humana preservada', operacaoId: 'op-legado-1' },
+      payload: { pedidoId, parte: 'transportadora', mensagem, versao: proj.totalEventos, operacaoId: 'op-legado-contraste-1' },
     });
     expect(r.statusCode).toBe(200);
-    const corpo = r.json() as { modo?: string };
+    const corpo = r.json() as { modo?: string; mensagem?: string };
     expect(corpo.modo).toBeUndefined();
+    expect(corpo.mensagem).toBe(mensagem);
+    const eventos = await db.query<{ payload: { mensagem?: string } }>(`SELECT payload FROM events WHERE tipo='notificacao_intencao' AND pedido_id=$1`, [pedidoId]);
+    expect(eventos).toHaveLength(1);
+    expect(eventos[0]!.payload.mensagem).toBe(mensagem);
   });
 });
