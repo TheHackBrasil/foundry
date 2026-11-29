@@ -113,3 +113,7 @@ Sem push, deploy, merge em main, contatos reais, migração CopilotKit/AG-UI/AI 
 
 - D: a máquina de classificação de falha e o sufixo `:rN` ficam compartilhados entre A2UI e fallback nativo em `notificacaoRetry.ts`. R: a revisão independente 4f4b5cc6 achou divergência no fallback; duas máquinas paralelas voltariam a divergir. P: `versao_obsoleta`, `operacao_conflitante` e `aprovacao_revogada` exigem o passo separado de revisão; `sem_efeito` pode virar `:rN` sem revisão adicional; `falha_envio` conservadora mantém a mesma operação.
 - D: no fallback nativo, conflito sem `versaoAtual` limpa qualquer versão revisada anterior e bloqueia a confirmação até nova observação explícita. R: reusar número antigo por coincidência seria retry presumido, não revisão. P: o clique "Revisei o texto com os dados atuais" captura a versão numérica observada e só então `decisaoEnvioNativa` libera versão promovida com `:rN`; o rascunho editado permanece intacto.
+
+## Decisões da frente, 2026-11-28, versão congelada no fallback
+
+- D: o fallback nativo congela `versaoDecisao` quando o cartão/editável é preparado, por parte, e não usa a versão viva da projeção como decisão inicial. R: a revisão R2 4f4b5cc6 mostrou adoção silenciosa de fatos novos antes do primeiro 409. P: divergência antes do primeiro clique entra na máquina comum como revisão pendente; a observação explícita promove a versão e a primeira operação promovida nasce `:r1`. Ausência de `versaoAtual` continua invalidando revisão anterior.
