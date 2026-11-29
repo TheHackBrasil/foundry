@@ -35,6 +35,8 @@ import {
   responderComoParceiro,
   type CasoDetalhe,
   type PlanoContatoProjetado,
+  type ResumoOperador,
+  lerResumoOperador,
   listarCanaisCaso,
 } from './api.ts';
 import { LinhaTempoCaso, type CargaLinha } from './LinhaTempoCaso.tsx';
@@ -46,6 +48,7 @@ import { buscarContatos } from '../components/menuwiki/rede.ts';
 import { compararPlanosContato, formatarBrl, motivoDoPlano, ordenarPlanos, planoPedeDecisao, rotuloItemLinha } from './operador.ts';
 import { derivarCanaisDoCaso, fundirCanaisDoCaso, type CanaisDoCaso } from './canais.ts';
 import { FaixaCanais } from './FaixaCanais.tsx';
+import { BriefingOperador } from './BriefingOperador.tsx';
 import {
   cartoesMetricas,
   classeStatusCaso,
@@ -108,6 +111,10 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
   // agenda de contatos sustenta a derivação local nos dois casos.
   const [contatosAgenda, setContatosAgenda] = useState<readonly Contato[]>([]);
   const [canaisServidor, setCanaisServidor] = useState<CanaisDoCaso | null>(null);
+  // Briefing do operador (spec 0032): só abre pelo botão explícito; a leitura
+  // de fundo só alimenta a pilula "para você" do próprio botão.
+  const [resumoOp, setResumoOp] = useState<Carga<ResumoOperador>>({ estado: 'carregando' });
+  const [briefingAberto, setBriefingAberto] = useState(false);
   // Credencial de aprovador (RF11): só em memória, nunca no armazenamento
   // do navegador. Some ao recarregar a página.
   const [tokenAprovador, setTokenAprovador] = useState('');
@@ -202,6 +209,32 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
     setCanaisServidor(rCanais.status === 'fulfilled' ? rCanais.value : null);
     setContatosAgenda(rContatos.status === 'fulfilled' ? rContatos.value : []);
   }, []);
+
+  // Resumo do dia do operador: leitura silenciosa alimenta a pilula do
+  // botão; o overlay em si só abre quando a pessoa pede (sem auto-abertura).
+  const resumoSeq = useRef(0);
+  const carregarResumo = useCallback(async () => {
+    const seq = ++resumoSeq.current;
+    try {
+      const r = await lerResumoOperador();
+      if (seq === resumoSeq.current) setResumoOp({ estado: 'ok', dados: r });
+    } catch (e) {
+      if (seq === resumoSeq.current) {
+        setResumoOp({ estado: 'erro', mensagem: mensagemDe(e) });
+      }
+    }
+  }, []);
+
+  // Leitura inicial + releitura quando chega evento (rajada vira um GET só).
+  useEffect(() => {
+    const t = window.setTimeout(() => void carregarResumo(), pulsoEventoSeq === 0 ? 0 : 800);
+    return () => window.clearTimeout(t);
+  }, [pulsoEventoSeq, carregarResumo]);
+
+  const abrirBriefing = useCallback(() => {
+    setBriefingAberto(true);
+    void carregarResumo();
+  }, [carregarResumo]);
 
   useEffect(() => {
     void recarregar();
@@ -505,6 +538,8 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
     } else if (passo.acao === 'reabrir') void executar(() => reabrirCaso(casoDoPasso.id), 'Caso reaberto.');
   };
 
+  const escaladasParaVoce = resumoOp.estado === 'ok' ? resumoOp.dados.escaladas.length : 0;
+
   return (
     <section className="op" aria-labelledby="op-titulo">
       <header className="op-cab">
@@ -515,7 +550,25 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
             Exemplos públicos e dados sintéticos são somente leitura.
           </p>
         </div>
+        <button type="button" className="botao-sutil op-briefing-cta" onClick={abrirBriefing}>
+          Resumo do operador
+          {escaladasParaVoce > 0 && (
+            <span className="pilula-warn op-briefing-pill">
+              {escaladasParaVoce} para você
+            </span>
+          )}
+        </button>
       </header>
+
+      <BriefingOperador
+        aberto={briefingAberto}
+        carga={resumoOp}
+        aoFechar={() => setBriefingAberto(false)}
+        aoTentarDeNovo={carregarResumo}
+        aoAbrirCaso={(id) => selecionarCaso(id, 'push')}
+        {...(aoAbrirAssistente ? { aoAbrirAssistente: (c: string) => aoAbrirAssistente(c) } : {})}
+        aoAnunciar={aoAnunciar}
+      />
 
       <details className="op-metricas-recolhivel">
         <summary>

@@ -8,12 +8,23 @@
   width: 100%;
 }
 
-.op-cab { display: grid; gap: 0.375rem; }
+.op-cab { display: grid; grid-template-columns: 1fr auto; align-items: start; gap: 0.375rem 1rem; }
 
 .op-cab h1 {
   font: 700 var(--fs-h1)/1.12 var(--font-title);
   letter-spacing: -0.03em;
 }
+
+/* Entrada explícita do briefing (spec 0032): botão no cabeçalho; a pilula
+   "para você" só aparece quando o resumo real traz escaladas. */
+.op-briefing-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+  white-space: nowrap;
+}
+.op-briefing-pill { font-size: 0.6875rem; }
 
 /* Painel de métricas: faixa única de laje com células separadas por hairline,
    mesma anatomia do .kpi-hero-faixa (US4). */
