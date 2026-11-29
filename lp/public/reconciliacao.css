@@ -147,9 +147,9 @@
   opacity: min(max((var(--sc-p, 0) - var(--doc-at, 0.03)) / 0.07, 0), 1);
 }
 
-.rec-doc--nfe       { --doc-at: 0.035; top: 13%; left: 5%;  transform: rotate(-2.4deg); }
-.rec-doc--cte       { --doc-at: 0.065; top: 12%;  right: 5%; transform: rotate(1.8deg); }
-.rec-doc--planilha  { --doc-at: 0.095; bottom: 22%; left: 9%; transform: rotate(1.4deg); }
+.rec-doc--nfe       { --doc-at: -0.020; top: 13%; left: 5%;  transform: rotate(-2.4deg); }
+.rec-doc--cte       { --doc-at: -0.015; top: 12%;  right: 5%; transform: rotate(1.8deg); }
+.rec-doc--planilha  { --doc-at: -0.010; bottom: 22%; left: 9%; transform: rotate(1.4deg); }
 .rec-doc--canal     {
   --doc-at: 0.53;
   bottom: 20%;

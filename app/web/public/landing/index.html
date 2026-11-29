@@ -351,7 +351,7 @@
           </ul>
         </div>
 
-        <header class="rec-beat rec-beat--1" data-sc-cue="0.02 0.225">
+        <header class="rec-beat rec-beat--1" data-sc-cue="0 0.225 0 0.3">
           <p class="rec-kicker mono"><span class="rec-chapter">02</span> COMO FUNCIONA · SURGIR</p>
           <h2 id="rec-title">Quatro fontes. Quatro versões do mesmo pedido.</h2>
           <p>A NF-e diz uma data. O CT-e declara outro peso. A planilha do CD carrega uma terceira previsão. Nenhum sistema está errado: cada um registrou apenas o que viu.</p>
