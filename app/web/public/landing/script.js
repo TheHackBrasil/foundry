@@ -182,10 +182,30 @@
     auditCurrentBody.textContent = selected.dataset.auditBody;
   }
 
+  const mobileDock = matchMedia("(max-width: 59.99rem)");
+  let versoesVisible = false;
+  let dockExplicitInVersoes = false;
+
+  // No epílogo (.versoes-section) a doca fixa cobriria o inspetor em telas
+  // estreitas: ela recolhe sozinha ao entrar na seção e só reabre por ação
+  // explícita (ligar o modo ali ou tocar numa etiqueta). Ao sair da seção o
+  // painel volta ao estado aberto, porque o modo continua ligado.
+  function applyDockState() {
+    const auditOn = auditToggle.getAttribute("aria-pressed") === "true";
+    if (!auditOn) return;
+    auditPanel.hidden = mobileDock.matches && versoesVisible && !dockExplicitInVersoes;
+  }
+
   function setAuditMode(open) {
     document.body.classList.toggle("audit-on", open);
     auditToggle.setAttribute("aria-pressed", String(open));
     auditPanel.hidden = !open;
+    if (open) {
+      dockExplicitInVersoes = versoesVisible;
+      applyDockState();
+    } else {
+      dockExplicitInVersoes = false;
+    }
     resetAuditSelection();
   }
 
@@ -197,6 +217,10 @@
       note.addEventListener("click", () => {
         if (note.getAttribute("aria-pressed") === "true") resetAuditSelection();
         else selectAuditNote(note);
+        if (versoesVisible) {
+          dockExplicitInVersoes = true;
+          applyDockState();
+        }
       });
     });
     const auditSections = [...new Set(auditNotes.map((note) => note.closest("section")).filter(Boolean))];
@@ -213,6 +237,17 @@
     } else {
       document.body.classList.add("audit-zone");
     }
+
+    const versoesSection = document.querySelector(".versoes-section");
+    if (versoesSection && "IntersectionObserver" in window) {
+      const epilogueObserver = new IntersectionObserver((entries) => {
+        versoesVisible = entries[0].isIntersecting;
+        if (!versoesVisible) dockExplicitInVersoes = false;
+        applyDockState();
+      });
+      epilogueObserver.observe(versoesSection);
+    }
+    mobileDock.addEventListener("change", applyDockState);
 
     const auditClose = auditPanel.querySelector(".audit-close");
     if (auditClose) {
