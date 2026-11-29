@@ -10,7 +10,79 @@
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://forseti-production-fcb91f35.up.railway.app/landing/">
   <meta property="og:image" content="https://forseti-production-fcb91f35.up.railway.app/landing/assets/og.png">
+  <meta property="og:locale" content="pt_BR">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Forseti — Visibilidade e Coordenação de Entregas B2B">
+  <meta name="twitter:description" content="15 transportadoras na rota e zero visibilidade? A Forseti busca a previsão real da entrega e avisa sua equipe antes que o atraso vire prejuízo.">
+  <meta name="twitter:image" content="https://forseti-production-fcb91f35.up.railway.app/landing/assets/og.png">
   <link rel="canonical" href="https://forseti-production-fcb91f35.up.railway.app/landing/">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Organization",
+        "@id": "https://forseti-production-fcb91f35.up.railway.app/landing/sobre-nos/#organization",
+        "name": "The Foundry",
+        "url": "https://forseti-production-fcb91f35.up.railway.app/landing/sobre-nos/",
+        "logo": "https://forseti-production-fcb91f35.up.railway.app/landing/assets/forseti-logo-petroleo.svg",
+        "sameAs": [
+          "https://github.com/TheHackBrasil/foundry"
+        ]
+      },
+      {
+        "@type": "SoftwareApplication",
+        "@id": "https://forseti-production-fcb91f35.up.railway.app/landing/#software",
+        "name": "Forseti",
+        "url": "https://forseti-production-fcb91f35.up.railway.app/",
+        "applicationCategory": "BusinessApplication",
+        "operatingSystem": "Web",
+        "description": "Camada de reconciliação e coordenação que lê documentos logísticos, compara versões do mesmo compromisso e mostra divergências e responsáveis por agir.",
+        "creator": {
+          "@id": "https://forseti-production-fcb91f35.up.railway.app/landing/sobre-nos/#organization"
+        }
+      },
+      {
+        "@type": "FAQPage",
+        "@id": "https://forseti-production-fcb91f35.up.railway.app/landing/#faq",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "A Forseti substitui nosso ERP, TMS ou WMS atual?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Não. A Forseti opera como camada de coordenação e busca ativa ao lado dos seus sistemas existentes, consumindo NF-e e CT-e sem exigir substituição nem migrações traumáticas."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Como a plataforma busca dados de transportadoras sem API nem portal?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "A operação pode configurar cobranças de status por e-mail ou telefone. A Forseti relaciona o retorno ao pedido e registra a fonte para conferência."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Os transportadores parceiros precisam instalar novos softwares?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Zero instalação e zero barreira. O parceiro responde aos contatos nos canais habituais da sua rotina."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "O que o histórico auditável da Forseti comprova?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Comprova a cronologia imutável da entrega: fonte original, canal de contato, horário exato, gravação de áudio e evidências seladas para proteger sua empresa em disputas de diárias."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
   <title>Forseti — Visibilidade e Coordenação de Entregas B2B</title>
   <link rel="icon" type="image/svg+xml" href="https://forseti-production-fcb91f35.up.railway.app/landing/assets/forseti-logo-petroleo.svg">
   <link rel="preload" href="https://forseti-production-fcb91f35.up.railway.app/landing/assets/manrope.ttf" as="font" type="font/ttf" crossorigin>
