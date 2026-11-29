@@ -14,9 +14,14 @@ import type {
   Parte,
   ProjecaoPedido,
 } from '../../../../shared/model.ts';
-import { ErroNotificacaoNaoEntregue, motivoNaoEntregaSemEfeito, type OpcoesNotificarDireto } from '../../apiOps.ts';
-import { ErroApi } from '../../api.ts';
+import { type OpcoesNotificarDireto } from '../../apiOps.ts';
 import { CobrancaA2uiLazy } from '../../a2ui/lazy.ts';
+import {
+  decisaoEnvioNativa,
+  estadoNativoAposFalha,
+  observarRevisaoNativa,
+  type EstadoNotificacaoNativa,
+} from '../../notificacaoRetry.ts';
 import {
   rotuloCampo,
   rotuloCanalContato,
@@ -51,9 +56,7 @@ export function BlocoCartoesDespacho({
   const [recibos, setRecibos] = useState<
     Record<string, { tipo: 'ok' | 'erro'; texto: string }>
   >({});
-  const [conflitosVersao, setConflitosVersao] = useState<
-    Record<string, { versaoAtual?: number; tentativas: number; revisado: boolean }>
-  >({});
+  const [conflitosVersao, setConflitosVersao] = useState<Record<string, EstadoNotificacaoNativa>>({});
   const operacoesRef = useRef<Record<string, string>>({});
   // Surfaces que falharam ao subir (payload inválido, catálogo ausente): o pai
   // derruba a surface e passa a renderizar o editor nativo de verdade.
@@ -88,17 +91,15 @@ export function BlocoCartoesDespacho({
       return copia;
     });
     try {
-      const conflito = conflitosVersao[chave];
-      const versaoConfirmacao =
-        conflito?.revisado && typeof conflito.versaoAtual === 'number' ? conflito.versaoAtual : projecao.totalEventos;
       const operacaoBase = operacaoIdDa(chave);
-      const operacaoConfirmacao = conflito?.revisado
-        ? `${operacaoBase}:r${conflito.tentativas}`.slice(0, 80)
-        : operacaoBase;
+      const decisao = decisaoEnvioNativa(operacaoBase, projecao.totalEventos, conflitosVersao[chave]);
+      if (!decisao) {
+        throw new Error('Revise o texto com os dados atuais antes de confirmar a notificação.');
+      }
       await aoNotificar(parte, campo, {
         mensagem,
-        versao: versaoConfirmacao,
-        operacaoId: operacaoConfirmacao,
+        versao: decisao.versao,
+        operacaoId: decisao.operacaoId,
       });
       const msg = `Aviso disparado para ${rotuloParte(parte)} com o texto aprovado.`;
       setRecibos((prev) => ({ ...prev, [parte]: { tipo: 'ok', texto: msg } }));
@@ -112,23 +113,19 @@ export function BlocoCartoesDespacho({
         return copia;
       });
     } catch (err) {
-      if (err instanceof ErroApi && err.codigo === 'versao_obsoleta') {
-        // Autofork ou fato novo invalida a decisão anterior. O editor nativo
-        // também exige revisão explícita e só deriva :rN no próximo clique.
-        setConflitosVersao((prev) => ({
-          ...prev,
-          [chave]: {
-            ...(err.versaoAtual !== undefined ? { versaoAtual: err.versaoAtual } : {}),
-            tentativas: (prev[chave]?.tentativas ?? 0) + 1,
-            revisado: false,
-          },
-        }));
-      }
-      if (err instanceof ErroNotificacaoNaoEntregue && motivoNaoEntregaSemEfeito(err.motivo)) {
-        // Falha com recibo de não efeito não prende a próxima decisão humana
-        // ao mesmo operacaoId; falha_envio continua conservadora.
-        delete operacoesRef.current[chave];
-      }
+      // O mesmo redutor classifica versão obsoleta, conflito, revogação e
+      // falha sem efeito no A2UI e no fallback. Conflito exige revisão antes
+      // de :rN; falha conservadora não altera a operação nem tenta de novo.
+      setConflitosVersao((prev) => {
+        const proximo = estadoNativoAposFalha(prev[chave], err);
+        if (proximo === prev[chave] || (!proximo && !prev[chave])) return prev;
+        if (!proximo) {
+          const copia = { ...prev };
+          delete copia[chave];
+          return copia;
+        }
+        return { ...prev, [chave]: proximo };
+      });
       const msg =
         err instanceof Error
           ? err.message
@@ -261,7 +258,7 @@ export function BlocoCartoesDespacho({
                   </div>
                 )}
 
-                {!surfacePrincipal && conflitoVersao && !conflitoVersao.revisado && (
+                {!surfacePrincipal && conflitoVersao?.revisaoPendente && (
                   <div className="drawer-field" role="alert">
                     <p className="erro-campo">
                       O contexto desta decisão mudou. Revise o texto contra a cópia atual do pedido antes de
@@ -271,9 +268,16 @@ export function BlocoCartoesDespacho({
                       type="button"
                       className="botao"
                       onClick={() =>
-                        setConflitosVersao((prev) =>
-                          prev[chave] ? { ...prev, [chave]: { ...prev[chave]!, revisado: true } } : prev,
-                        )
+                        setConflitosVersao((prev) => {
+                          const atual = prev[chave];
+                          if (!atual) return prev;
+                          // Observação explícita no clique: usa o número mais
+                          // recente conhecido entre a projeção e o 409. Quando
+                          // o 409 não trouxe versaoAtual, este clique é a nova
+                          // observação; nada é assumido silenciosamente.
+                          const versaoObservada = Math.max(projecao.totalEventos, atual.versaoAtual ?? -1);
+                          return { ...prev, [chave]: observarRevisaoNativa(atual, versaoObservada) };
+                        })
                       }
                     >
                       Revisei o texto com os dados atuais
@@ -310,7 +314,11 @@ export function BlocoCartoesDespacho({
                         emEnvio ||
                         textoVazio ||
                         textoLongo ||
-                        Boolean(conflitoVersao && !conflitoVersao.revisado)
+                        Boolean(
+                          conflitoVersao &&
+                            (conflitoVersao.revisaoPendente ||
+                              (conflitoVersao.exigePromocao && typeof conflitoVersao.versaoRevisada !== 'number')),
+                        )
                       }
                       onClick={() => void dispararAviso(parte, rascunho?.campo, chave, valorTexto)}
                     >

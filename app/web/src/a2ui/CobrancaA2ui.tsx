@@ -8,8 +8,11 @@ import {
   validarMensagensA2uiOperacional,
 } from '../../../shared/a2uiOperacional.ts';
 import { CAMPOS_VIGIADOS, PARTES, type CampoVigiado, type Parte } from '../../../shared/model.ts';
-import { ErroNotificacaoNaoEntregue, motivoNaoEntregaSemEfeito, type OpcoesNotificarDireto } from '../apiOps.ts';
+import { type OpcoesNotificarDireto } from '../apiOps.ts';
 import { ErroApi } from '../api.ts';
+import { operacaoNotificacaoComRetry, tipoFalhaNotificacao } from '../notificacaoRetry.ts';
+
+export { tipoFalhaNotificacao } from '../notificacaoRetry.ts';
 
 const CobrancaApi = {
   name: 'CobrancaOperacional',
@@ -167,23 +170,6 @@ export function acaoCobrancaPermitida(acao: AcaoCobranca): boolean {
   return acao.name === ACAO_A2UI_CONFIRMAR_COBRANCA;
 }
 
-// Classifica a falha do envio para decidir se a próxima confirmação explícita
-// do operador deve cunhar operação nova (sufixo :rN). 'sem_efeito': o provedor
-// recusou antes de qualquer tentativa e a operação morreu sem efeito possível.
-// 'conflito': o operacaoId já representa outra decisão, foi revogado ou a
-// versão da decisão ficou obsoleta — reutilizá-lo é beco sem saída. 'outra':
-// conservador, mesma operação.
-export function tipoFalhaNotificacao(erro: unknown): 'sem_efeito' | 'conflito' | 'outra' {
-  if (erro instanceof ErroNotificacaoNaoEntregue && motivoNaoEntregaSemEfeito(erro.motivo)) return 'sem_efeito';
-  if (
-    erro instanceof ErroApi &&
-    (erro.codigo === 'operacao_conflitante' || erro.codigo === 'aprovacao_revogada' || erro.codigo === 'versao_obsoleta')
-  ) {
-    return 'conflito';
-  }
-  return 'outra';
-}
-
 // Reconciliação de stream: depois da criação, fatos e componentes podem ser
 // atualizados; /draft, /form, /status e /receipt são estado local do formulário
 // e nunca são reescritos por uma reemissão externa do mesmo bloco.
@@ -238,7 +224,7 @@ export function operacaoNotificacaoA2ui(
 ): string {
   const promovida = valido.versao !== valido.versaoDecisao;
   const numero = tentativa > 0 ? tentativa : promovida ? 1 : 0;
-  return numero > 0 ? `${valido.operacaoId}:r${numero}`.slice(0, 80) : valido.operacaoId;
+  return operacaoNotificacaoComRetry(valido.operacaoId, numero);
 }
 
 export interface SuperficieCobrancaA2uiProps {
