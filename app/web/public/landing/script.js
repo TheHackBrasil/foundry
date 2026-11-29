@@ -46,6 +46,7 @@
 
   const form = document.querySelector("#contact-form");
   const formButton = form.querySelector("#form-send");
+  formButton.disabled = false;
   const formStatus = form.querySelector("#form-status");
   const mandatory = Array.from(form.querySelectorAll("input[required]"));
   let attempted = false;
