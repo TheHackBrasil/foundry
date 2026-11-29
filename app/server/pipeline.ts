@@ -854,6 +854,13 @@ export async function aprovarRevisao(
   // A rota responde 403 antes; aqui o pipeline fecha a porta para outros usos.
   if (item['workspace_id'] !== store.workspace) return null;
   const alvo = store.paraWorkspace(String(item['workspace_id']));
+  // Item de comprovante nao carrega doc extraido (docTipo/campos/dados
+  // ausentes): o humano decidiu sobre a evidencia guardada e a consequencia
+  // e o registro comprovante_revisado — nunca doc promovido nem entrega
+  // fechada por decreto.
+  if (item['origem'] === 'comprovante') {
+    return decidirComprovanteRevisao(alvo, canal, id, 'aceito');
+  }
   const p = item['payload'] as { pedidoId?: string; docTipo: DocData['docTipo']; fonte: DocData['fonte']; campos: DocData['campos']; dados: Record<string, unknown> };
   // Item sem doc completo: ou e a planilha de layout desconhecido com
   // proposta de mapeamento (RF11/T124) ou nao tem o que aprovar (extracao
@@ -1432,6 +1439,48 @@ async function aprovarComMapeamento(
     await registrarTemplate(alvo, remetente, proposta.mapeamento);
   }
   for (const ev of r) canal.evento(ev, alvo.workspace);
+  return r;
+}
+
+// Decisao humana sobre o item de revisao do comprovante (spec 0032, RF8):
+// consequencia explicita e honesta — o ledger do pedido registra o veredito
+// (comprovante_revisado) com o hash da evidencia que o humano conferiu, o
+// motivo original e, quando houve leitura, o resultado dela. Aceitar nao
+// promove leitura ausente nem fecha a entrega como validada; descartar
+// fica igualmente registrado. Item sem pedido (comprovante_sem_pedido)
+// resolve a fila sem evento: nao existe ledger de pedido onde escrever.
+export async function decidirComprovanteRevisao(
+  store: LedgerStore,
+  canal: CanalSSE,
+  id: number,
+  decisao: 'aceito' | 'descartado',
+): Promise<Evento[] | null> {
+  const item = await store.buscarRevisao(id);
+  if (!item || item['status'] !== 'pendente' || item['origem'] !== 'comprovante') return null;
+  // Mesma porta do aprovarRevisao: so o workspace dono do item decide.
+  if (item['workspace_id'] !== store.workspace) return null;
+  const p = item['payload'] as { pedidoId?: unknown; casoId?: unknown; docId?: unknown } | undefined;
+  const pedidoId = typeof p?.pedidoId === 'string' ? p.pedidoId : null;
+  const docId = typeof p?.docId === 'string' ? p.docId : null;
+  const motivo = String(item['motivo'] ?? '');
+  const resultadoLeitura = motivo === 'documento_diverge' ? 'diverge' : motivo === 'leitura_inconclusiva' ? 'inconclusiva' : null;
+  const r = await store.transaction(async (tx) => {
+    // Mesma ordem do aprovarRevisao: o lock do pedido vem antes da decisao.
+    if (pedidoId) await tx.travarPedido(pedidoId);
+    if (!(await tx.resolverRevisao(id, decisao === 'aceito' ? 'aprovado' : 'descartado'))) return null;
+    if (!pedidoId || !docId) return [];
+    const ev = await tx.append(pedidoId, 'comprovante_revisado', {
+      docId,
+      revisaoId: id,
+      ...(typeof p?.casoId === 'string' ? { casoId: p.casoId } : {}),
+      motivo,
+      decisao,
+      ...(resultadoLeitura ? { resultadoLeitura } : {}),
+    });
+    return [ev];
+  });
+  if (r === null) return null;
+  for (const ev of r) canal.evento(ev, store.workspace);
   return r;
 }
 
