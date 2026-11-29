@@ -193,7 +193,7 @@
 
   <header class="site-header">
     <div class="shell header-inner">
-      <a class="brand" href="#inicio" aria-label="Forseti, início"><img src="https://forseti-production-fcb91f35.up.railway.app/landing/assets/forseti-logo-petroleo.svg" width="1460" height="356" alt="Forseti"></a>
+      <a class="brand" href="#inicio" aria-label="Forseti, início"><img src="https://forseti-production-fcb91f35.up.railway.app/landing/assets/forseti-logo-petroleo.svg" width="786" height="299" alt="Forseti"></a>
       <button id="menu-toggle" class="menu-toggle" type="button" aria-controls="navegacao" aria-expanded="false" hidden>
         <svg class="od-icon" aria-hidden="true"><use href="#i-menu"/></svg><span>Menu</span>
       </button>
@@ -693,7 +693,7 @@
 
   <footer class="site-footer">
     <div class="shell footer-inner">
-      <div><a class="brand" href="#inicio" aria-label="Forseti, início"><img src="https://forseti-production-fcb91f35.up.railway.app/landing/assets/forseti-logo-claro.svg" width="1460" height="356" alt="Forseti"></a><p>Visibilidade centralizada e coordenação de entregas B2B.</p><p class="footer-note">Cenários e dados operacionais nesta página são demonstrativos.</p></div>
+      <div><a class="brand" href="#inicio" aria-label="Forseti, início"><img src="https://forseti-production-fcb91f35.up.railway.app/landing/assets/forseti-logo-claro.svg" width="786" height="299" alt="Forseti"></a><p>Visibilidade centralizada e coordenação de entregas B2B.</p><p class="footer-note">Cenários e dados operacionais nesta página são demonstrativos.</p></div>
       <div class="footer-links"><a href="#caso">Caso prático</a><a href="https://forseti-production-fcb91f35.up.railway.app/landing/sobre-nos/">Sobre nós</a><a href="#contato">Contato</a><a href="#inicio">Voltar ao topo <svg class="od-icon" aria-hidden="true"><use href="#i-up"/></svg></a></div>
       <small class="mono">© 2026 FORSETI · Todos os direitos reservados</small>
     </div>
