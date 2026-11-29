@@ -6,8 +6,10 @@
 // Usado pelo briefing do operador (operacao/BriefingOperador.tsx). Entrada
 // e saída passam por usePresencaAnimada, a mesma coreografia das gavetas;
 // prefers-reduced-motion desliga o autoplay e suaviza as transições no CSS.
+// O chamador remonta o overlay por `key` a cada abertura: a sequência nasce
+// zerada e a animação de entrada replaya sozinha, sem efeito de reset.
 
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useMovimentoReduzido } from '../shaders/index.ts';
 import { usePresencaAnimada } from '../usePresencaAnimada.ts';
 import { useFocoInicialDialogo } from '../useFocoInicialDialogo.ts';
@@ -33,7 +35,6 @@ export interface StoryOverlayProps {
   textoTeclas: string;
   // Milissegundos por slide no avanço automático (0 desliga).
   avancoMs?: number;
-  aoAnunciar: (texto: string) => void;
   // Rótulo da região "progresso" para leitor de tela.
   rotuloProgresso: string;
 }
@@ -44,7 +45,6 @@ export function StoryOverlay({
   aoFechar,
   textoTeclas,
   avancoMs = 8000,
-  aoAnunciar,
   rotuloProgresso,
 }: StoryOverlayProps) {
   const [idx, setIdx] = useState(0);
@@ -53,8 +53,15 @@ export function StoryOverlay({
   const { montado, fase } = usePresencaAnimada(aberto, 180);
   const fecharRef = useRef<HTMLButtonElement | null>(null);
   const cartaoRef = useRef<HTMLDivElement | null>(null);
-  const anunciadoRef = useRef<string | null>(null);
   const focoAntesRef = useRef<HTMLElement | null>(null);
+
+  // Guarda quem tinha foco para devolver no fechar. Só escreve ref — o
+  // rAF de useFocoInicialDialogo corre depois e não interfere. Se algum
+  // chamador reabrir sem remontar, a transição para aberto recaptura.
+  useEffect(() => {
+    if (aberto) focoAntesRef.current = document.activeElement as HTMLElement | null;
+  }, [aberto]);
+
   // Foco inicial no X assim que o cartão existe de verdade na tela.
   useFocoInicialDialogo(montado && fase !== 'saindo', cartaoRef, fecharRef);
 
@@ -85,15 +92,6 @@ export function StoryOverlay({
     else fechar();
   }, [atual, fechar, irPara, idxEfetivo, noUltimo]);
 
-  // Abertura: guarda quem tinha foco para devolver no fechar e reinicia a
-  // sequência. O foco do X sai por useFocoInicialDialogo.
-  useEffect(() => {
-    if (!aberto) return;
-    focoAntesRef.current = document.activeElement as HTMLElement | null;
-    setIdx(0);
-    setPausado(false);
-  }, [aberto]);
-
   // Avanço automático pausável; reduced-motion não autoplay e a saída não
   // deixa o índice correr atrás do cartão desmontado.
   useEffect(() => {
@@ -102,73 +100,69 @@ export function StoryOverlay({
     return () => window.clearTimeout(t);
   }, [aberto, reduzido, pausado, idxEfetivo, total, noUltimo, avancoMs]);
 
-  // Cada slide anunciado uma vez na região viva da torre.
-  useEffect(() => {
-    if (!aberto || !atual) return;
-    const chave = `${idxEfetivo}:${atual.id}`;
-    if (anunciadoRef.current === chave) return;
-    anunciadoRef.current = chave;
-    aoAnunciar(`Slide ${idxEfetivo + 1} de ${total}: ${atual.titulo}.`);
-  }, [aberto, atual, idxEfetivo, total, aoAnunciar]);
-
   // Teclado capturado no documento enquanto aberto; Tab fica no cartão.
+  // Effect Event lê sempre índice e callbacks frescos sem re-inscrever o
+  // listener a cada troca de slide.
+  const aoTecla = useEffectEvent((e: KeyboardEvent) => {
+    switch (e.key) {
+      case 'ArrowRight':
+      case 'ArrowDown':
+        e.preventDefault();
+        irPara(idxEfetivo + 1);
+        break;
+      case 'ArrowLeft':
+      case 'ArrowUp':
+        e.preventDefault();
+        irPara(idxEfetivo - 1);
+        break;
+      case 'Home':
+        e.preventDefault();
+        irPara(0);
+        break;
+      case 'End':
+        e.preventDefault();
+        irPara(total - 1);
+        break;
+      case 'Escape':
+        e.preventDefault();
+        fechar();
+        break;
+      case 'Enter': {
+        const alvo = e.target as HTMLElement | null;
+        if (alvo?.closest('button, a')) break;
+        e.preventDefault();
+        seguir();
+        break;
+      }
+      case 'Tab': {
+        const cartao = cartaoRef.current;
+        if (!cartao) break;
+        const focaveis = Array.from(
+          cartao.querySelectorAll<HTMLElement>('button, a[href], [tabindex]:not([tabindex="-1"])'),
+        ).filter((el) => !el.hasAttribute('disabled'));
+        const primeiro = focaveis[0];
+        const ultimo = focaveis[focaveis.length - 1];
+        if (!primeiro || !ultimo) break;
+        const ativo = document.activeElement as HTMLElement | null;
+        if (e.shiftKey && (ativo === primeiro || !cartao.contains(ativo))) {
+          e.preventDefault();
+          ultimo.focus();
+        } else if (!e.shiftKey && (ativo === ultimo || !cartao.contains(ativo))) {
+          e.preventDefault();
+          primeiro.focus();
+        }
+        break;
+      }
+    }
+  });
   useEffect(() => {
     if (!aberto) return;
-    const aoTecla = (e: KeyboardEvent) => {
-      switch (e.key) {
-        case 'ArrowRight':
-        case 'ArrowDown':
-          e.preventDefault();
-          irPara(idxEfetivo + 1);
-          break;
-        case 'ArrowLeft':
-        case 'ArrowUp':
-          e.preventDefault();
-          irPara(idxEfetivo - 1);
-          break;
-        case 'Home':
-          e.preventDefault();
-          irPara(0);
-          break;
-        case 'End':
-          e.preventDefault();
-          irPara(total - 1);
-          break;
-        case 'Escape':
-          e.preventDefault();
-          fechar();
-          break;
-        case 'Enter': {
-          const alvo = e.target as HTMLElement | null;
-          if (alvo?.closest('button, a')) break;
-          e.preventDefault();
-          seguir();
-          break;
-        }
-        case 'Tab': {
-          const cartao = cartaoRef.current;
-          if (!cartao) break;
-          const focaveis = Array.from(
-            cartao.querySelectorAll<HTMLElement>('button, a[href], [tabindex]:not([tabindex="-1"])'),
-          ).filter((el) => !el.hasAttribute('disabled'));
-          const primeiro = focaveis[0];
-          const ultimo = focaveis[focaveis.length - 1];
-          if (!primeiro || !ultimo) break;
-          const ativo = document.activeElement as HTMLElement | null;
-          if (e.shiftKey && (ativo === primeiro || !cartao.contains(ativo))) {
-            e.preventDefault();
-            ultimo.focus();
-          } else if (!e.shiftKey && (ativo === ultimo || !cartao.contains(ativo))) {
-            e.preventDefault();
-            primeiro.focus();
-          }
-          break;
-        }
-      }
-    };
-    document.addEventListener('keydown', aoTecla, true);
-    return () => document.removeEventListener('keydown', aoTecla, true);
-  }, [aberto, idxEfetivo, total, irPara, fechar, seguir]);
+    // Effect Event não vai nas deps nem direto no listener: quem o DOM
+    // chama é a casca, e ela invoca aoTecla sempre com o render mais novo.
+    const ouvinte = (e: KeyboardEvent) => aoTecla(e);
+    document.addEventListener('keydown', ouvinte, true);
+    return () => document.removeEventListener('keydown', ouvinte, true);
+  }, [aberto]);
 
   if (!montado || !atual) return null;
 
@@ -219,6 +213,12 @@ export function StoryOverlay({
         <div className="bf-corpo" key={atual.id}>
           {atual.corpo}
         </div>
+
+        {/* O slide atual sai anunciado na região viva própria do overlay:
+            o texto muda a cada troca e o leitor de tela fala uma vez. */}
+        <p className="bf-live" role="status" aria-atomic="true">
+          Slide {idxEfetivo + 1} de {total}: {atual.titulo}.
+        </p>
 
         <div className="bf-acoes">
           {atual.acao ? (

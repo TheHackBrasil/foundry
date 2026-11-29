@@ -32,8 +32,8 @@ function CorpoSlide({ slide, agora, desde, aoAbrirCaso }: CorpoSlideProps) {
       </div>
     );
   }
-  const linha = (l: LinhaBriefing, i: number) => (
-    <li key={i} data-caso={l.casoId ? 'true' : undefined}>
+  const linha = (l: LinhaBriefing) => (
+    <li key={l.chave} data-caso={l.casoId ? 'true' : undefined}>
       {l.meta && <span className="num meta">{l.meta}</span>}
       {l.casoId ? (
         <button type="button" className="bf-linha-caso" onClick={() => aoAbrirCaso(l.casoId!)}>
@@ -79,7 +79,6 @@ export interface BriefingOperadorProps {
   aoAbrirCaso: (casoId: string) => void;
   // Opcional: o slide final convida para o assistente com comando pronto.
   aoAbrirAssistente?: (comando: string) => void;
-  aoAnunciar: (texto: string) => void;
 }
 
 export function BriefingOperador({
@@ -89,7 +88,6 @@ export function BriefingOperador({
   aoTentarDeNovo,
   aoAbrirCaso,
   aoAbrirAssistente,
-  aoAnunciar,
 }: BriefingOperadorProps) {
   const abrirCaso = useCallback(
     (casoId: string) => {
@@ -175,7 +173,7 @@ export function BriefingOperador({
       }
       return { id: s.id, titulo: s.titulo, escuro, corpo };
     });
-  }, [carga, abrirCaso, aoFechar, aoAbrirAssistente]);
+  }, [carga, abrirCaso, aoFechar, aoAbrirAssistente, aoTentarDeNovo]);
 
   return (
     <StoryOverlay
@@ -184,7 +182,6 @@ export function BriefingOperador({
       aoFechar={aoFechar}
       textoTeclas="Setas trocam de slide · Enter segue o botão · Esc fecha"
       avancoMs={AVANCO_MS}
-      aoAnunciar={aoAnunciar}
       rotuloProgresso="Progresso do briefing"
     />
   );

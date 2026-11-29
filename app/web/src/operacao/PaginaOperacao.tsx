@@ -112,9 +112,12 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
   const [contatosAgenda, setContatosAgenda] = useState<readonly Contato[]>([]);
   const [canaisServidor, setCanaisServidor] = useState<CanaisDoCaso | null>(null);
   // Briefing do operador (spec 0032): só abre pelo botão explícito; a leitura
-  // de fundo só alimenta a pilula "para você" do próprio botão.
+  // de fundo só alimenta a pilula "para você" do próprio botão. briefingSessao
+  // remonta o overlay a cada abertura — a sequência nasce no primeiro slide e
+  // a animação de entrada replaya, sem efeito de reset dentro dele.
   const [resumoOp, setResumoOp] = useState<Carga<ResumoOperador>>({ estado: 'carregando' });
   const [briefingAberto, setBriefingAberto] = useState(false);
+  const [briefingSessao, setBriefingSessao] = useState(0);
   // Credencial de aprovador (RF11): só em memória, nunca no armazenamento
   // do navegador. Some ao recarregar a página.
   const [tokenAprovador, setTokenAprovador] = useState('');
@@ -232,6 +235,7 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
   }, [pulsoEventoSeq, carregarResumo]);
 
   const abrirBriefing = useCallback(() => {
+    setBriefingSessao((s) => s + 1);
     setBriefingAberto(true);
     void carregarResumo();
   }, [carregarResumo]);
@@ -459,9 +463,15 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
 
   const operadorJaAcionado =
     linha.estado === 'ok' && linha.itens.some((i) => i.tipo === 'operador_assumiu');
-  const planosOrdenados = planos.estado === 'ok' ? ordenarPlanos(planos.dados) : [];
+  // Memoizado: a ordenação alimenta vários derivados; array novo a cada
+  // render invalidaria os memos em cadeia.
+  const planosOrdenados = useMemo(
+    () => (planos.estado === 'ok' ? ordenarPlanos(planos.dados) : []),
+    [planos],
+  );
   const comparacaoPlanos = compararPlanosContato(planosOrdenados);
-  const itensLinha = linha.estado === 'ok' ? linha.itens : [];
+  // Memoizado: [] novo a cada render invalidaria os memos que dependem.
+  const itensLinha = useMemo(() => (linha.estado === 'ok' ? linha.itens : []), [linha]);
   const casoDoPasso = detalhe.estado === 'ok' ? detalhe.dados.caso : null;
   const planoPendente = planosOrdenados.find((pl) => planoPedeDecisao(pl)) ?? null;
 
@@ -561,13 +571,13 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
       </header>
 
       <BriefingOperador
+        key={briefingSessao}
         aberto={briefingAberto}
         carga={resumoOp}
         aoFechar={() => setBriefingAberto(false)}
         aoTentarDeNovo={carregarResumo}
         aoAbrirCaso={(id) => selecionarCaso(id, 'push')}
         {...(aoAbrirAssistente ? { aoAbrirAssistente: (c: string) => aoAbrirAssistente(c) } : {})}
-        aoAnunciar={aoAnunciar}
       />
 
       <details className="op-metricas-recolhivel">

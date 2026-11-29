@@ -11,6 +11,8 @@ import { narrarDecisao, rotuloMotivoEscalada } from './operador.ts';
 export type TipoSlide = 'capa' | 'atividade' | 'fila' | 'decisoes' | 'resolucao' | 'cta';
 
 export interface LinhaBriefing {
+  // Chave estável do item na lista (nunca o índice do array).
+  chave: string;
   texto: string;
   meta?: string;
   casoId?: string;
@@ -83,6 +85,7 @@ function slideAtividade(r: ResumoOperador): SlideBriefing {
 
 function slideFila(r: ResumoOperador): SlideBriefing {
   const linhas: LinhaBriefing[] = r.escaladas.slice(0, 5).map((e) => ({
+    chave: `${e.pedidoId}:${e.ts}`,
     texto: `Pedido ${chaveCurta(e.pedidoId)}: ${rotuloMotivoEscalada(e.motivo)}`,
     meta: horaDe(e.ts),
     ...(e.casoId ? { casoId: e.casoId } : {}),
@@ -100,6 +103,7 @@ function slideFila(r: ResumoOperador): SlideBriefing {
 
 function slideDecisoes(r: ResumoOperador): SlideBriefing {
   const linhas: LinhaBriefing[] = r.ultimasDecisoes.slice(0, 4).map((d) => ({
+    chave: `${d.casoId}:${d.acao}:${d.ts}`,
     texto: narrarDecisao({ acao: d.acao, canal: d.canal, racional: d.racional }),
     meta: horaDe(d.ts),
     ...(d.casoId ? { casoId: d.casoId } : {}),
