@@ -84,7 +84,7 @@
     }
     form.reset();
     attempted = false;
-    showFormStatus("success", "Teste concluído. Os campos passaram pela validação da demonstração.");
+    showFormStatus("success", "Validação do formulário concluída. Nenhum dado foi enviado.");
   }
 
   mandatory.forEach((field) => {
@@ -109,6 +109,103 @@
     tryForm();
   });
   formButton.disabled = false;
+
+  // Simulador de cenários fictícios (#contato): independente do formulário de
+  // validação. O painel abre somente por escolha explícita de cenário; o submit
+  // do formulário nunca aciona nem altera a simulação, e nenhum campo é lido
+  // ou preenchido por este bloco.
+  const diagOutput = document.querySelector("#diag-output");
+  if (diagOutput) {
+    const diagTitle = diagOutput.querySelector("#diag-output-title");
+    const diagSources = diagOutput.querySelector("#diag-output-sources");
+    const diagSignals = diagOutput.querySelector("#diag-output-signals");
+    const diagSectors = diagOutput.querySelector("#diag-output-sectors");
+    const diagClear = document.querySelector("#diag-clear");
+    const presetButtons = Array.from(document.querySelectorAll(".diag-preset-btn"));
+
+    const PRESETS = {
+      fiscal: {
+        title: "Divergência entre documentos da mesma entrega",
+        sources: ["NF-e", "CT-e", "Planilha do CD", "Retorno por e-mail"],
+        signals: [
+          "Diferença de peso ou quantidade de volumes entre NF-e e CT-e vinculados",
+          "Data de entrega prevista no documento fiscal diferente da programação da doca",
+          "Atualizações manuais de parceiros sem registro de origem ou horário"
+        ],
+        prioritySectors: ["Fiscal", "Transporte", "CD / Doca"]
+      },
+      doca: {
+        title: "Risco na janela de recebimento e doca",
+        sources: ["Agenda de docas", "NF-e", "Retorno por e-mail", "Registro de telefone"],
+        signals: [
+          "Carga sem confirmação de rota antes do horário limite de entrada no CD",
+          "Nova previsão informada pela transportadora fora da janela reservada",
+          "Atraso de entrega sem repasse prévio entre portaria, recebimento e financeiro"
+        ],
+        prioritySectors: ["CD / Doca", "Transporte", "Financeiro"]
+      },
+      semportal: {
+        title: "Vácuo em malha sem integração direta",
+        sources: ["NF-e / CT-e", "Cobrança por e-mail", "Registro de telefone", "Planilha operacional"],
+        signals: [
+          "Pedidos marcados como 'em trânsito' sem atualização de posição após despacho",
+          "Contatos repetidos por telefone ou e-mail sem resposta vinculada ao pedido",
+          "Disputa posterior de diária sem carimbo de horário e autor da última confirmação"
+        ],
+        prioritySectors: ["Transporte", "Financeiro", "Fiscal"]
+      }
+    };
+
+    let activePreset = "";
+
+    function fillList(listEl, items) {
+      listEl.textContent = "";
+      items.forEach((item) => {
+        const li = document.createElement("li");
+        li.textContent = item;
+        listEl.appendChild(li);
+      });
+    }
+
+    function renderDiagnostic(key) {
+      const profile = PRESETS[key];
+      diagTitle.textContent = profile.title;
+      fillList(diagSignals, profile.signals);
+      fillList(diagSources, profile.sources);
+      fillList(diagSectors, profile.prioritySectors);
+      diagOutput.hidden = false;
+    }
+
+    function setPressed(key) {
+      presetButtons.forEach((btn) => {
+        btn.setAttribute("aria-pressed", String(btn.dataset.diagPreset === key));
+      });
+    }
+
+    presetButtons.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const key = btn.dataset.diagPreset;
+        if (activePreset === key) {
+          activePreset = "";
+          setPressed("");
+          diagOutput.hidden = true;
+          return;
+        }
+        activePreset = key;
+        setPressed(key);
+        renderDiagnostic(key);
+      });
+    });
+
+    if (diagClear) {
+      diagClear.addEventListener("click", () => {
+        activePreset = "";
+        setPressed("");
+        diagOutput.hidden = true;
+      });
+    }
+  }
+
 
   const hero = document.querySelector(".hero-stage");
   const clamp = (value) => Math.max(0, Math.min(1, value));

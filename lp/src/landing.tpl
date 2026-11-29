@@ -163,12 +163,12 @@
 :root [hidden]:where(:not([hidden="until-found" i])) { display: none; }
 /* /OD-LAYOUT-PRIMITIVES v1 */
   </style>
-  <link rel="stylesheet" href="https://forseti-production-fcb91f35.up.railway.app/landing/styles.css?v=forseti-2026-11-29-audit-1">
+  <link rel="stylesheet" href="https://forseti-production-fcb91f35.up.railway.app/landing/styles.css?v=forseti-2026-11-29-diag-1">
   <link rel="stylesheet" href="https://forseti-production-fcb91f35.up.railway.app/landing/gargalo.css?v=templo-10">
   <link rel="stylesheet" href="https://forseti-production-fcb91f35.up.railway.app/landing/renaissance-signals.css?v=papel-forseti-2">
   <link rel="stylesheet" href="https://forseti-production-fcb91f35.up.railway.app/landing/signal-scroll.css?v=clear-2">
   <link rel="stylesheet" href="https://forseti-production-fcb91f35.up.railway.app/landing/reconciliacao.css?v=audit-forseti-1">
-  <script src="https://forseti-production-fcb91f35.up.railway.app/landing/script.js?v=forseti-2026-11-29-audit-1" defer></script>
+  <script src="https://forseti-production-fcb91f35.up.railway.app/landing/script.js?v=forseti-2026-11-29-diag-1" defer></script>
   <script src="https://forseti-production-fcb91f35.up.railway.app/landing/gargalo.js?v=templo-3" defer></script>
   <script src="https://forseti-production-fcb91f35.up.railway.app/landing/assets/forseti-stickers.js?v=truck-2" defer></script>
   <script src="https://forseti-production-fcb91f35.up.railway.app/landing/signal-scroll.js?v=clear-2" defer></script>
@@ -794,23 +794,63 @@
         <div class="contact-copy">
           <p class="eyebrow"><span class="harmonic-mark" aria-hidden="true"></span> DIAGNÓSTICO OPERACIONAL</p>
           <h2 id="contato-title">Veja onde uma malha pode perder contexto.</h2>
-          <p class="lead">Este protótipo mostra quais sinais a Forseti procuraria na sua malha. Nesta página, nada é enviado: o teste acontece só no navegador.</p>
+          <p class="lead">Escolha um cenário fictício para ver exemplos de sinais que a Forseti procuraria em uma malha terceirizada. A simulação acontece só no navegador.</p>
           <ol class="contact-roadmap">
-            <li><span class="mono">01</span><div><strong>Você descreve a exceção recorrente</strong><p>Sem dados confidenciais: apenas a divergência ou tipo de atraso que mais sobrecarrega sua equipe.</p></div></li>
-            <li><span class="mono">02</span><div><strong>O desenho evidencia pontos cegos dos parceiros</strong><p>O objetivo é mostrar onde o status congela e quais decisões poderiam ser antecipadas.</p></div></li>
-            <li><span class="mono">03</span><div><strong>A avaliação de piloto fica para uma conversa real</strong><p>Esta página não coleta seus dados nem promete economia; ela mostra o método de diagnóstico.</p></div></li>
+            <li><span class="mono">01</span><div><strong>Você escolhe um cenário fictício</strong><p>Nenhum relato ou dado da operação é necessário.</p></div></li>
+            <li><span class="mono">02</span><div><strong>O painel mostra sinais do exemplo</strong><p>A leitura evidencia onde o status pode congelar, quais fontes seriam consultadas e quais setores receberiam o alerta nesse cenário.</p></div></li>
+            <li><span class="mono">03</span><div><strong>A avaliação de piloto fica para uma conversa real</strong><p>A simulação não coleta dados nem promete economia; ela mostra o método de leitura.</p></div></li>
           </ol>
         </div>
-        <form id="contact-form" class="contact-form" novalidate data-sc-spotlight>
-          <h3>Testar diagnóstico da minha operação</h3>
-          <p class="form-note" id="form-note">Formulário demonstrativo. Os dados ficam no seu navegador e não são enviados.</p>
-          <div class="form-field od-field"><label for="nome">Nome</label><input id="nome" name="nome" autocomplete="name" required maxlength="120" aria-describedby="nome-erro"><span id="nome-erro" class="field-error" hidden></span></div>
-          <div class="form-field od-field"><label for="email">E-mail corporativo</label><input id="email" name="email" type="email" inputmode="email" spellcheck="false" autocomplete="email" required maxlength="200" aria-describedby="email-erro"><span id="email-erro" class="field-error" hidden></span></div>
-          <div class="form-field od-field"><label for="empresa">Empresa</label><input id="empresa" name="empresa" autocomplete="organization" required maxlength="120" aria-describedby="empresa-erro"><span id="empresa-erro" class="field-error" hidden></span></div>
-          <div class="form-field od-field"><label for="cenario">Qual gargalo consome mais tempo hoje? <span class="optional">(opcional)</span></label><textarea id="cenario" name="cenario" rows="3" maxlength="600" aria-describedby="cenario-dica" placeholder="Ex.: temos 8 transportadoras terceirizadas e passamos o dia ligando para saber se a carga chega na doca…"></textarea><span id="cenario-dica" class="form-note">Descreva a situação sem incluir dados sensíveis.</span></div>
-          <button type="submit" class="button" id="form-send">Testar formulário de diagnóstico <svg class="od-icon" aria-hidden="true"><use href="#i-arrow"/></svg></button>
-          <p class="form-status" id="form-status" aria-live="polite" hidden></p>
-        </form>
+        <div class="contact-stack">
+          <section class="diag-card" aria-labelledby="diag-title">
+            <h3 id="diag-title">Exemplos de sinais operacionais</h3>
+            <p class="form-note">Cenários fictícios, sem uso de dados da sua operação.</p>
+            <div class="diag-presets" role="group" aria-labelledby="diag-presets-label">
+              <span class="diag-presets-label" id="diag-presets-label">Escolha um cenário fictício</span>
+              <div class="diag-preset-list">
+                <button type="button" class="diag-preset-btn" data-diag-preset="fiscal" aria-pressed="false" aria-controls="diag-output">Divergência NF-e × CT-e</button>
+                <button type="button" class="diag-preset-btn" data-diag-preset="doca" aria-pressed="false" aria-controls="diag-output">Janela rígida de doca</button>
+                <button type="button" class="diag-preset-btn" data-diag-preset="semportal" aria-pressed="false" aria-controls="diag-output">Parceiro sem portal</button>
+              </div>
+            </div>
+            <section class="diag-output" id="diag-output" aria-live="polite" aria-labelledby="diag-output-title" hidden>
+              <div class="diag-output-head">
+                <span class="diag-output-kicker">CENÁRIO FICTÍCIO</span>
+                <span class="diag-output-badge">SIMULAÇÃO LOCAL</span>
+              </div>
+              <h4 class="diag-output-title" id="diag-output-title"></h4>
+              <div class="diag-output-grid">
+                <div class="diag-output-signals-block">
+                  <span class="diag-block-label">SINAIS DO EXEMPLO</span>
+                  <ul class="diag-signals" id="diag-output-signals"></ul>
+                </div>
+                <div>
+                  <span class="diag-block-label">FONTES A CONSULTAR</span>
+                  <ul class="diag-sources" id="diag-output-sources"></ul>
+                </div>
+                <div>
+                  <span class="diag-block-label">SETORES QUE RECEBERIAM O ALERTA NESTE EXEMPLO</span>
+                  <ul class="diag-sectors" id="diag-output-sectors"></ul>
+                </div>
+              </div>
+              <div class="diag-output-foot">
+                <p class="diag-output-note">Cenário fictício executado no navegador. O painel não usa dados da sua operação, não envia informações e não calcula economia nem retorno financeiro.</p>
+                <button type="button" class="diag-clear-btn" id="diag-clear">Limpar simulação</button>
+              </div>
+            </section>
+          </section>
+          <form id="contact-form" class="contact-form" novalidate data-sc-spotlight>
+            <h3>Testar validação de formulário</h3>
+            <p class="form-note" id="form-note">Demonstração local de validação de campos. Use dados fictícios; nada é enviado e este teste não altera o cenário acima.</p>
+            <div class="form-fields-pair">
+              <div class="form-field od-field"><label for="nome">Nome</label><input id="nome" name="nome" autocomplete="name" required maxlength="120" aria-describedby="nome-erro"><span id="nome-erro" class="field-error" hidden></span></div>
+              <div class="form-field od-field"><label for="empresa">Empresa</label><input id="empresa" name="empresa" autocomplete="organization" required maxlength="120" aria-describedby="empresa-erro"><span id="empresa-erro" class="field-error" hidden></span></div>
+            </div>
+            <div class="form-field od-field"><label for="email">E-mail corporativo</label><input id="email" name="email" type="email" inputmode="email" spellcheck="false" autocomplete="email" required maxlength="200" aria-describedby="email-erro"><span id="email-erro" class="field-error" hidden></span></div>
+            <button type="submit" class="button" id="form-send">Testar validação <svg class="od-icon" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+            <p class="form-status" id="form-status" aria-live="polite" hidden></p>
+          </form>
+        </div>
       </div>
     </section>
 
