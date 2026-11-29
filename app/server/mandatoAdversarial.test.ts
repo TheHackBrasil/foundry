@@ -5,7 +5,7 @@
 // recuperacao de despachando, dedupe so de efeito vivo e fallback restrito.
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { createLiteDb, type Db } from './db.js';
+import { createLiteDb } from './db.js';
 import { MandateStore } from './mandateStore.js';
 import { LedgerStore } from './store.js';
 import { EffectExecutorMandato, type EstadoKillSwitchLido } from './effectExecutor.js';
@@ -179,7 +179,7 @@ describe('correcoes adversariais de mandatos', () => {
     const executor = new EffectExecutorMandato(store, {}, { registrarNoLedger: false });
     const id = await mandatoAtivo(store);
     await intencaoManual(store, id, 'op_desp', 'k_desp', 'despachando');
-    const pendentes = await store.pendentes();
+    const pendentes = await store.pendentes(new Date().toISOString());
     expect(pendentes.map((p) => p.operacaoId)).toContain('op_desp');
     // Recuperacao roteia despachando para reconciliar: sem captura no
     // adaptador a incerteza e conservadora e vira incerto, sem reenvio cego.
@@ -324,4 +324,5 @@ describe('rotas adversariais', () => {
     expect(corpo.modoExecucao).toBe('local_degradado');
     expect(corpo.intencoes.length).toBeGreaterThanOrEqual(1);
   });
+
 });
