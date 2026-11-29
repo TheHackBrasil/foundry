@@ -27,8 +27,9 @@ imutável (A9).
 | [0018](0018-harness-operador/spec.md) | Harness de operações: operador que resolve casos por e-mail, WhatsApp e ligação com aprovação humana | aprovada | 2026-11-26 |
 | [0019](0019-operador-autonomo/spec.md) | Operador autônomo por política: o agente decide e age sozinho dentro dos limites do backoffice, e só exceções vão ao analista | aprovada | 2026-11-27 |
 | [0020](0020-operador-proativo/spec.md) | Operador proativo: varredura da carteira, memória por transportadora, entrada espontânea por e-mail, aviso de exceções, painel e conversa pelo Assistente IA | aprovada | 2026-11-28 |
+| [0021](0021-operador-openbot/spec.md) | Operador openbot: canal portal por navegador, visão nos comprovantes com conferência cruzada, memória semântica, sugestão de política com aprovação humana, mais ferramentas do Assistente, notificações e narrador | aprovada | 2026-11-28 |
 
-**Próximo número livre:** `0021`
+**Próximo número livre:** `0022`
 
 ## Lacunas conhecidas
 
