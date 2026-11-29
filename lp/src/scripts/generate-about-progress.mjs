@@ -7,6 +7,9 @@ const target = new URL('../../public/sobre-nos/_astro/Progress.astro_astro_type_
 const htmlTarget = new URL('../../public/sobre-nos/index.html', import.meta.url);
 const now = Date.now();
 const rtf = new Intl.RelativeTimeFormat('pt-BR', { numeric: 'auto' });
+const absolute = new Intl.DateTimeFormat('pt-BR', {
+  day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo'
+});
 
 function relative(iso) {
   let seconds = (new Date(iso).getTime() - now) / 1000;
@@ -68,7 +71,7 @@ function commits() {
       type: match ? match[1] : 'commit',
       sha: short.slice(0, 7),
       date,
-      when: relative(date),
+      when: absolute.format(new Date(date)),
       url: `https://github.com/TheHackBrasil/foundry/commit/${sha}`,
       login,
       avatar: ''
