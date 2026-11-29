@@ -24,9 +24,19 @@ const ligacao = (pergunta: string): ContextoContato => ({
 });
 
 describe('cenarios nomeados', () => {
-  it('tem os cinco cenarios exigidos', () => {
+  it('tem os cinco cenarios exigidos mais os quatro portados do Gui', () => {
     expect(NOMES_CENARIOS.sort()).toEqual(
-      ['contraditoria', 'cooperativa', 'entrega_sem_comprovante', 'retorno_prometido', 'silenciosa'].sort(),
+      [
+        'contraditoria',
+        'cooperativa',
+        'entrega_com_ressalva',
+        'entrega_sem_comprovante',
+        'nota_divergente',
+        'promessa_cascata',
+        'resposta_parcial',
+        'retorno_prometido',
+        'silenciosa',
+      ].sort(),
     );
   });
 

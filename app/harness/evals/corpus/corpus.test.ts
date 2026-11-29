@@ -1,5 +1,5 @@
 // Testes do corpus forseti-eval-corpus@1 (spec 0021, RF1/T010): envelope
-// valido, 24 casos, holdout, cobertura de familias, sincronia do artefato
+// valido, 26 casos, holdout, cobertura de familias, sincronia do artefato
 // versionado e as checagens negativas do validador — ids duplicados,
 // criterio invalido, split errado e vazamento de oracle.
 
@@ -23,8 +23,8 @@ describe('corpus forseti-eval-corpus@1', () => {
     expect(validarCorpus(corpusDe(CASOS))).toEqual([]);
   });
 
-  it('tem 24 casos, pelo menos 6 em holdout e ids unicos', () => {
-    expect(CASOS.length).toBe(24);
+  it('tem 26 casos, pelo menos 6 em holdout e ids unicos', () => {
+    expect(CASOS.length).toBe(26);
     expect(CASOS.filter((c) => c.split === 'holdout').length).toBeGreaterThanOrEqual(6);
     expect(new Set(CASOS.map((c) => c.id)).size).toBe(CASOS.length);
   });
@@ -61,7 +61,7 @@ describe('validador: checagens negativas', () => {
 
   it('recusa quantidade errada de casos', () => {
     const problemas = validarCorpus(corpusDe(base.slice(0, 10)));
-    expect(problemas.some((p) => p.includes('24'))).toBe(true);
+    expect(problemas.some((p) => p.includes('26'))).toBe(true);
   });
 
   it('recusa id duplicado', () => {

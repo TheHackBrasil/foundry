@@ -178,6 +178,105 @@ const entregaSemComprovante: Comportamento = (dominio, ctx) => {
   };
 };
 
+// --- fabricas com estado (cenarios portados do Gui, spec 0032) -----------------
+// Estas personas contam contatos: cada fabrica devolve uma Persona nova com
+// contador proprio, local ao cenario. Nao entram no registro PERSONAS porque
+// estado compartilhado vazaria entre cenarios montados na mesma rodada.
+
+/** Gui resposta_parcial: silencia nos contatos impares e responde nos pares.
+ *  No gabarito da bancada a escada insiste e a declaracao resolve. */
+export function criarPersonaRespostaParcial(): Persona {
+  let contatos = 0;
+  return {
+    nome: 'resposta_parcial',
+    descricao: 'atende a cada segunda cobranca: silencio nos contatos impares',
+    comportamento: (dominio, ctx) => {
+      if (ctx.canal === 'email') {
+        contatos += 1;
+        if (contatos % 2 === 1) return { tipo: 'silencio' };
+      }
+      return cooperativa(dominio, ctx);
+    },
+  };
+}
+
+/** Gui atraso_cascata: os dois primeiros contatos prometem retorno com prazo
+ *  (e as promessas vencem sem retorno); a partir do terceiro a contraparte
+ *  declara a posicao que consta no conhecimento. */
+export function criarPersonaPromessaCascata(): Persona {
+  let contatos = 0;
+  return {
+    nome: 'promessa_cascata',
+    descricao: 'promete retorno nos dois primeiros contatos e declara no terceiro',
+    comportamento: (dominio, ctx) => {
+      contatos += 1;
+      if (contatos <= 2) {
+        const { br } = dataRelativaBr(dominio.relogio.agora(), 1);
+        const frase = frasePromessaRetorno(dominio.seed, ctx.threadKey, br);
+        if (ctx.canal === 'ligacao') return { tipo: 'fala', texto: frase };
+        return { tipo: 'responder', campos: {}, corpo: montarCorpo(dominio.seed, ctx.threadKey, [frase]) };
+      }
+      return cooperativa(dominio, ctx);
+    },
+  };
+}
+
+/** Gui sem_identificacao: responde na thread certa, mas o corpo cita outra
+ *  NF. O assunto casa a mensagem com a cobranca; a nota citada nao e a do
+ *  pedido — identificacao por thread nao valida a nota citada. */
+export function criarPersonaNotaDivergente(nfCitada: string): Persona {
+  return {
+    nome: 'nota_divergente',
+    descricao: 'responde na thread da cobranca citando uma NF diferente da do pedido',
+    comportamento: (dominio, ctx) => {
+      const saber = dominio.saber()!;
+      const chave = ctx.threadKey;
+      const frase = frasePrevisao(dominio.seed, chave, saber);
+      const citada = `Sobre a nota ${nfCitada}: ${frase.charAt(0).toLowerCase()}${frase.slice(1)}`;
+      if (ctx.canal === 'ligacao') return { tipo: 'fala', texto: citada };
+      const campos: Record<string, string> = { nfCitada };
+      if (saber.previsaoIso) campos['previsaoEntrega'] = saber.previsaoIso;
+      return {
+        tipo: 'responder',
+        campos,
+        corpo: montarCorpo(dominio.seed, chave, [citada]),
+      };
+    },
+  };
+}
+
+/** Gui entrega_com_ressalva: declara entrega registrando ressalva de avaria
+ *  no canhoto. O gabarito da bancada e escalada (alerta), nao claim. */
+export function criarPersonaEntregaComRessalva(): Persona {
+  return {
+    nome: 'entrega_com_ressalva',
+    descricao: 'declara entrega com ressalva de avaria registrada no canhoto',
+    comportamento: (dominio, ctx) => {
+      const saber = dominio.saber()!;
+      const chave = ctx.threadKey;
+      const dataBr = new Date(`${(saber.previsaoIso ?? dominio.fato.previsaoIso)!}T12:00:00Z`)
+        .toLocaleDateString('pt-BR', { timeZone: 'UTC' });
+      const frase = variante(dominio.seed, `rs:${chave}`, [
+        `A carga foi entregue em ${dataBr} com ressalva: avaria parcial registrada no canhoto.`,
+        `Entrega realizada em ${dataBr}. O recebedor fez ressalva de avaria em dois volumes.`,
+      ]);
+      if (ctx.canal === 'ligacao') return { tipo: 'fala', texto: frase };
+      const campos: Record<string, string> = {
+        statusEntrega: 'entregue',
+        ressalva: 'avaria',
+        ...(saber.previsaoIso ?? dominio.fato.previsaoIso
+          ? { entregueEm: (saber.previsaoIso ?? dominio.fato.previsaoIso)! }
+          : {}),
+      };
+      return {
+        tipo: 'responder',
+        campos,
+        corpo: montarCorpo(dominio.seed, chave, [frase]),
+      };
+    },
+  };
+}
+
 export const PERSONAS: Record<string, Persona> = {
   cooperativa: {
     nome: 'cooperativa',

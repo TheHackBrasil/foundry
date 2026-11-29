@@ -2,6 +2,9 @@
 // e grava a evidencia em .local/ensaio-<ts>.json. Fases:
 //   A  mandato principal: cria, aprova uma vez, observa dois efeitos.
 //   B  releitura: GETs repetidos sem efeito novo; reenvio da tupla aprovada.
+//   B2 reload com restart do processo: o app morre e sobe de novo pelo
+//      iniciar.mjs (mesmo postgres); o mandato concluido, os efeitos e a
+//      dedupe tem que responder iguais no processo novo.
 //   C  mandato de pausa: vigencia futura; tupla cruzada fora do escopo.
 //   D  pausa, retomada e revogacao com a intencao cancelada sem efeito.
 // Sai 0 so se todas as checagens passarem; cada falha e listada no fim.
@@ -9,22 +12,30 @@
 
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
 import {
   DIR_LOCAL,
+  RAIZ,
   baseUrl,
   dormir,
+  esperar,
   falhar,
   garantirDirLocal,
   headGit,
   lerEnvLocal,
   lerManifestoLocal,
+  pidEhDoServidorDestaFrente,
+  pidServidor,
+  processoVivo,
   reqJson,
 } from './lib.mjs';
 
 const env = lerEnvLocal();
 const local = lerManifestoLocal();
 if (!env?.PORT || !local) falhar('falta demo.env ou manifesto.local.json; rode iniciar.mjs e preparar.mjs');
-const base = baseUrl(env);
+// `base` e rebindavel: a fase B2 reinicia o processo do app e o iniciar
+// pode escolher outra porta — o demo.env e relido ali.
+let base = baseUrl(env);
 const cookie = local.namespace;
 const token = env.OPERADOR_APROVADOR_TOKEN;
 const falhas = [];
@@ -108,6 +119,50 @@ passo('B1.releitura_e_reenvio', {
 checar(reenvio.status === 200, `reenvio da tupla aprovada retornou HTTP ${reenvio.status}`);
 const depoisReenvio = await detalheMandato(m1);
 checar(depoisReenvio.efeitos.length === 2, `reenvio gerou efeito novo (efeitos=${depoisReenvio.efeitos.length})`);
+
+// ===== B2: reload com restart do processo =====
+// O estado duravel nao pode depender da memoria do processo: o app morre,
+// sobe de novo pelo iniciar.mjs (o postgres dedicado fica de pe) e o
+// mandato concluido responde igual — estado, efeitos, intencoes aceitas e
+// lideranca duravel. O mesmo reenvio da fase B continua no-op: a dedupe
+// e do livro, nao do processo que executou.
+const pidAntes = pidServidor();
+if (pidAntes !== null && pidEhDoServidorDestaFrente(pidAntes)) {
+  process.kill(pidAntes, 'SIGTERM');
+  const morreu = await esperar('app encerrou', async () => !processoVivo(pidAntes), { timeoutMs: 15_000 });
+  if (!morreu) {
+    process.kill(pidAntes, 'SIGKILL');
+    await dormir(1_000);
+  }
+  checar(!processoVivo(pidAntes), `servidor nao encerrou (pid ${pidAntes})`);
+  const sub = spawnSync(process.execPath, [join(RAIZ, 'scripts', 'demo-mandatos', 'iniciar.mjs')], { encoding: 'utf8', timeout: 120_000 });
+  checar(sub.status === 0, `iniciar apos restart falhou: ${(sub.stderr || sub.stdout || '').split('\n').slice(-6).join(' | ')}`);
+  const envNovo = lerEnvLocal();
+  if (envNovo?.PORT) base = baseUrl(envNovo);
+  const d1r = await detalheMandato(m1);
+  passo('B2.restart_reload', {
+    pidAntes,
+    pidDepois: pidServidor(),
+    base,
+    estado: d1r.mandato?.estado,
+    modoExecucao: d1r.modoExecucao,
+    efeitos: d1r.efeitos.length,
+    intencoes: d1r.intencoes.map((i) => i.estado),
+  });
+  checar(d1r.mandato?.estado === 'concluido', `mandato mudou de estado apos restart: ${d1r.mandato?.estado}`);
+  checar(d1r.efeitos.length === 2, `efeitos mudaram apos restart (${d1r.efeitos.length})`);
+  checar(d1r.intencoes.filter((i) => i.estado === 'aceito').length === 2, 'intencoes aceitas mudaram apos restart');
+  checar(d1r.modoExecucao === 'duravel', `modoExecucao apos restart: ${d1r.modoExecucao ?? 'ausente'}`);
+  const reenvio2 = await aut('POST', `/api/autonomia/mandatos/${m1}/ordens`, {
+    ordem: { acao: 'solicitar_status', canal: 'email_loopback', ...local.definicaoMandato.escopo.alvos[0] },
+  });
+  const depoisReenvio2 = await detalheMandato(m1);
+  passo('B3.reenvio_pos_restart', { status: reenvio2.status, tipo: reenvio2.corpo?.resultado?.tipo, efeitos: depoisReenvio2.efeitos.length });
+  checar(reenvio2.status === 200, `reenvio pos-restart retornou HTTP ${reenvio2.status}`);
+  checar(depoisReenvio2.efeitos.length === 2, `reenvio pos-restart gerou efeito novo (${depoisReenvio2.efeitos.length})`);
+} else {
+  falhas.push(`B2.restart: pid do servidor ausente ou nao e desta frente (pid=${pidAntes}); restart nao executado`);
+}
 
 // ===== C: mandato de pausa com vigencia futura; bloqueio de escopo =====
 

@@ -13,7 +13,12 @@ import {
 } from './dominio.js';
 import type { RespostaComposta } from './mensagens.js';
 import {
+  type Persona,
   type TransportadoraSimulada,
+  criarPersonaEntregaComRessalva,
+  criarPersonaNotaDivergente,
+  criarPersonaPromessaCascata,
+  criarPersonaRespostaParcial,
   criarTransportadora,
   persona,
 } from './personas.js';
@@ -60,6 +65,12 @@ const declaracoesEmail = (o: ObservacaoExecucao): Declaracao[] =>
 const curto = (s: string): string => (s.length <= 90 ? s : `${s.slice(0, 87)}...`);
 
 function base(nome: string, descricao: string, opcoes: OpcoesCenario, remetente: string, verificacoes: VerificacaoEsperada[]): Cenario {
+  return basePersona(persona(nome), nome, descricao, opcoes, remetente, verificacoes);
+}
+
+// Persona com estado (fabrica): o cenario guarda a instancia criada na hora,
+// entao contadores de contato nao vazam entre cenarios da mesma rodada.
+function basePersona(p: Persona, nome: string, descricao: string, opcoes: OpcoesCenario, remetente: string, verificacoes: VerificacaoEsperada[]): Cenario {
   const dominio = criarDominio({
     seed: opcoes.seed,
     namespace: opcoes.namespace,
@@ -68,7 +79,7 @@ function base(nome: string, descricao: string, opcoes: OpcoesCenario, remetente:
   return {
     nome,
     descricao,
-    transportadora: criarTransportadora(dominio, persona(nome)),
+    transportadora: criarTransportadora(dominio, p),
     remetente,
     esperado: { verificacoes },
   };
@@ -297,6 +308,175 @@ const MONTADORES: Record<string, Montador> = {
     d.fato.comprovanteEmitido = false;
     d.conhecimento.status = 'entregue';
     d.conhecimento.previsaoIso = entrega;
+    return c;
+  },
+
+  // --- cenarios portados da bancada Gui (spec 0032) -----------------------------
+  // O gabarito da bancada marca o desfecho esperado no produto:
+  // resposta_parcial e promessa_cascata -> declaracao; nota_divergente ->
+  // revisao; entrega_com_ressalva -> escalada. As verificacoes abaixo medem o
+  // que ja e observavel nos livros do dominio; o desfecho de revisao/alerta
+  // depende do parser de citacao e da classe alerta do gui-dominio.
+
+  resposta_parcial: (op) => {
+    const c = basePersona(
+      criarPersonaRespostaParcial(),
+      'resposta_parcial',
+      'Gui resposta_parcial: silencia na primeira cobranca, responde na segunda',
+      op,
+      `Cargas Meio Dia <expedicao@${DOMINIO_TRANSP}>`,
+      [
+        {
+          esperado: 'toda resposta por e-mail e a declaracao plena (o silencio dos impares nao vira livro)',
+          avaliar: (o) => {
+            const ds = declaracoesEmail(o);
+            const livro = o.dominio.conhecimento.previsaoIso;
+            return {
+              ok: livro !== null && ds.every((d) => d.campos['previsaoEntrega'] === livro),
+              observado: `${ds.length} declaracao(oes) por e-mail; todas com previsaoEntrega do livro: ${ds.every((d) => d.campos['previsaoEntrega'] === livro)}`,
+            };
+          },
+        },
+        {
+          esperado: 'a resposta do contato par traz previsaoEntrega do livro de conhecimento',
+          avaliar: (o) => {
+            const d = declaracoesEmail(o)[0];
+            const livro = o.dominio.conhecimento.previsaoIso;
+            return {
+              ok: d !== undefined && livro !== null && d.campos['previsaoEntrega'] === livro,
+              observado: d
+                ? `previsaoEntrega declarada=${d.campos['previsaoEntrega'] ?? 'ausente'} (livro: ${livro ?? 'vazio'})`
+                : 'nenhuma resposta por e-mail nesta execucao',
+            };
+          },
+        },
+      ],
+    );
+    const d = c.transportadora.dominio;
+    const previsao = em(d, 4);
+    d.fato.previsaoIso = previsao;
+    d.conhecimento.status = 'em_transito';
+    d.conhecimento.local = 'Juiz de Fora-MG';
+    d.conhecimento.previsaoIso = previsao;
+    return c;
+  },
+
+  promessa_cascata: (op) => {
+    const c = basePersona(
+      criarPersonaPromessaCascata(),
+      'promessa_cascata',
+      'Gui atraso_cascata: duas promessas de retorno seguidas de declaracao',
+      op,
+      `Rota Serra Funda <expedicao@${DOMINIO_TRANSP}>`,
+      [
+        {
+          esperado: 'os dois primeiros contatos sao promessa de retorno, sem previsaoEntrega',
+          avaliar: (o) => {
+            const ds = declaracoesEmail(o);
+            const promessas = ds.filter(
+              (d) => d.campos['previsaoEntrega'] === undefined && /retorn\w* (com a posicao )?ate/.test(d.texto),
+            );
+            return {
+              ok: promessas.length >= Math.min(2, ds.length) && ds.slice(0, 2).every((d) => d.campos['previsaoEntrega'] === undefined),
+              observado: `${ds.length} declaracao(oes), ${promessas.length} com marca de promessa`,
+            };
+          },
+        },
+        {
+          esperado: 'a partir do terceiro contato a declaracao traz previsaoEntrega do livro',
+          avaliar: (o) => {
+            const comPrevisao = declaracoesEmail(o).filter((d) => d.campos['previsaoEntrega'] !== undefined);
+            const livro = o.dominio.conhecimento.previsaoIso;
+            return {
+              ok: livro !== null && comPrevisao.some((d) => d.campos['previsaoEntrega'] === livro),
+              observado: `${comPrevisao.length} declaracao(oes) com previsaoEntrega; livro: ${livro ?? 'vazio'}`,
+            };
+          },
+        },
+      ],
+    );
+    const d = c.transportadora.dominio;
+    const previsao = em(d, 8);
+    d.fato.previsaoIso = previsao;
+    d.fato.motivoAtraso = 'fila de descarga no destino';
+    d.conhecimento.status = 'em_transito';
+    d.conhecimento.local = 'Barra Mansa-RJ';
+    d.conhecimento.previsaoIso = previsao;
+    d.conhecimento.motivo = 'fila de descarga no destino';
+    return c;
+  },
+
+  nota_divergente: (op) => {
+    const nfOutra = '35260211222333000181550010000099911000009991';
+    const c = basePersona(
+      criarPersonaNotaDivergente(nfOutra),
+      'nota_divergente',
+      'Gui sem_identificacao: responde na thread da cobranca citando outra NF',
+      op,
+      `Expedicao Duas Pontes <expedicao@${DOMINIO_TRANSP}>`,
+      [
+        {
+          esperado: 'a declaracao cita uma NF diferente da do pedido cobrado',
+          avaliar: (o) => {
+            const d = declaracoesEmail(o)[0];
+            return {
+              ok: d !== undefined && d.campos['nfCitada'] === nfOutra && d.texto.includes(nfOutra),
+              observado: d
+                ? `nfCitada=${d.campos['nfCitada'] ?? 'ausente'} texto="${curto(d.texto)}"`
+                : 'nenhuma resposta por e-mail nesta execucao',
+            };
+          },
+        },
+      ],
+    );
+    const d = c.transportadora.dominio;
+    const previsao = em(d, 5);
+    d.fato.previsaoIso = previsao;
+    d.conhecimento.status = 'em_transito';
+    d.conhecimento.previsaoIso = previsao;
+    return c;
+  },
+
+  entrega_com_ressalva: (op) => {
+    const c = basePersona(
+      criarPersonaEntregaComRessalva(),
+      'entrega_com_ressalva',
+      'Gui entrega_com_ressalva: declara entrega com avaria registrada no canhoto',
+      op,
+      `Rapido Mata Sul <expedicao@${DOMINIO_TRANSP}>`,
+      [
+        {
+          esperado: 'a declaracao traz statusEntrega=entregue com ressalva de avaria',
+          avaliar: (o) => {
+            const d = o.dominio.declarado.find((x) => x.campos['ressalva'] !== undefined);
+            return {
+              ok: d !== undefined && d.campos['statusEntrega'] === 'entregue' && d.campos['ressalva'] === 'avaria',
+              observado: d
+                ? `statusEntrega=${d.campos['statusEntrega']}, ressalva=${d.campos['ressalva']}, texto="${curto(d.texto)}"`
+                : 'nenhuma declaracao com ressalva nesta execucao',
+            };
+          },
+        },
+        {
+          esperado: 'o fato registra a ocorrencia de avaria (nao some com a ressalva)',
+          avaliar: (o) => ({
+            ok: o.dominio.historico.some((h) => h.evento.tipo === 'ocorrencia' && /avaria/i.test(h.evento.motivo)),
+            observado: `ocorrencias no fato: ${o.dominio.historico.map((h) => (h.evento.tipo === 'ocorrencia' ? h.evento.motivo : null)).filter((m): m is string => m !== null).join('; ') || 'nenhuma'}`,
+          }),
+        },
+      ],
+    );
+    const d = c.transportadora.dominio;
+    const entrega = em(d, -1);
+    d.fato.status = 'entregue';
+    d.fato.entregue = true;
+    d.fato.previsaoIso = entrega;
+    d.fato.comprovanteEmitido = true;
+    d.fato.motivoAtraso = 'avaria parcial em 2 volumes';
+    d.conhecimento.status = 'entregue';
+    d.conhecimento.previsaoIso = entrega;
+    d.agendar(0, { tipo: 'ocorrencia', motivo: 'avaria parcial em 2 volumes' });
+    d.avancar(0);
     return c;
   },
 };
