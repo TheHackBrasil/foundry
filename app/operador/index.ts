@@ -22,7 +22,7 @@ import type { Caso, Parte } from '../shared/model.js';
 import type { Db } from '../server/db.js';
 import { LedgerStore } from '../server/store.js';
 import { criarPortaLedger, FonteLedgerDbos, SCHEMA_DBOS_PADRAO } from './db-dbos.js';
-import { registrarFluxoCaso, snapshotPolitica, type EntradaFluxoCaso, type FluxoCaso, type PortasFluxo } from './fluxo/caso.js';
+import { ESPERA_RELIGAR_MIN, registrarFluxoCaso, snapshotPolitica, type EntradaFluxoCaso, type FluxoCaso, type PortasFluxo } from './fluxo/caso.js';
 import { registrarFluxoMandatos, type FluxoMandatos } from './fluxo/mandato.js';
 import { POLITICA_PADRAO, workspaceNaLista, type ConfigPolitica } from './politica.js';
 
@@ -35,6 +35,9 @@ export interface PrazosOperador {
   emailH: number;
   whatsappH: number;
   aprovacaoValidadeMin: number;
+  // Espera antes de religar apos falha de rede telefonica (spec 0032, RF6).
+  // Ausente vale o default do fluxo (5 min).
+  esperaReligarMin?: number;
 }
 
 export interface ConfigOperador {
@@ -90,6 +93,7 @@ export function configOperadorDoEnv(env: Env = process.env): ConfigOperador {
       emailH: numero(env['OPERADOR_PRAZO_EMAIL_H'], 4),
       whatsappH: numero(env['OPERADOR_PRAZO_WHATSAPP_H'], 1),
       aprovacaoValidadeMin: numero(env['OPERADOR_APROVACAO_VALIDADE_MIN'], 30),
+      esperaReligarMin: numero(env['OPERADOR_ESPERA_RELIGAR_MIN'], ESPERA_RELIGAR_MIN),
     },
   };
 }
