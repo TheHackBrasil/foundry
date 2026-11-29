@@ -630,9 +630,11 @@ export class MandateStore {
 
   async listarEfeitos(mandatoId: string): Promise<EfeitoCapturado[]> {
     const rows = await this.db.query<Record<string, unknown>>(
-      `SELECT c.* FROM efeitos_capturados c JOIN mandato_intencoes i
-         ON i.workspace_id=c.workspace_id AND i.efeito_key=c.efeito_key
-       WHERE c.workspace_id=$1 AND i.mandato_id=$2 ORDER BY c.capturado_em, c.efeito_key`,
+      `SELECT c.* FROM efeitos_capturados c
+       WHERE c.workspace_id=$1 AND EXISTS (
+         SELECT 1 FROM mandato_intencoes i
+         WHERE i.workspace_id=c.workspace_id AND i.efeito_key=c.efeito_key AND i.mandato_id=$2
+       ) ORDER BY c.capturado_em, c.efeito_key`,
       [this.workspace, mandatoId],
     );
     return rows.map((r) => ({
