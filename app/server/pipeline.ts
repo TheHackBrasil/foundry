@@ -1237,7 +1237,7 @@ export type DesfechoComprovante =
   | 'escrito' // documento_lido no ledger (e entrega_conferida, quando houve declaracao)
   | 'visao_desligada' // comprovante identificado, sem porta configurada (revisao)
   | 'sem_permissao' // comprovante identificado, workspace sem permissao (revisao)
-  | 'sem_pedido' // o nome nao amarra a um pedido do workspace
+  | 'sem_pedido' // nome sem pedido resolvido: com marca de canhoto vira revisao, sem marca segue o caminho normal
   | 'fora_de_escopo' // pedido tem, mas nem marca no nome nem contexto de entrega
   | 'nao_lido'; // comprovante identificado, a visao nao leu (revisao)
 
@@ -1272,10 +1272,37 @@ export async function conferirComprovante(
     revisaoId: null,
   });
   const { nome, buf, mimeType } = entrada;
-  const pedidoId = entrada.pedidoId ?? (await pedidoDoNomeArquivo(store, nome));
-  if (!pedidoId) return vazio('sem_pedido');
-  const eventos = await store.eventosDoPedido(pedidoId);
   const docId = sha256Hex(buf);
+  const arquivo = nomeAnexoSeguro(nome);
+  // Degradado seguro: qualquer impossibilidade de leitura — ou de vinculo,
+  // quando o nome declara canhoto — guarda a evidencia e abre revisao
+  // identificada; o arquivo nao volta ao caminho textual. Sem pedido nao
+  // existe caso nem sinal: a fila basta.
+  const degradar = async (
+    desfecho: 'visao_desligada' | 'sem_permissao' | 'nao_lido' | 'sem_pedido',
+    alvo: { pedidoId: string | null; casoId?: string },
+  ): Promise<ResultadoComprovante> => {
+    await store.guardarEvidencia(docId, 'documento', buf, calcularApagarEm(deps?.agora?.() ?? Date.now()));
+    const revisaoId = await store.enfileirarRevisao('comprovante', `comprovante_${desfecho}`, {
+      pedidoId: alvo.pedidoId,
+      ...(alvo.casoId ? { casoId: alvo.casoId } : {}),
+      docId,
+      arquivo,
+      mimeType,
+      motivo: desfecho,
+    });
+    if (alvo.pedidoId) avisarOperador({ workspaceId: store.workspace, pedidoId: alvo.pedidoId, revisaoId, fonte: 'comprovante' });
+    return { desfecho, pedidoId: alvo.pedidoId, eventos: [], revisaoId };
+  };
+  const pedidoId = entrada.pedidoId ?? (await pedidoDoNomeArquivo(store, nome));
+  if (!pedidoId) {
+    // Marca de canhoto no nome ja declara a intencao: falta de vinculo nao
+    // e falta de permissao — degrade com motivo proprio em vez de liberar
+    // a inferencia textual do PDF (runner: nenhuma chamada externa).
+    if (marcaComprovante(nome)) return degradar('sem_pedido', { pedidoId: null });
+    return vazio('sem_pedido');
+  }
+  const eventos = await store.eventosDoPedido(pedidoId);
   const lidoJa = eventos.some((e) => e.tipo === 'documento_lido' && (e.payload as { docId?: unknown }).docId === docId);
   const { caso, declaracao } = casoDoComprovante(eventos);
   const conferidaJa =
@@ -1294,26 +1321,13 @@ export async function conferirComprovante(
   // Identificado como comprovante: qualquer impossibilidade de leitura e
   // degradado seguro — evidencia guardada, revisao identificada e sinal ao
   // operador. O arquivo nao volta ao caminho textual.
-  const arquivo = nomeAnexoSeguro(nome);
-  const degradar = async (desfecho: 'visao_desligada' | 'sem_permissao' | 'nao_lido'): Promise<ResultadoComprovante> => {
-    await store.guardarEvidencia(docId, 'documento', buf, calcularApagarEm(deps?.agora?.() ?? Date.now()));
-    const revisaoId = await store.enfileirarRevisao('comprovante', `comprovante_${desfecho}`, {
-      pedidoId,
-      ...(caso ? { casoId: caso.id } : {}),
-      docId,
-      arquivo,
-      mimeType,
-      motivo: desfecho,
-    });
-    avisarOperador({ workspaceId: store.workspace, pedidoId, revisaoId, fonte: 'comprovante' });
-    return { desfecho, pedidoId, eventos: [], revisaoId };
-  };
-  if (!deps?.porta) return degradar('visao_desligada');
+  const alvo = { pedidoId, ...(caso ? { casoId: caso.id } : {}) };
+  if (!deps?.porta) return degradar('visao_desligada', alvo);
   // Permissao executavel por workspace, relida a cada chamada: sem ela a
   // midia nao sai para a inferencia nem por outro caminho.
-  if (!deps.permitir || !(await deps.permitir(store.workspace))) return degradar('sem_permissao');
+  if (!deps.permitir || !(await deps.permitir(store.workspace))) return degradar('sem_permissao', alvo);
   const leitura = await lerComprovante(deps.porta, { mimeType, bytes: buf, nomeArquivo: nome }, { modelo: deps.modelo });
-  if (!leitura) return degradar('nao_lido');
+  if (!leitura) return degradar('nao_lido', alvo);
 
   // O arquivo fica em evidencias por (workspace, hash), com retencao; so o
   // hash entra nos eventos.
