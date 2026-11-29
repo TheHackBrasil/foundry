@@ -32,6 +32,7 @@ import { calcularResumo, inicioDoDiaSaoPaulo } from '../operador/resumo.js';
 import { montarContextoDecisao, proporProximaAcao, type CanalDecisao } from '../operador/agente/decisor.js';
 import type { ClienteClaude } from '../operador/agente/claude.js';
 import { ValorStore } from './valor-store.js';
+import { mimeDocumentoEvidencia } from './evidencia-mime.js';
 
 export interface OpcoesRotasOperador {
   store: LedgerStore; // raiz
@@ -96,6 +97,7 @@ function tipoDeConteudo(tipo: string, conteudo: Buffer): string {
     if (cab === 'fLaC') return 'audio/flac';
     return 'application/octet-stream';
   }
+  if (tipo === 'documento') return mimeDocumentoEvidencia(conteudo);
   if (tipo === 'transcricao' || tipo === 'whatsapp') {
     try {
       JSON.parse(conteudo.toString('utf8'));

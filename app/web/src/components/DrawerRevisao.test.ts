@@ -31,6 +31,7 @@ describe('lerDeclarada', () => {
 // real da decisão, comparação com o pedido e rótulos dos motivos novos. ---
 
 import {
+  acaoAprovarRevisao,
   consequenciaRevisao,
   linhasContraAtual,
   particionarRevisao,
@@ -60,6 +61,29 @@ describe('particionarRevisao', () => {
     const { doCaso, outros } = particionarRevisao([item(1, 'P1')], undefined);
     expect(doCaso).toEqual([]);
     expect(outros).toHaveLength(1);
+  });
+});
+
+describe('acaoAprovarRevisao', () => {
+  it('comprovante sem pedido pode concluir a revisão com rótulo honesto', () => {
+    const acao = acaoAprovarRevisao(
+      { ...item(9), origem: 'comprovante', motivo: 'comprovante_sem_pedido' },
+      { pedidoId: null, temCsvCompleto: false, truncado: false },
+    );
+    expect(acao.permite).toBe(true);
+    expect(acao.rotulo).toBe('Concluir revisão');
+    expect(acao.rotulo).not.toContain('gravar');
+    expect(acao.rotulo).not.toContain('entrega');
+  });
+
+  it('comprovante vinculado registra veredito; item genérico sem pedido continua oculto', () => {
+    const vinculado = acaoAprovarRevisao(
+      { ...item(10, 'P1'), origem: 'comprovante', motivo: 'documento_diverge' },
+      { pedidoId: 'P1', temCsvCompleto: false, truncado: false },
+    );
+    expect(vinculado).toEqual({ permite: true, rotulo: 'Registrar veredito' });
+    const generico = acaoAprovarRevisao(item(11), { pedidoId: null, temCsvCompleto: false, truncado: false });
+    expect(generico.permite).toBe(false);
   });
 });
 

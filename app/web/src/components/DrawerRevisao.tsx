@@ -149,6 +149,25 @@ export function rotuloMotivo(codigo: string): string {
   return ROTULO_MOTIVO.get(codigo) ?? codigo.replaceAll('_', ' ');
 }
 
+// Condicao e rotulo do botao positivo. Comprovante e decidido pela rota
+// propria mesmo sem pedido: nesse caso a acao conclui a revisao, sem
+// prometer gravacao em pedido ou validacao da entrega.
+export function acaoAprovarRevisao(
+  item: ItemRevisao,
+  opcoes: { pedidoId: string | null; temCsvCompleto: boolean; truncado: boolean },
+): { permite: boolean; rotulo: string } {
+  if (item.origem === 'comprovante') {
+    return {
+      permite: true,
+      rotulo: opcoes.pedidoId ? 'Registrar veredito' : 'Concluir revisão',
+    };
+  }
+  if (item.proposta && opcoes.temCsvCompleto && !opcoes.truncado) {
+    return { permite: true, rotulo: 'Aprovar e salvar template' };
+  }
+  return { permite: Boolean(opcoes.pedidoId), rotulo: 'Aprovar e gravar' };
+}
+
 function rotuloCampoMapeado(campo: string): string {
   if (campo === 'pedidoId') return 'Chave do pedido (NF-e)';
   if (CAMPOS_SET.has(campo)) return rotuloCampo(campo as CampoVigiado);
@@ -485,7 +504,8 @@ export function DrawerRevisao({
         : null;
     const truncado = p['truncado'] === true;
     const temCsvCompleto = typeof p['csvCompleto'] === 'string' && p['csvCompleto'].trim() !== '';
-    const podeAprovar = Boolean((item.proposta && temCsvCompleto && !truncado) || pedidoId);
+    const acaoAprovar = acaoAprovarRevisao(item, { pedidoId, temCsvCompleto, truncado });
+    const podeAprovar = acaoAprovar.permite;
     const emDecisao = decidindoId === item.id;
     const tabelaAmostra = amostraCsv ? parseAmostraCsv(amostraCsv) : null;
     const consequencia = item.status === 'pendente' ? consequenciaRevisao(item) : null;
@@ -854,15 +874,10 @@ export function DrawerRevisao({
                     <span className="cmd-spinner" aria-hidden="true" />
                     Processando…
                   </>
-                ) : item.proposta ? (
-                  <>
-                    <IconeConfere />
-                    Aprovar e salvar template
-                  </>
                 ) : (
                   <>
                     <IconeConfere />
-                    Aprovar e gravar
+                    {acaoAprovar.rotulo}
                   </>
                 )}
               </button>

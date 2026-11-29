@@ -22,6 +22,7 @@ import {
   type CanalDoCaso,
 } from '../operador/fluxo/caso.js';
 import { configDoEnv } from './config.js';
+import { mimeDocumentoEvidencia } from './evidencia-mime.js';
 import { buildServer } from './index.js';
 import type { ContatoDaAgenda } from './store.js';
 import { lerComprovante, validarLeitura, parteMidia } from '../operador/agente/visao-comprovante.js';
@@ -970,6 +971,15 @@ describe('decidir sugestoes simultaneas (PGlite)', () => {
   });
 });
 
+describe('mime de evidencia documental', () => {
+  it('reconhece PDF/imagens por assinatura e nunca libera HTML/SVG', () => {
+    expect(mimeDocumentoEvidencia(Buffer.from('%PDF-1.4\nabc'))).toBe('application/pdf');
+    expect(mimeDocumentoEvidencia(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a4FoAAAAASUVORK5CYII=', 'base64'))).toBe('image/png');
+    expect(mimeDocumentoEvidencia(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>'))).toBe('application/octet-stream');
+    expect(mimeDocumentoEvidencia(Buffer.from('<html><script>alert(1)</script></html>'), 'text/html')).toBe('application/octet-stream');
+  });
+});
+
 // Revisao humana do comprovante end-to-end (RF8): a evidencia degradada e
 // conferivel pelo docId — pela rota propria e, citado na linha do tempo,
 // pela rota de evidencias do caso. A decisao grava comprovante_revisado no
@@ -1032,6 +1042,58 @@ describe('decisao humana sobre revisao de comprovante (PGlite)', () => {
       // Segunda decisao sobre o mesmo item: 404, nada e regravado.
       const d2 = await app.inject({ method: 'POST', url: `/api/revisao/${revisaoId}/decisao`, payload: { status: 'descartado' } });
       expect(d2.statusCode).toBe(404);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('PDF e PNG divergentes voltam com MIME correto nas rotas da revisao e do caso', async () => {
+    const { app, store, canal } = await buildServer(await createLiteDb(), { workspacePadrao: WS_A });
+    await app.ready();
+    try {
+      const s = store.paraWorkspace(WS_A);
+      await s.append(CHAVE, 'nfe', { fonte: 'nfe', campos: { status: 'emitida' }, dados: {} });
+      await s.append(CHAVE, 'divergencia', { campo: 'previsaoEntrega', fonteA: 'nfe', fonteB: 'planilha', a: '2026-01-30', b: '2026-01-31' });
+      await s.append(CHAVE, 'status_declarado', { fonte: 'email_transportadora', campos: { previsaoEntrega: '2026-02-01' }, dados: {} });
+      const deps = {
+        modelo: 'modelo-sintetico',
+        permitir: async () => true,
+        porta: {
+          create: async () => ({
+            model: 'modelo-sintetico',
+            choices: [
+              {
+                finish_reason: 'stop',
+                message: { content: JSON.stringify({ ehComprovante: true, assinatura: true, dataEntrega: '2026-02-05', recebedor: null, ressalva: null }) },
+              },
+            ],
+          }),
+        },
+      };
+      const casos = [
+        { nome: 'comprovante.pdf', mimeType: 'application/pdf' as const, buf: Buffer.from('%PDF-1.4\ncomprovante sintetico') },
+        {
+          nome: 'comprovante.png',
+          mimeType: 'image/png' as const,
+          buf: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a4FoAAAAASUVORK5CYII=', 'base64'),
+        },
+      ];
+      for (const entrada of casos) {
+        const leitura = await conferirComprovante(s, canal, deps, { ...entrada, pedidoId: CHAVE });
+        expect(leitura.revisaoId).not.toBeNull();
+        const conferencia = leitura.eventos.find((e) => e.tipo === 'entrega_conferida');
+        const casoId = String(conferencia?.payload['casoId']);
+        const docId = String(conferencia?.payload['docId']);
+        const revisao = await app.inject({ method: 'GET', url: `/api/revisao/${leitura.revisaoId}/evidencia` });
+        const caso = await app.inject({ method: 'GET', url: `/api/casos/${encodeURIComponent(casoId)}/evidencias/${docId}` });
+        for (const resposta of [revisao, caso]) {
+          expect(resposta.statusCode).toBe(200);
+          expect(String(resposta.headers['content-type']).split(';')[0]).toBe(entrada.mimeType);
+          expect(resposta.rawPayload.equals(entrada.buf)).toBe(true);
+          expect(resposta.headers['cache-control']).toContain('no-store');
+          expect(resposta.headers['content-security-policy']).toContain('sandbox');
+        }
+      }
     } finally {
       await app.close();
     }

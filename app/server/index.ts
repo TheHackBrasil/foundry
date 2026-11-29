@@ -43,6 +43,7 @@ import { ancorar, configAncoraDoEnv } from './anchor.js';
 import { configDoEnv, inteiroDoEnv, type ConfigServidor } from './config.js';
 import { listarAgenda, validarContato } from './contatos.js';
 import { registrarRotaControle } from './controle.js';
+import { mimeDocumentoEvidencia } from './evidencia-mime.js';
 import { createDb, type Db } from './db.js';
 import { imapConfigDoEnv, iniciarPolling } from './ingest/imap.js';
 import { ErroLlm, llmConfigDoEnv } from './llm.js';
@@ -64,7 +65,6 @@ import { assumirCasosPendentes, configOperadorDoEnv, registrarOperador, type Alv
 import { criarCanalEmail } from '../operador/canais/email.js';
 import { criarClienteEstruturadoDoEnv } from '../operador/agente/claude.js';
 import { extrairDeclaracaoEmail } from '../operador/agente/extracao.js';
-import { MIMES_COMPROVANTE } from '../operador/agente/visao-comprovante.js';
 import { ConfigBackoffice, registrarRotasBackoffice } from './backoffice.js';
 import { portaEvidenciasDoStore, portasDoServidor, portasWebhookDoStore } from './portas-operador.js';
 import type { PortasFluxo } from '../operador/fluxo/caso.js';
@@ -1417,7 +1417,7 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
     const ev = await s.evidenciaComTipo(docId);
     if (!ev) return reply.code(404).send({ erro: 'evidência não encontrada' });
     const mime = (item['payload'] as { mimeType?: unknown } | undefined)?.['mimeType'];
-    const tipo = typeof mime === 'string' && (MIMES_COMPROVANTE as readonly string[]).includes(mime) ? mime : 'application/octet-stream';
+    const tipo = mimeDocumentoEvidencia(ev.conteudo, mime);
     return reply
       .header('content-type', tipo)
       .header('cache-control', 'private, no-store')

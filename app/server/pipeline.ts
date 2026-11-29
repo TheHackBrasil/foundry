@@ -1384,6 +1384,7 @@ export async function conferirComprovante(
         casoId: caso.id,
         docId,
         arquivo,
+        mimeType,
         divergencias: conferencia.divergencias,
         leitura: {
           assinatura: leitura.assinatura,
