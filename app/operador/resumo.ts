@@ -55,6 +55,9 @@ export interface ResumoOperador {
   ligacoesAtendidas: number;
   respostasLidas: number;
   declaracoesAutomaticas: number;
+  // Casos encerrados por coleta_concluida: o objetivo da escada foi
+  // cumprido. caso_fechado conta em resolucoes, nao aqui.
+  coletasConcluidas: number;
   // Casos que o operador fechou sozinho (coleta concluida ou caso fechado
   // pela fonte) — a base do custo por resolucao.
   resolucoes: number;
@@ -78,6 +81,7 @@ export function calcularResumo(eventos: readonly Evento[], desde: string): Resum
     ligacoesAtendidas: 0,
     respostasLidas: 0,
     declaracoesAutomaticas: 0,
+    coletasConcluidas: 0,
     resolucoes: 0,
     custoEstimadoBrl: null,
     custoParcial: false,
@@ -135,6 +139,7 @@ export function calcularResumo(eventos: readonly Evento[], desde: string): Resum
       }
       case 'operador_encerrou': {
         const motivo = String(p['motivo'] ?? '');
+        if (motivo === 'coleta_concluida') r.coletasConcluidas += 1;
         if (MOTIVOS_ESCALADA.has(motivo)) {
           r.escaladas.push({ casoId: String(p['casoId'] ?? ''), pedidoId: ev.pedidoId, motivo, ts: ev.ts });
         }
