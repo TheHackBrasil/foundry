@@ -66,13 +66,15 @@ export interface PaginaOperacaoProps {
   aoAbrirNaTorre: (pedidoId: string) => void;
   // Abre a gaveta da Fila de revisão (declaração da transportadora).
   aoAbrirRevisao?: () => void;
+  // Opcional: o slide final do briefing do operador convida para o assistente.
+  aoAbrirAssistente?: (comando: string) => void;
   // Sobe a cada evento SSE: a fila recarrega junto com o resto da torre.
   pulsoEventoSeq?: number;
 }
 
 const mensagemDe = (e: unknown): string => (e instanceof Error ? e.message : 'Erro inesperado.');
 
-export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, pulsoEventoSeq = 0 }: PaginaOperacaoProps) {
+export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoAbrirAssistente, pulsoEventoSeq = 0 }: PaginaOperacaoProps) {
   const [casos, setCasos] = useState<Carga<CasoLista[]>>({ estado: 'carregando' });
   const [metricas, setMetricas] = useState<Carga<Metricas>>({ estado: 'carregando' });
   const [cobrancas, setCobrancas] = useState<Carga<CobrancaLista[]>>({ estado: 'carregando' });
@@ -422,6 +424,8 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, pul
 
       <PainelOperador
         pulso={pulsoEventoSeq}
+        aoAnunciar={aoAnunciar}
+        {...(aoAbrirAssistente ? { aoAbrirAssistente } : {})}
         aoAbrirCaso={(id) => {
           setSel(id);
           requestAnimationFrame(() => {

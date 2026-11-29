@@ -8,6 +8,8 @@ import { useEffect, useRef, useState } from 'react';
 import { rotuloMotivoEscalada } from '../../../shared/rotulos-operador.ts';
 import { lerResumoOperador, type ResumoOperador } from './api.ts';
 import { narrarDecisao } from './operador.ts';
+import { briefingTemConteudo } from './briefing.ts';
+import { BriefingOperador, jaViuHoje } from './BriefingOperador.tsx';
 import {
   iniciarNotificacoesOperador,
   pedirPermissaoNotificacao,
@@ -18,6 +20,9 @@ import {
 interface Props {
   pulso: number;
   aoAbrirCaso: (casoId: string) => void;
+  aoAnunciar: (texto: string) => void;
+  // Opcional: o slide final do briefing convida para o assistente.
+  aoAbrirAssistente?: (comando: string) => void;
 }
 
 const hora = (ts: string): string =>
@@ -49,11 +54,13 @@ export function CorpoPainelOperador({
   aoAbrirCaso,
   permissao,
   aoPedir,
+  aoVerBriefing,
 }: {
   resumo: ResumoOperador;
   aoAbrirCaso: (casoId: string) => void;
   permissao: PermissaoNotificacao;
   aoPedir: () => void;
+  aoVerBriefing?: () => void;
 }) {
   const paraVoce = resumo.escaladas.length;
   const cartoes: Array<{ rotulo: string; valor: string; ajuda?: string }> = [
@@ -76,6 +83,13 @@ export function CorpoPainelOperador({
 
   return (
     <div className="op-painel-op-corpo">
+      {aoVerBriefing && briefingTemConteudo(resumo) && (
+        <p className="meta op-painel-op-notif">
+          <button type="button" className="botao-sutil" onClick={aoVerBriefing}>
+            Ver seu briefing de hoje
+          </button>
+        </p>
+      )}
       <LinhaNotificacoes permissao={permissao} aoPedir={aoPedir} />
 
       <dl className="op-painel-op-numeros" aria-label="Números do operador hoje">
@@ -133,10 +147,11 @@ export function CorpoPainelOperador({
   );
 }
 
-export function PainelOperador({ pulso, aoAbrirCaso }: Props) {
+export function PainelOperador({ pulso, aoAbrirCaso, aoAnunciar, aoAbrirAssistente }: Props) {
   const [resumo, setResumo] = useState<ResumoOperador | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [permissao, setPermissao] = useState<PermissaoNotificacao>(() => permissaoNotificacoes());
+  const [briefingAberto, setBriefingAberto] = useState(false);
   const seq = useRef(0);
 
   useEffect(() => {
@@ -148,6 +163,10 @@ export function PainelOperador({ pulso, aoAbrirCaso }: Props) {
           if (meu !== seq.current) return;
           setResumo(r);
           setErro(null);
+          // Anticipation: com algo para contar e briefing ainda não visto
+          // hoje, o overlay abre sozinho. O resumo que chega depois (SSE)
+          // atualiza os slides sem reabrir.
+          if (briefingTemConteudo(r) && !jaViuHoje()) setBriefingAberto(true);
         })
         .catch((e: unknown) => {
           if (meu === seq.current) setErro(e instanceof Error ? e.message : 'Não deu para ler o resumo do operador.');
@@ -173,22 +192,41 @@ export function PainelOperador({ pulso, aoAbrirCaso }: Props) {
   const paraVoce = resumo.escaladas.length;
 
   return (
-    <details className="op-painel-op slab-mineral">
-      <summary>
-        <span className="op-summary-texto">
-          <span>
-            Operador hoje
-            {paraVoce > 0 && <span className="pilula-warn op-painel-op-pilula">{paraVoce} para você</span>}
+    <>
+      <details className="op-painel-op slab-mineral">
+        <summary>
+          <span className="op-summary-texto">
+            <span>
+              Operador hoje
+              {paraVoce > 0 && <span className="pilula-warn op-painel-op-pilula">{paraVoce} para você</span>}
+            </span>
+            <span className="meta">
+              {resumo.decisoes === 0 && resumo.casosAssumidos === 0
+                ? 'Nada ainda hoje.'
+                : `${resumo.casosAssumidos} caso(s), ${resumo.decisoes} decisão(ões), ${resumo.coletasConcluidas} coleta(s) concluída(s)`}
+            </span>
           </span>
-          <span className="meta">
-            {resumo.decisoes === 0 && resumo.casosAssumidos === 0
-              ? 'Nada ainda hoje.'
-              : `${resumo.casosAssumidos} caso(s), ${resumo.decisoes} decisão(ões), ${resumo.coletasConcluidas} coleta(s) concluída(s)`}
-          </span>
-        </span>
-      </summary>
+        </summary>
 
-      <CorpoPainelOperador resumo={resumo} aoAbrirCaso={aoAbrirCaso} permissao={permissao} aoPedir={aoPedir} />
-    </details>
+        <CorpoPainelOperador
+          resumo={resumo}
+          aoAbrirCaso={aoAbrirCaso}
+          permissao={permissao}
+          aoPedir={aoPedir}
+          aoVerBriefing={() => setBriefingAberto(true)}
+        />
+      </details>
+
+      {/* Fora do <details>: dentro dele o overlay ficaria escondido com o
+          acordeão fechado. */}
+      <BriefingOperador
+        resumo={resumo}
+        aberto={briefingAberto}
+        aoFechar={() => setBriefingAberto(false)}
+        aoAbrirCaso={aoAbrirCaso}
+        {...(aoAbrirAssistente ? { aoAbrirAssistente } : {})}
+        aoAnunciar={aoAnunciar}
+      />
+    </>
   );
 }

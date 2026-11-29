@@ -408,6 +408,7 @@ export function App() {
                   aoAnunciar={torre.anunciar}
                   aoAbrirNaTorre={torre.irParaTorre}
                   aoAbrirRevisao={abrirRevisao}
+                  aoAbrirAssistente={abrirAssistente}
                   pulsoEventoSeq={torre.pulsoEventoSeq}
                 />
               ) : torre.rota === 'ia' ? (
