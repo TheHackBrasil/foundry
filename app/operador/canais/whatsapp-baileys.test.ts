@@ -7,6 +7,7 @@
 import { EventEmitter } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
 import type { WASocket, WAMessage } from '@whiskeysockets/baileys';
+import { BufferJSON, initAuthCreds } from '@whiskeysockets/baileys';
 import { montarRoteiro, type RoteiroPlano } from '../roteiro.js';
 import {
   configWhatsappBaileysDoEnv,
@@ -138,6 +139,16 @@ describe('parser de entrada', () => {
     expect(e?.texto).toBe('ok, sai hoje');
     expect(entradaDeMensagemBaileys(msg({ remoteJid: JID_OUTRO, id: 'id3' }, { imageMessage: {} }), JID_PROPRIO, new Set())).toBeNull();
     expect(entradaDeMensagemBaileys(msg({ remoteJid: JID_OUTRO, id: 'id4' }, { conversation: '   ' }), JID_PROPRIO, new Set())).toBeNull();
+  });
+
+  it('@lid com remoteJidAlt entra pelo numero; @lid sem numero fica fora', () => {
+    const comPn = {
+      key: { remoteJid: '127075415527426@lid', remoteJidAlt: '5511997985075@s.whatsapp.net', id: 'L1', fromMe: false },
+      message: { conversation: 'oi' },
+    } as unknown as WAMessage;
+    expect(entradaDeMensagemBaileys(comPn, null, new Set())).toEqual({ de: '5511997985075', texto: 'oi', id: 'L1' });
+    const semPn = { key: { remoteJid: '127075415527426@lid', id: 'L2' }, message: { conversation: 'oi' } } as unknown as WAMessage;
+    expect(entradaDeMensagemBaileys(semPn, null, new Set())).toBeNull();
   });
 
   it('grupo, broadcast e @lid ficam fora; mensagem sem id tambem', () => {
@@ -280,12 +291,64 @@ describe('socket', () => {
       await vi.advanceTimersByTimeAsync(2_100);
       expect(criados).toHaveLength(2);
 
-      criados.at(-1)!.emit('connection.update', { connection: 'close', lastDisconnect: { error: { output: { statusCode: 515 } } } });
+      // close sem pareamento concluido (sem account) tambem recomeca do
+      // zero: religar com creds.me pela metade daria login e 401
+      gravados.length = 0;
+      criados.at(-1)!.emit('connection.update', { connection: 'close', lastDisconnect: { error: { output: { statusCode: 408 } } } });
       await vi.advanceTimersByTimeAsync(2_100);
+      expect(gravados).toContain(null);
       expect(criados).toHaveLength(3);
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('com sessao pareada, close comum so retenta, sem apagar a linha', async () => {
+    vi.useFakeTimers();
+    try {
+      const gravados: unknown[] = [];
+      const criados: EventEmitter[] = [];
+      const criar = () => {
+        const emit = new EventEmitter();
+        criados.push(emit);
+        return socketFalso(emit).s;
+      };
+      const doc = JSON.parse(
+        JSON.stringify({ creds: { ...initAuthCreds(), me: { id: '5511999887766:1@s.whatsapp.net' }, account: {} } }, BufferJSON.replacer),
+      );
+      await iniciarSocketBaileys(
+        opcoes({ sessao: { ler: async () => doc, gravar: async (v) => void gravados.push(v) }, fazerSocket: criar as never }),
+      );
+      criados.at(-1)!.emit('connection.update', { connection: 'close', lastDisconnect: { error: { output: { statusCode: 515 } } } });
+      await vi.advanceTimersByTimeAsync(2_100);
+      expect(criados).toHaveLength(2);
+      expect(gravados).not.toContain(null);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('pareamento pela metade no banco (me sem account) recomeca no boot', async () => {
+    const gravados: unknown[] = [];
+    const doc = JSON.parse(JSON.stringify({ creds: { ...initAuthCreds(), me: { id: '5511999887766@s.whatsapp.net' } } }, BufferJSON.replacer));
+    const emit = new EventEmitter();
+    const logs: string[] = [];
+    await iniciarSocketBaileys(
+      opcoes({
+        config: { numeroPareamento: '5511999887766' },
+        sessao: {
+          ler: async () => (gravados.length ? gravados.at(-1) : doc),
+          gravar: async (v) => void gravados.push(v),
+        },
+        fazerSocket: (() => socketFalso(emit).s) as never,
+        log: (m) => logs.push(m),
+      }),
+    );
+    expect(gravados[0]).toBeNull();
+    // creds virgens de novo: o codigo volta a ser pedido, uma vez so
+    emit.emit('connection.update', { qr: 'qr-1' });
+    emit.emit('connection.update', { qr: 'qr-2' });
+    await vi.waitFor(() => expect(logs.filter((l) => l.includes('ABCD-EFGH'))).toHaveLength(1));
   });
 });
 

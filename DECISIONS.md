@@ -792,3 +792,23 @@ mesmo `efeitoWhatsapp`/dedupe da via whatsapp. Telnyx, a conta que já
 existia, tem API de WhatsApp mas é BSP oficial: exige a mesma
 verificação Meta, não resolve. Registrado em
 [spec 0026](specs/0026-whatsapp-twilio/spec.md).
+
+D-074 (errata de D-073): o chip não foi banido pela Meta. A sessão
+pareada caía no restart por três bugs do `whatsapp-baileys.ts`: o reset do
+`loggedOut` trocava `auth.state.creds` mas o `persistir` seguia gravando
+o objeto antigo (o restart logava com chave errada e levava 401); o
+código de pareamento era pedido de novo a cada QR, invalidando o que a
+pessoa digitava; e qualquer close com pareamento pela metade (`creds.me`
+sem `account`) religava fazendo login em vez de registro. Corrigido: o
+reset recarrega o auth inteiro, um código por socket, e close sem
+`account` recomeça do zero. Com isso o chip pareou por código e a
+sessão sobreviveu ao restart. A Baileys subiu para 7.0.0-rc14 (a `latest`
+do npm; a 6.7.24 virou `legacy`): conversa nova chega endereçada por
+`@lid` e a 6.x não casava a sessão do Signal entre `@lid` e o número,
+então a resposta ao envio do operador falhava ao decifrar. O parser lê
+o número em `key.remoteJidAlt`. Sobre a Twilio (D-073): conta paga criada
+no console novo não tem sandbox (só o console legado tem) e o número do
+fluxo "Try out WhatsApp" some no upgrade, então ela só serve com
+remetente próprio registrado na Meta; o motor da Twilio segue no código,
+desligado por env. `TWILIO_CONTENT_SID` passa a mandar template com o
+texto em {{1}} quando configurado.
