@@ -6,7 +6,7 @@
 // com o painel de aprovação, a linha do tempo do caso e o botão "Acionar o
 // operador" nos casos de divergência.
 
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
 import { PARTES, type Parte } from '../../../shared/model.ts';
 import { ErroApi } from '../api.ts';
 import { listarRevisao } from '../apiOps.ts';
@@ -23,6 +23,7 @@ import {
   assumirCaso,
   enviarCobranca,
   listarPlanos,
+  listarCanaisCaso,
   obterLinhaTempo,
   lerAprovacaoAberta,
   listarCasos,
@@ -33,13 +34,14 @@ import {
   reabrirCaso,
   resolverCaso,
   responderComoParceiro,
+  type CanaisDoCaso,
   type CasoDetalhe,
   type PlanoContatoProjetado,
 } from './api.ts';
 import { LinhaTempoCaso, type CargaLinha } from './LinhaTempoCaso.tsx';
 import { PainelAprovacao } from './PainelAprovacao.tsx';
 import { PainelOperador } from './PainelOperador.tsx';
-import { motivoDoPlano, ordenarPlanos, planoPedeDecisao, rotuloItemLinha } from './operador.ts';
+import { dicaDoCanal, motivoDoPlano, ordenarPlanos, planoPedeDecisao, rotuloItemLinha, ROTULO_CANAL } from './operador.ts';
 import {
   cartoesMetricas,
   classeStatusCaso,
@@ -57,9 +59,17 @@ import {
   type CobrancaLista,
   type OrigemFila,
 } from './dominio.ts';
-import { IconeComprovante, IconeEnvelope } from './icones.tsx';
+import { IconeChat, IconeComprovante, IconeEnvelope, IconePortal, IconeTelefone } from './icones.tsx';
 import type { Metricas } from '../../../shared/model.ts';
 import './operacao.css';
+
+// Ícone de cada canal na faixa "o que o operador pode usar" do caso.
+const ICONE_DO_CANAL: Record<string, () => ReactElement> = {
+  email: IconeEnvelope,
+  whatsapp: IconeChat,
+  ligacao: IconeTelefone,
+  portal: IconePortal,
+};
 
 export interface PaginaOperacaoProps {
   aoAnunciar: (texto: string) => void;
@@ -88,6 +98,7 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
   const [enviandoId, setEnviandoId] = useState<number | null>(null);
   const [planos, setPlanos] = useState<Carga<PlanoContatoProjetado[]>>({ estado: 'carregando' });
   const [linha, setLinha] = useState<CargaLinha>({ estado: 'carregando' });
+  const [canais, setCanais] = useState<CanaisDoCaso | null>(null);
   // Credencial de aprovador (RF11): só em memória, nunca no armazenamento
   // do navegador. Some ao recarregar a página.
   const [tokenAprovador, setTokenAprovador] = useState('');
@@ -160,13 +171,15 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
       setPlanos({ estado: 'carregando' });
       setLinha({ estado: 'carregando' });
     }
-    const [rPlanos, rLinha] = await Promise.allSettled([listarPlanos(id), obterLinhaTempo(id)]);
+    const [rPlanos, rLinha, rCanais] = await Promise.allSettled([listarPlanos(id), obterLinhaTempo(id), listarCanaisCaso(id)]);
     if (seq !== operadorSeq.current) return;
     setPlanos(
       rPlanos.status === 'fulfilled'
         ? { estado: 'ok', dados: rPlanos.value }
         : { estado: 'erro', mensagem: mensagemDe(rPlanos.reason) },
     );
+    // Caso de exemplo (seed) responde 403: a faixa some em vez de mentir.
+    setCanais(rCanais.status === 'fulfilled' ? rCanais.value : null);
     setLinha(
       rLinha.status === 'fulfilled'
         ? { estado: 'ok', itens: rLinha.value }
@@ -699,6 +712,34 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
                 <h3 id="op-operador-t" className="op-aprovacao-t">
                   Operador
                 </h3>
+                {canais && (
+                  <div className="op-canais" aria-label="Canais que o operador pode usar neste caso">
+                    <span className="meta op-canais-parte">
+                      Cobre a parte <strong>{rotuloParte(canais.parte)}</strong> por:
+                    </span>
+                    {canais.canais.map((c) => {
+                      const dica = dicaDoCanal(c, canais.preferido);
+                      const Icone = ICONE_DO_CANAL[c.canal] ?? IconeEnvelope;
+                      return (
+                        <span
+                          key={c.canal}
+                          className={`op-canal${c.disponivel ? '' : ' op-canal--off'}`}
+                          title={dica}
+                          aria-label={dica}
+                        >
+                          <Icone />
+                          <span className="op-canal-nome">{ROTULO_CANAL[c.canal] ?? c.canal}</span>
+                          {canais.preferido === c.canal && <span className="op-canal-pref">1º</span>}
+                        </span>
+                      );
+                    })}
+                    {canais.canais.every((c) => !c.disponivel) && (
+                      <span className="meta op-canais-vazio">
+                        a parte {rotuloParte(canais.parte)} não tem canal usável — o operador escala direto para você.
+                      </span>
+                    )}
+                  </div>
+                )}
                 <p className="meta">Os planos de WhatsApp e ligação aparecem aqui para a sua decisão, e tudo o que ele fez fica na linha do tempo.</p>
                 {planos.estado === 'carregando' && <p className="meta">Carregando planos de contato…</p>}
                 {planos.estado === 'erro' && <p className="meta">{planos.mensagem}</p>}

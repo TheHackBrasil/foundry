@@ -19,6 +19,9 @@ import { linhaDoTempoCaso, projetarCasos, projetarPlanosContato } from '../share
 import type { Caso, Evento, FonteDocumento, Parte } from '../shared/model.js';
 import { propagar } from '../shared/rules.js';
 import type { AlvoOperador } from '../operador/index.js';
+import { CANAIS_COM_APROVACAO, normalizarTelefoneE164, preferenciaDeTransportadora } from '../operador/politica.js';
+import { CANAIS_ESCADA, type CanalEscada } from '../operador/fluxo/escada.js';
+import type { PortasFluxo } from '../operador/fluxo/caso.js';
 import { ajustarRoteiro, hashRoteiro, lerRoteiroGuardado, serializarRoteiro } from '../operador/roteiro.js';
 import { bearerConfere } from './controle.js';
 import { pedidoDoCaso } from './portas-operador.js';
@@ -33,6 +36,9 @@ export interface OpcoesRotasOperador {
   // Backoffice: aprovar plano sem senha (demo). O clique continua humano.
   aprovacaoAberta?: () => boolean;
   operador: AlvoOperador;
+  // As mesmas portas do fluxo, quando ele existe: a tela pergunta aqui quais
+  // canais o operador consegue usar no caso (regra identica a lerCanais).
+  portasFluxo?: () => PortasFluxo | null;
   limiteEscrita?: Record<string, unknown>; // config de rate limit das escritas
   retencaoDias?: number;
   agora?: () => number;
@@ -187,6 +193,56 @@ export function registrarRotasOperador(app: FastifyInstance, o: OpcoesRotasOpera
     tratar(async (req) => {
       const { eventos, caso } = await casoDaSessao(req, req.params.id);
       return { planos: projetarPlanosContato(eventos).filter((p) => p.casoId === caso.id) };
+    }),
+  );
+
+  // Canais usaveis da parte dona do caso: a mesma regra do lerCanais do
+  // fluxo, so que 'sem_canal' separa adaptador ausente de contato ausente
+  // para a tela explicar direito o que o operador consegue fazer.
+  app.get<{ Params: { id: string } }>(
+    '/api/casos/:id/canais',
+    tratar(async (req) => {
+      const { s, caso } = await casoDaSessao(req, req.params.id);
+      const portas = o.portasFluxo?.() ?? null;
+      if (!portas) throw new Recusa(503, 'O operador não está no ar nesta instância.', 'operador_indisponivel');
+      const parte: Parte = caso.divergencia ? (propagar(caso.divergencia)[0]?.parte ?? 'transportadora') : 'transportadora';
+      const permitidos = new Set(await portas.destinosPermitidos());
+      const canais: {
+        canal: CanalEscada;
+        disponivel: boolean;
+        motivo?: string;
+        contato?: { nome: string; destino: string };
+      }[] = [];
+      const chavesPreferencia: string[] = [];
+      for (const canal of CANAIS_ESCADA) {
+        const c = await portas.contato(s.workspace, parte, canal);
+        if (c) {
+          chavesPreferencia.push(String(c.id));
+          const nome = c.nome.trim();
+          if (nome) chavesPreferencia.push(nome);
+        }
+        let motivo: string | undefined;
+        if (!portas.canais[canal]) motivo = 'sem_canal';
+        else if (!c) motivo = 'sem_contato';
+        else if (c.fonte === 'seed') motivo = 'contato_seed';
+        else if (c.fonte === 'documento') motivo = 'contato_documento';
+        else if (c.naoContatarIa) motivo = 'nao_contatar_ia';
+        else if ((CANAIS_COM_APROVACAO as readonly string[]).includes(canal)) {
+          const e164 = normalizarTelefoneE164(c.destino);
+          if (!e164 || !permitidos.has(e164)) motivo = 'destino_nao_permitido';
+        }
+        canais.push({
+          canal,
+          disponivel: motivo === undefined,
+          ...(motivo ? { motivo } : {}),
+          ...(c ? { contato: { nome: c.nome, destino: c.destino } } : {}),
+        });
+      }
+      const mapa = portas.preferenciasTransportadora ? await portas.preferenciasTransportadora(s.workspace) : null;
+      const pref = preferenciaDeTransportadora(mapa ?? undefined, [...chavesPreferencia, parte, '*']);
+      const preferido =
+        pref?.canalInicial && canais.some((k) => k.canal === pref.canalInicial && k.disponivel) ? pref.canalInicial : undefined;
+      return { parte, canais, ...(preferido ? { preferido } : {}) };
     }),
   );
 

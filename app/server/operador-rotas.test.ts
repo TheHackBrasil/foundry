@@ -7,7 +7,7 @@
 import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { alvoDaConfig, configOperadorDoEnv, type AlvoOperador } from '../operador/index.js';
-import { idFluxo, type EntradaFluxoCaso } from '../operador/fluxo/caso.js';
+import { idFluxo, type EntradaFluxoCaso, type PortasFluxo } from '../operador/fluxo/caso.js';
 import { hashRoteiro, montarRoteiro, serializarRoteiro } from '../operador/roteiro.js';
 import { configDoEnv } from './config.js';
 import { createLiteDb } from './db.js';
@@ -32,7 +32,7 @@ interface Mundo {
   lider: { valor: boolean };
 }
 
-async function subir(): Promise<Mundo> {
+async function subir(portas?: PortasFluxo): Promise<Mundo> {
   const db = await createLiteDb();
   const abertos: EntradaFluxoCaso[] = [];
   const sinais: Array<[string, string, number]> = [];
@@ -61,6 +61,7 @@ async function subir(): Promise<Mundo> {
     workspacePadrao: WS,
     config: { ...configDoEnv({}), operadorAprovadorToken: TOKEN },
     operador: alvo,
+    ...(portas ? { portasFluxo: () => portas } : {}),
   });
   return { app: base.app, raiz: base.store, ws: base.store.paraWorkspace(WS), abertos, sinais, lider };
 }
@@ -316,5 +317,71 @@ describe('linha do tempo e evidencia so para a sessao dona (T770)', () => {
     const casoSeed = `${pendSeed.pedidoId}:${pendSeed.seq}`;
     expect((await m.app.inject({ method: 'GET', url: url(casoSeed, '/linha-tempo') })).statusCode).toBe(403);
     expect((await m.app.inject({ method: 'GET', url: url(casoSeed, '/planos') })).statusCode).toBe(403);
+  });
+});
+
+// Faixa de canais do caso (spec 0021): a rota devolve a disponibilidade da
+// escada da parte dona com o motivo de cada bloqueio, para a tela explicar
+// o que o operador consegue fazer antes de acionar.
+describe('GET /api/casos/:id/canais', () => {
+  it('devolve canais da parte dona, motivo dos bloqueios e o preferido', async () => {
+    const contatoEmail = {
+      id: 11,
+      parte: 'transportadora',
+      nome: 'Equipe (teste)',
+      canal: 'email',
+      destino: 'equipe@teste.dev',
+      fonte: 'manual',
+      naoContatarIa: false,
+      workspaceId: WS,
+    };
+    const contatoLigacao = { ...contatoEmail, id: 12, canal: 'ligacao', nome: 'RodoVia Express', destino: '+5511997985075' };
+    const portas = {
+      contato: async (_ws: string, _p: string, canal: string) =>
+        canal === 'email' ? contatoEmail : canal === 'ligacao' ? contatoLigacao : null,
+      // whatsapp sem adaptador (ambiente sem Meta); portal tem adaptador mas
+      // a parte nao tem contato — os dois motivos sao diferentes.
+      canais: { email: {}, ligacao: {}, portal: {} },
+      destinosPermitidos: async () => ['+5511997985075'],
+      preferenciasTransportadora: async () => ({ 'RodoVia Express': { canalInicial: 'ligacao' } }),
+    } as unknown as PortasFluxo;
+    const m = await subir(portas);
+    const casoId = await divergencia(m.ws); // pesoTotal → parte transportadora
+    const r = await m.app.inject({ method: 'GET', url: url(casoId, '/canais') });
+    expect(r.statusCode).toBe(200);
+    const j = r.json() as {
+      parte: string;
+      preferido?: string;
+      canais: { canal: string; disponivel: boolean; motivo?: string; contato?: { nome: string } }[];
+    };
+    expect(j.parte).toBe('transportadora');
+    expect(j.preferido).toBe('ligacao');
+    const por = Object.fromEntries(j.canais.map((c) => [c.canal, c]));
+    expect(por['email']).toMatchObject({ disponivel: true, contato: { nome: 'Equipe (teste)' } });
+    expect(por['whatsapp']).toMatchObject({ disponivel: false, motivo: 'sem_canal' });
+    expect(por['ligacao']).toMatchObject({ disponivel: true, contato: { nome: 'RodoVia Express' } });
+    expect(por['portal']).toMatchObject({ disponivel: false, motivo: 'sem_contato' });
+  });
+
+  it('parte sem contato nenhum sai tudo bloqueado; fora da sessao responde 404', async () => {
+    const portas = {
+      contato: async () => null,
+      canais: { email: {}, ligacao: {} },
+      destinosPermitidos: async () => [],
+      preferenciasTransportadora: async () => null,
+    } as unknown as PortasFluxo;
+    const m = await subir(portas);
+    // status → a primeira tarefa propagada e do fiscal, que nao tem contato.
+    await m.ws.append(CHAVE, 'nfe', { fonte: 'nfe', campos: { status: 'emitida' } });
+    const ev = await m.ws.append(CHAVE, 'divergencia', {
+      campo: 'status', fonteA: 'nfe', fonteB: 'cte', valorA: 'emitida', valorB: 'em_transito', tipo: 'contradicao',
+    });
+    const casoId = `${CHAVE}:${ev.seq}`;
+    const r = await m.app.inject({ method: 'GET', url: url(casoId, '/canais') });
+    expect(r.statusCode).toBe(200);
+    const j = r.json() as { parte: string; canais: { disponivel: boolean; motivo?: string }[] };
+    expect(j.parte).toBe('fiscal');
+    expect(j.canais.every((c) => !c.disponivel)).toBe(true);
+    expect((await m.app.inject({ method: 'GET', url: url(casoId, '/canais'), headers: cookieDe(OUTRO) })).statusCode).toBe(404);
   });
 });

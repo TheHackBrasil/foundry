@@ -178,6 +178,25 @@ export const ajustarPlano = (
 // US3: abre a escada do operador num caso de divergência. 409 = já acionado.
 export const acionarOperador = (casoId: string): Promise<unknown> => post(`${rotaCaso(casoId)}/acionar`);
 
+// Canais que o operador consegue usar na parte dona do caso: disponibilidade
+// calculada pelo servidor com a mesma regra do fluxo (contato, adaptador,
+// politica de destino). motivo explica o canal cinza na tela.
+export interface CanalDoCaso {
+  canal: string;
+  disponivel: boolean;
+  motivo?: string;
+  contato?: { nome: string; destino: string };
+}
+
+export interface CanaisDoCaso {
+  parte: Parte;
+  canais: CanalDoCaso[];
+  preferido?: string;
+}
+
+export const listarCanaisCaso = (casoId: string): Promise<CanaisDoCaso> =>
+  pedirJson(`${rotaCaso(casoId)}/canais`);
+
 // --- Backoffice (/#/admin, spec 0017) ---
 
 export interface AjustesAdmin {

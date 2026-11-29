@@ -118,6 +118,9 @@ export interface BuildOpts {
   // Modulo do operador ja montado (testes das rotas); sem ele, o servidor
   // registra o operador do env, desligado sem OPERADOR_ATIVO=1.
   operador?: AlvoOperador;
+  // Portas do fluxo para a rota de canais do caso (testes injetam falsas);
+  // sem ela a rota le o que o registrador do operador montou, quando ha.
+  portasFluxo?: () => PortasFluxo | null;
 }
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
@@ -950,8 +953,12 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
             }
           },
         });
-        portasFluxoOperador = portas;
-        return { ...decidir, ...portas };
+        // O objeto retornado e o que o registrarOperador muta (merge do
+        // canal portal); capturar ele, nao o `portas` interno, senao o
+        // /canais e os efeitos imediatos nao veem o portal.
+        const retornado = { ...decidir, ...portas };
+        portasFluxoOperador = retornado;
+        return retornado;
       },
     }));
   // Fim da ligacao (T762): a Retell avisa por webhook assinado com a chave
@@ -992,6 +999,7 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
     seedWs,
     token: cfg.operadorAprovadorToken,
     operador,
+    portasFluxo: opts.portasFluxo ?? (() => portasFluxoOperador),
     limiteEscrita,
     aprovacaoAberta: () => backoffice.aprovacaoAberta(),
   });

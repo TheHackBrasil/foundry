@@ -66,6 +66,47 @@ export function mascararTelefone(destino: string): string {
   return `•••• ${fim}`;
 }
 
+// Faixa de canais do caso (spec 0021): o que o operador consegue usar na
+// parte dona. O servidor calcula a disponibilidade com a mesma regra do
+// fluxo; aqui só vira texto de tooltip, honesto sobre o motivo do bloqueio.
+export const ROTULO_CANAL: Record<string, string> = {
+  email: 'e-mail',
+  whatsapp: 'WhatsApp',
+  ligacao: 'ligação',
+  portal: 'portal',
+};
+
+const MOTIVO_CANAL: Record<string, string> = {
+  sem_canal: 'canal não configurado neste ambiente',
+  sem_contato: 'sem contato na agenda',
+  contato_seed: 'contato de exemplo — a política não usa',
+  contato_documento: 'só consta em documento — a política não usa',
+  nao_contatar_ia: 'pediu para não ser contatado pela IA',
+  destino_nao_permitido: 'destino fora da lista permitida',
+};
+
+export interface CanalDisponivel {
+  canal: string;
+  disponivel: boolean;
+  motivo?: string;
+  contato?: { nome: string; destino: string };
+}
+
+// Texto do tooltip do ícone: canal + contato (telefone mascarado) ou o
+// motivo do bloqueio. O canal preferido avisa que o operador começa por ele.
+export function dicaDoCanal(c: CanalDisponivel, preferido?: string): string {
+  const rotulo = ROTULO_CANAL[c.canal] ?? c.canal;
+  if (!c.disponivel) return `${rotulo} — ${MOTIVO_CANAL[c.motivo ?? ''] ?? 'indisponível'}`;
+  const partes = [rotulo];
+  if (c.contato) {
+    const destino =
+      c.canal === 'ligacao' || c.canal === 'whatsapp' ? mascararTelefone(c.contato.destino) : c.contato.destino;
+    partes.push(`${c.contato.nome} · ${destino}`);
+  }
+  if (preferido === c.canal) partes.push('o operador começa por aqui');
+  return partes.join(' — ');
+}
+
 // Roteiro preenchido, lido da evidência pelo hash do plano (RF16 e RF25). Só
 // os campos tipados entram como editáveis; as perguntas são fechadas.
 export interface RoteiroLido {

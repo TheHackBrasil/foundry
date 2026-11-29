@@ -39,3 +39,32 @@ export function IconeEnvelope() {
     </svg>
   );
 }
+
+// Canal WhatsApp: balão de conversa com pontos.
+export function IconeChat() {
+  return (
+    <svg {...base}>
+      <path {...traco} d="M13.5 8a5.5 5.5 0 0 1-8.4 4.7L2.5 13.5l.9-2.5A5.5 5.5 0 1 1 13.5 8Z" />
+      <path {...traco} d="M5.8 8h.01M8 8h.01M10.2 8h.01" />
+    </svg>
+  );
+}
+
+// Canal ligação: fone de telefone.
+export function IconeTelefone() {
+  return (
+    <svg {...base}>
+      <path {...traco} d="M4 2.5c1 0 1.8 1 2 2l.4 1.6-1.4 1.2a8.5 8.5 0 0 0 3.7 3.7l1.2-1.4 1.6.4c1 .2 2 1 2 2v1.5c0 .6-.4 1-1 1A11 11 0 0 1 3 3.5c0-.6.4-1 1-1Z" />
+    </svg>
+  );
+}
+
+// Canal portal: janela de navegador com globo.
+export function IconePortal() {
+  return (
+    <svg {...base}>
+      <circle {...traco} cx="8" cy="8" r="5.5" />
+      <path {...traco} d="M2.5 8h11M8 2.5c-3.6 3.4-3.6 7.6 0 11M8 2.5c3.6 3.4 3.6 7.6 0 11" />
+    </svg>
+  );
+}
