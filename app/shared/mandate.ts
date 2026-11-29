@@ -23,6 +23,10 @@ export interface AlvoMandato {
   pedidoId: string;
   casoId: string;
   destinatario: string;
+  // Episodio explicito do efeito de negocio (identidade v2): cobranças de
+  // ciclos diferentes do mesmo caso nao se deduplicam entre si. Charset
+  // restrito porque o episodio compoe a chave canonica do efeito.
+  episodio?: string;
 }
 
 export interface EscopoMandato {
@@ -184,13 +188,16 @@ export function validarDefinicaoMandato(entrada: unknown): { ok: true; definicao
       const pedidoId = texto(a?.['pedidoId'], 1, 120);
       const casoId = texto(a?.['casoId'], 1, 140);
       const destinatario = normalizarDestinatario(a?.['destinatario']);
-      if (!pedidoId || !casoId || !destinatario) {
+      const episodioBruto = a?.['episodio'];
+      const episodio =
+        episodioBruto === undefined ? undefined : typeof episodioBruto === 'string' && /^[A-Za-z0-9._-]{1,64}$/.test(episodioBruto) ? episodioBruto : null;
+      if (!pedidoId || !casoId || !destinatario || episodio === null) {
         erros.push('alvo_invalido');
         continue;
       }
-      alvos.push({ pedidoId, casoId, destinatario });
+      alvos.push({ pedidoId, casoId, destinatario, ...(episodio !== undefined ? { episodio } : {}) });
     }
-    const chaves = new Set(alvos.map((a) => `${a.pedidoId}:${a.casoId}:solicitar_status:email_loopback`));
+    const chaves = new Set(alvos.map((a) => `${a.pedidoId}:${a.casoId}:${a.episodio ?? ''}`));
     if (chaves.size !== alvos.length) erros.push('alvos_duplicados');
     if (pedidos && casos && destinatarios) {
       for (const a of alvos) {
