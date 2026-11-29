@@ -18,6 +18,7 @@ import {
   canaisDisponiveisDoCaso,
   ESPERA_RELIGAR_MIN,
   esperaReligarMinDoSnapshot,
+  falhaDeRede,
   type CanalDoCaso,
 } from '../operador/fluxo/caso.js';
 import { configDoEnv } from './config.js';
@@ -237,9 +238,20 @@ describe('resumo do operador', () => {
       'custoPorResolucaoBrl',
       'escaladas',
       'ultimasDecisoes',
+      'escopo',
     ]) {
       expect(j[k], `campo ${k}`).not.toBeUndefined();
     }
+  });
+
+  it('declara a fronteira: so a trilha legada, mandatos fora das contagens', () => {
+    // O resumo nao integra a projecao de mandatos (MandateStore fica fora
+    // do ledger de pedidos): o payload diz o que cobre e o que exclui,
+    // com rotulo legivel para a UI mostrar a fronteira.
+    const r = calcularResumo([], '2026-02-01T00:00:00Z');
+    expect(r.escopo.cobertura).toBe('trilha_operador_legada');
+    expect(r.escopo.excluidos).toEqual(['mandatos']);
+    expect(r.escopo.rotulo.length).toBeGreaterThan(0);
   });
 });
 
@@ -647,27 +659,81 @@ describe('comprovante identificado sem leitura (PGlite)', () => {
     expect((await revisoes(store))[0]!.motivo).toBe('leitura_inconclusiva');
   });
 
-  it('sem pedido ou fora de escopo nao gera revisao: o arquivo segue o caminho normal', async () => {
+  it('marca no nome sem pedido vira revisao propria; sem marca ou fora de escopo segue o caminho normal', async () => {
     const deps = { porta: { create: async () => ({}) }, permitir: async () => false };
-    // Pedido inexistente no workspace: sem alvo, sem revisao de comprovante.
+    // Chave de 44 digitos que nao existe no workspace + marca no nome:
+    // falta de vinculo nao e falta de permissao — degrade com motivo
+    // proprio e a evidencia guardada para o humano conferir na fila.
     const s1 = await storeComPedido(`${WS}-semp`);
     const r1 = await conferirComprovante(s1, new CanalSSE(), deps, { nome: 'comprovante-99999999999999999999999999999999999999999999.pdf', buf: pdfComprovante, mimeType: 'application/pdf' });
     expect(r1.desfecho).toBe('sem_pedido');
-    expect(r1.revisaoId).toBeNull();
+    expect(r1.revisaoId).not.toBeNull();
+    const itens = await revisoes(s1);
+    expect(itens).toHaveLength(1);
+    expect(itens[0]!.motivo).toBe('comprovante_sem_pedido');
+    const p1 = itens[0]!.payload as { pedidoId?: unknown; docId?: string };
+    expect(p1.pedidoId).toBeNull();
+    expect((await s1.evidenciaComTipo(p1.docId!))?.conteudo.equals(pdfComprovante)).toBe(true);
+
+    // Sem marca e sem pedido: nao e comprovante declarado, caminho normal.
+    const s2 = await storeComPedido(`${WS}-semp2`);
+    const r2 = await conferirComprovante(s2, new CanalSSE(), deps, { nome: 'documento-123.pdf', buf: pdfComprovante, mimeType: 'application/pdf' });
+    expect(r2.desfecho).toBe('sem_pedido');
+    expect(r2.revisaoId).toBeNull();
+    expect(await revisoes(s2)).toHaveLength(0);
+
     // Pedido existe mas sem marca no nome nem contexto de entrega (caso
     // algum declarou): nao e comprovante identificado, segue o caminho
     // textual normal e nenhuma revisao de comprovante sai.
-    const s2 = await storeComPedido(`${WS}-fora`, false);
-    const r2 = await conferirComprovante(s2, new CanalSSE(), deps, { nome: 'nota-aleatoria.pdf', buf: pdfComprovante, mimeType: 'application/pdf', pedidoId: CHAVE });
-    expect(r2.desfecho).toBe('fora_de_escopo');
-    expect(r2.revisaoId).toBeNull();
-    expect(await revisoes(s2)).toHaveLength(0);
+    const s3 = await storeComPedido(`${WS}-fora`, false);
+    const r3 = await conferirComprovante(s3, new CanalSSE(), deps, { nome: 'nota-aleatoria.pdf', buf: pdfComprovante, mimeType: 'application/pdf', pedidoId: CHAVE });
+    expect(r3.desfecho).toBe('fora_de_escopo');
+    expect(r3.revisaoId).toBeNull();
+    expect(await revisoes(s3)).toHaveLength(0);
+  });
+
+  it('comprovante sem identificacao com permissao negada sai na fila sem tocar a inferencia (runner 5/5)', async () => {
+    const store = await storeComPedido(`${WS}-semp-run`, false);
+    const chamadas = { n: 0 };
+    const fetchOriginal = globalThis.fetch;
+    globalThis.fetch = async () => {
+      chamadas.n += 1;
+      return new Response('{}', { headers: { 'Content-Type': 'application/json' } });
+    };
+    try {
+      const r = await ingerir(store, new CanalSSE(), 'comprovante-sem-identificacao.pdf', pdfComprovante, {
+        visao: {
+          porta: {
+            create: async () => {
+              throw new Error('a porta nao pode ser chamada');
+            },
+          },
+          permitir: async () => false,
+        },
+      });
+      // Nenhuma chamada externa: nem visao nem parsePdf.
+      expect(chamadas.n).toBe(0);
+      expect(r.revisaoId).not.toBeNull();
+      const itens = await revisoes(store);
+      expect(itens).toHaveLength(1);
+      expect(itens[0]!.motivo).toBe('comprovante_sem_pedido');
+    } finally {
+      globalThis.fetch = fetchOriginal;
+    }
   });
 });
 
 // Espera de religar (RF6): default configuravel, so falha de rede terminal
 // e releitura de autoridade antes da nova tentativa — incerto nunca retenta.
 describe('espera de religar', () => {
+  it('invalid_destination e dado errado, nao falha transitoria de rede', () => {
+    // Destino invalido nao melhora com o tempo: segue a escada na hora.
+    expect(falhaDeRede('invalid_destination')).toBe(false);
+    expect(falhaDeRede('dial_failed')).toBe(true);
+    expect(falhaDeRede('dial_no_answer')).toBe(true);
+    expect(falhaDeRede('telephony_provider_timeout')).toBe(true);
+  });
+
   const estado = (over = {}) => ({ casoFechado: false, optout: false, declaracao: 'nenhuma' as const, ...over });
   const kill = (global = false, workspaces: string[] = []) => ({ global, workspaces });
 
@@ -887,5 +953,190 @@ describe('decidir sugestoes simultaneas (PGlite)', () => {
       expect(tid === undefined || prefs![tid]!.canalInicial).not.toBe('email');
     }
     await app.close();
+  });
+});
+
+// Revisao humana do comprovante end-to-end (RF8): a evidencia degradada e
+// conferivel pelo docId — pela rota propria e, citado na linha do tempo,
+// pela rota de evidencias do caso. A decisao grava comprovante_revisado no
+// pedido; nunca promove leitura ausente nem doc extraido.
+describe('decisao humana sobre revisao de comprovante (PGlite)', () => {
+  const WS_A = '00000000-0000-4000-8000-0000000000dd';
+  const WS_B = '00000000-0000-4000-8000-0000000000ee';
+  const pdfBuf = Buffer.from('%PDF-1.4\ncanhoto sintetico');
+  const portaNegada = { create: async () => ({ model: 'x', choices: [] }) };
+
+  async function appComItem(workspace: string, nome = `comprovante-${CHAVE}.pdf`) {
+    const { app, store } = await buildServer(await createLiteDb(), { workspacePadrao: workspace });
+    await app.ready();
+    const s = store.paraWorkspace(workspace);
+    await s.append(CHAVE, 'nfe', { fonte: 'nfe', campos: { status: 'emitida' }, dados: {} });
+    await s.append(CHAVE, 'divergencia', { campo: 'previsaoEntrega', fonteA: 'nfe', fonteB: 'cte', valorA: 'a', valorB: 'b', tipo: 'divergente' });
+    await s.append(CHAVE, 'status_declarado', { fonte: 'email_transportadora', campos: { previsaoEntrega: '2026-02-01' }, dados: {} });
+    const r = await ingerir(s, new CanalSSE(), nome, pdfBuf, {
+      visao: { porta: portaNegada, permitir: async () => false },
+    });
+    return { app, s, revisaoId: r.revisaoId };
+  }
+
+  it('aprovar registra comprovante_revisado aceito; a evidencia abre pela revisao e pela linha do tempo', async () => {
+    const { app, s, revisaoId } = await appComItem(WS_A);
+    try {
+      expect(revisaoId).not.toBeNull();
+      const item = (await s.listarRevisao()).find((i) => i.id === revisaoId)!;
+      const p = item.payload as { docId: string; casoId?: string; pedidoId?: string };
+      expect(p.pedidoId).toBe(CHAVE);
+      expect(p.casoId).toBeTruthy();
+
+      // A evidencia sai pela rota da revisao, no workspace dono.
+      const ev = await app.inject({ method: 'GET', url: `/api/revisao/${revisaoId}/evidencia` });
+      expect(ev.statusCode).toBe(200);
+      expect(ev.headers['content-type']).toBe('application/pdf');
+      expect(ev.rawPayload.equals(pdfBuf)).toBe(true);
+
+      const dec = await app.inject({ method: 'POST', url: `/api/revisao/${revisaoId}/decisao`, payload: { status: 'aprovado' } });
+      expect(dec.statusCode).toBe(200);
+      const reg = (await s.eventosDoPedido(CHAVE)).find((e) => e.tipo === 'comprovante_revisado');
+      expect(reg).toBeTruthy();
+      expect(reg!.payload['decisao']).toBe('aceito');
+      expect(reg!.payload['docId']).toBe(p.docId);
+      expect(reg!.payload['casoId']).toBe(p.casoId);
+      expect(reg!.payload['motivo']).toBe('comprovante_sem_permissao');
+      expect(reg!.payload['resultadoLeitura']).toBeUndefined(); // nao houve leitura
+      // Nenhum doc foi promovido: o pedido nao ganhou pdf nem status_declarado novo.
+      expect((await s.eventosDoPedido(CHAVE)).filter((e) => e.tipo === 'pdf')).toHaveLength(0);
+
+      // docId citado na linha do tempo do caso: a mesma evidencia abre
+      // pela rota de evidencias do caso.
+      const lt = await app.inject({ method: 'GET', url: `/api/casos/${p.casoId}/linha-tempo` });
+      const itens = (lt.json() as { itens: Array<{ tipo: string; hashes?: string[] }> }).itens;
+      expect(itens.find((i) => i.tipo === 'comprovante_revisado')?.hashes).toContain(p.docId);
+      const ev2 = await app.inject({ method: 'GET', url: `/api/casos/${p.casoId}/evidencias/${p.docId}` });
+      expect(ev2.statusCode).toBe(200);
+      expect(ev2.rawPayload.equals(pdfBuf)).toBe(true);
+
+      // Segunda decisao sobre o mesmo item: 404, nada e regravado.
+      const d2 = await app.inject({ method: 'POST', url: `/api/revisao/${revisaoId}/decisao`, payload: { status: 'descartado' } });
+      expect(d2.statusCode).toBe(404);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('descartar registra comprovante_revisado descartado no pedido', async () => {
+    const { app, s, revisaoId } = await appComItem(`${WS_A}-desc`);
+    try {
+      const dec = await app.inject({ method: 'POST', url: `/api/revisao/${revisaoId}/decisao`, payload: { status: 'descartado' } });
+      expect(dec.statusCode).toBe(200);
+      const reg = (await s.eventosDoPedido(CHAVE)).find((e) => e.tipo === 'comprovante_revisado');
+      expect(reg?.payload['decisao']).toBe('descartado');
+      const item = (await s.listarRevisao()).find((i) => i.id === revisaoId)!;
+      expect(item.status).toBe('descartado');
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('item sem pedido resolve a fila sem evento — nao ha ledger onde escrever', async () => {
+    const { app, s, revisaoId } = await appComItem(`${WS_A}-semped`, 'comprovante-sem-identificacao.pdf');
+    try {
+      expect(revisaoId).not.toBeNull();
+      const dec = await app.inject({ method: 'POST', url: `/api/revisao/${revisaoId}/decisao`, payload: { status: 'aprovado' } });
+      expect(dec.statusCode).toBe(200);
+      const item = (await s.listarRevisao()).find((i) => i.id === revisaoId)!;
+      expect(item.status).toBe('aprovado');
+      expect((await s.todosEventos()).filter((e) => e.tipo === 'comprovante_revisado')).toHaveLength(0);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('evidencia e decisao de outro workspace respondem 404', async () => {
+    const { app, store } = await buildServer(await createLiteDb(), { workspacePadrao: WS_A });
+    await app.ready();
+    try {
+      // O item nasce no workspace B: a sessao A nem ve o item na fila.
+      const sB = store.paraWorkspace(WS_B);
+      await sB.append(CHAVE, 'nfe', { fonte: 'nfe', campos: { status: 'emitida' }, dados: {} });
+      const r = await ingerir(sB, new CanalSSE(), `comprovante-${CHAVE}.pdf`, pdfBuf, {
+        visao: { porta: portaNegada, permitir: async () => false },
+      });
+      expect(r.revisaoId).not.toBeNull();
+      const ev = await app.inject({ method: 'GET', url: `/api/revisao/${r.revisaoId}/evidencia` });
+      expect(ev.statusCode).toBe(404);
+      const dec = await app.inject({ method: 'POST', url: `/api/revisao/${r.revisaoId}/decisao`, payload: { status: 'aprovado' } });
+      expect(dec.statusCode).toBe(404);
+      // O item segue pendente para o dono.
+      const item = await sB.buscarRevisao(r.revisaoId!);
+      expect(item?.['status']).toBe('pendente');
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+// Cotas de ingestao (S1): a midia e documento do envio — exigirCabe e,
+// para PDF, antesDoPdf correm antes de guardar evidencia e antes de qualquer
+// inferencia; quando o arquivo cai no parse textual a cota nao repete.
+describe('cotas de midia no ingerir (PGlite)', () => {
+  let db: Awaited<ReturnType<typeof createLiteDb>>;
+  beforeAll(async () => {
+    db = await createLiteDb();
+  });
+  const pdfBuf = Buffer.from('%PDF-1.4\ncanhoto sintetico');
+  const limitesBase = {
+    bytesPorArquivo: 1 << 20,
+    eventosPorWorkspace: 10_000,
+    documentosPorWorkspace: 10_000,
+    documentosPorEnvio: 10,
+    bytesBanco: 0,
+    workspacesComEscrita: 10,
+  };
+
+  async function storeSimples(workspace: string) {
+    const store = new LedgerStore(db, workspace, 'seed');
+    await store.init();
+    await store.append(CHAVE, 'nfe', { fonte: 'nfe', campos: { status: 'emitida' }, dados: {} });
+    return store;
+  }
+
+  it('envio sem espaco: zero chamadas a porta, nenhuma evidencia nem revisao', async () => {
+    const store = await storeSimples(`${WS}-cota0`);
+    const porta = {
+      chamadas: 0,
+      create: async () => {
+        porta.chamadas += 1;
+        return { model: 'x', choices: [] };
+      },
+    };
+    await expect(
+      ingerir(store, new CanalSSE(), `comprovante-${CHAVE}.pdf`, pdfBuf, {
+        visao: { porta, permitir: async () => true },
+        limites: { ...limitesBase, documentosPorEnvio: 0 },
+      }),
+    ).rejects.toMatchObject({ name: 'ErroRequisicao', status: 413 });
+    expect(porta.chamadas).toBe(0);
+    expect(await store.listarRevisao()).toHaveLength(0);
+  });
+
+  it('antesDoPdf roda uma unica vez quando a midia cai no parse textual', async () => {
+    const store = await storeSimples(`${WS}-cota1`);
+    let cobrancas = 0;
+    const fetchOriginal = globalThis.fetch;
+    globalThis.fetch = async () => new Response('{}', { headers: { 'Content-Type': 'application/json' } });
+    try {
+      // Sem marca e sem pedido: fora da visao, cai no case 'pdf' — a cota
+      // do PDF ja foi cobrada no bloco da midia e nao pode repetir.
+      await ingerir(store, new CanalSSE(), 'anexo-sem-marca.pdf', pdfBuf, {
+        visao: { porta: { create: async () => ({}) }, permitir: async () => false },
+        antesDoPdf: () => {
+          cobrancas += 1;
+        },
+        limites: limitesBase,
+      }).catch(() => undefined); // o parse textual pode falhar; o ponto e a cota
+      expect(cobrancas).toBe(1);
+    } finally {
+      globalThis.fetch = fetchOriginal;
+    }
   });
 });

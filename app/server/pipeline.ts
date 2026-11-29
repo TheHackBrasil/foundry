@@ -854,6 +854,13 @@ export async function aprovarRevisao(
   // A rota responde 403 antes; aqui o pipeline fecha a porta para outros usos.
   if (item['workspace_id'] !== store.workspace) return null;
   const alvo = store.paraWorkspace(String(item['workspace_id']));
+  // Item de comprovante nao carrega doc extraido (docTipo/campos/dados
+  // ausentes): o humano decidiu sobre a evidencia guardada e a consequencia
+  // e o registro comprovante_revisado — nunca doc promovido nem entrega
+  // fechada por decreto.
+  if (item['origem'] === 'comprovante') {
+    return decidirComprovanteRevisao(alvo, canal, id, 'aceito');
+  }
   const p = item['payload'] as { pedidoId?: string; docTipo: DocData['docTipo']; fonte: DocData['fonte']; campos: DocData['campos']; dados: Record<string, unknown> };
   // Item sem doc completo: ou e a planilha de layout desconhecido com
   // proposta de mapeamento (RF11/T124) ou nao tem o que aprovar (extracao
@@ -1237,7 +1244,7 @@ export type DesfechoComprovante =
   | 'escrito' // documento_lido no ledger (e entrega_conferida, quando houve declaracao)
   | 'visao_desligada' // comprovante identificado, sem porta configurada (revisao)
   | 'sem_permissao' // comprovante identificado, workspace sem permissao (revisao)
-  | 'sem_pedido' // o nome nao amarra a um pedido do workspace
+  | 'sem_pedido' // nome sem pedido resolvido: com marca de canhoto vira revisao, sem marca segue o caminho normal
   | 'fora_de_escopo' // pedido tem, mas nem marca no nome nem contexto de entrega
   | 'nao_lido'; // comprovante identificado, a visao nao leu (revisao)
 
@@ -1272,10 +1279,37 @@ export async function conferirComprovante(
     revisaoId: null,
   });
   const { nome, buf, mimeType } = entrada;
-  const pedidoId = entrada.pedidoId ?? (await pedidoDoNomeArquivo(store, nome));
-  if (!pedidoId) return vazio('sem_pedido');
-  const eventos = await store.eventosDoPedido(pedidoId);
   const docId = sha256Hex(buf);
+  const arquivo = nomeAnexoSeguro(nome);
+  // Degradado seguro: qualquer impossibilidade de leitura — ou de vinculo,
+  // quando o nome declara canhoto — guarda a evidencia e abre revisao
+  // identificada; o arquivo nao volta ao caminho textual. Sem pedido nao
+  // existe caso nem sinal: a fila basta.
+  const degradar = async (
+    desfecho: 'visao_desligada' | 'sem_permissao' | 'nao_lido' | 'sem_pedido',
+    alvo: { pedidoId: string | null; casoId?: string },
+  ): Promise<ResultadoComprovante> => {
+    await store.guardarEvidencia(docId, 'documento', buf, calcularApagarEm(deps?.agora?.() ?? Date.now()));
+    const revisaoId = await store.enfileirarRevisao('comprovante', `comprovante_${desfecho}`, {
+      pedidoId: alvo.pedidoId,
+      ...(alvo.casoId ? { casoId: alvo.casoId } : {}),
+      docId,
+      arquivo,
+      mimeType,
+      motivo: desfecho,
+    });
+    if (alvo.pedidoId) avisarOperador({ workspaceId: store.workspace, pedidoId: alvo.pedidoId, revisaoId, fonte: 'comprovante' });
+    return { desfecho, pedidoId: alvo.pedidoId, eventos: [], revisaoId };
+  };
+  const pedidoId = entrada.pedidoId ?? (await pedidoDoNomeArquivo(store, nome));
+  if (!pedidoId) {
+    // Marca de canhoto no nome ja declara a intencao: falta de vinculo nao
+    // e falta de permissao — degrade com motivo proprio em vez de liberar
+    // a inferencia textual do PDF (runner: nenhuma chamada externa).
+    if (marcaComprovante(nome)) return degradar('sem_pedido', { pedidoId: null });
+    return vazio('sem_pedido');
+  }
+  const eventos = await store.eventosDoPedido(pedidoId);
   const lidoJa = eventos.some((e) => e.tipo === 'documento_lido' && (e.payload as { docId?: unknown }).docId === docId);
   const { caso, declaracao } = casoDoComprovante(eventos);
   const conferidaJa =
@@ -1294,26 +1328,13 @@ export async function conferirComprovante(
   // Identificado como comprovante: qualquer impossibilidade de leitura e
   // degradado seguro — evidencia guardada, revisao identificada e sinal ao
   // operador. O arquivo nao volta ao caminho textual.
-  const arquivo = nomeAnexoSeguro(nome);
-  const degradar = async (desfecho: 'visao_desligada' | 'sem_permissao' | 'nao_lido'): Promise<ResultadoComprovante> => {
-    await store.guardarEvidencia(docId, 'documento', buf, calcularApagarEm(deps?.agora?.() ?? Date.now()));
-    const revisaoId = await store.enfileirarRevisao('comprovante', `comprovante_${desfecho}`, {
-      pedidoId,
-      ...(caso ? { casoId: caso.id } : {}),
-      docId,
-      arquivo,
-      mimeType,
-      motivo: desfecho,
-    });
-    avisarOperador({ workspaceId: store.workspace, pedidoId, revisaoId, fonte: 'comprovante' });
-    return { desfecho, pedidoId, eventos: [], revisaoId };
-  };
-  if (!deps?.porta) return degradar('visao_desligada');
+  const alvo = { pedidoId, ...(caso ? { casoId: caso.id } : {}) };
+  if (!deps?.porta) return degradar('visao_desligada', alvo);
   // Permissao executavel por workspace, relida a cada chamada: sem ela a
   // midia nao sai para a inferencia nem por outro caminho.
-  if (!deps.permitir || !(await deps.permitir(store.workspace))) return degradar('sem_permissao');
+  if (!deps.permitir || !(await deps.permitir(store.workspace))) return degradar('sem_permissao', alvo);
   const leitura = await lerComprovante(deps.porta, { mimeType, bytes: buf, nomeArquivo: nome }, { modelo: deps.modelo });
-  if (!leitura) return degradar('nao_lido');
+  if (!leitura) return degradar('nao_lido', alvo);
 
   // O arquivo fica em evidencias por (workspace, hash), com retencao; so o
   // hash entra nos eventos.
@@ -1421,6 +1442,48 @@ async function aprovarComMapeamento(
   return r;
 }
 
+// Decisao humana sobre o item de revisao do comprovante (spec 0032, RF8):
+// consequencia explicita e honesta — o ledger do pedido registra o veredito
+// (comprovante_revisado) com o hash da evidencia que o humano conferiu, o
+// motivo original e, quando houve leitura, o resultado dela. Aceitar nao
+// promove leitura ausente nem fecha a entrega como validada; descartar
+// fica igualmente registrado. Item sem pedido (comprovante_sem_pedido)
+// resolve a fila sem evento: nao existe ledger de pedido onde escrever.
+export async function decidirComprovanteRevisao(
+  store: LedgerStore,
+  canal: CanalSSE,
+  id: number,
+  decisao: 'aceito' | 'descartado',
+): Promise<Evento[] | null> {
+  const item = await store.buscarRevisao(id);
+  if (!item || item['status'] !== 'pendente' || item['origem'] !== 'comprovante') return null;
+  // Mesma porta do aprovarRevisao: so o workspace dono do item decide.
+  if (item['workspace_id'] !== store.workspace) return null;
+  const p = item['payload'] as { pedidoId?: unknown; casoId?: unknown; docId?: unknown } | undefined;
+  const pedidoId = typeof p?.pedidoId === 'string' ? p.pedidoId : null;
+  const docId = typeof p?.docId === 'string' ? p.docId : null;
+  const motivo = String(item['motivo'] ?? '');
+  const resultadoLeitura = motivo === 'documento_diverge' ? 'diverge' : motivo === 'leitura_inconclusiva' ? 'inconclusiva' : null;
+  const r = await store.transaction(async (tx) => {
+    // Mesma ordem do aprovarRevisao: o lock do pedido vem antes da decisao.
+    if (pedidoId) await tx.travarPedido(pedidoId);
+    if (!(await tx.resolverRevisao(id, decisao === 'aceito' ? 'aprovado' : 'descartado'))) return null;
+    if (!pedidoId || !docId) return [];
+    const ev = await tx.append(pedidoId, 'comprovante_revisado', {
+      docId,
+      revisaoId: id,
+      ...(typeof p?.casoId === 'string' ? { casoId: p.casoId } : {}),
+      motivo,
+      decisao,
+      ...(resultadoLeitura ? { resultadoLeitura } : {}),
+    });
+    return [ev];
+  });
+  if (r === null) return null;
+  for (const ev of r) canal.evento(ev, store.workspace);
+  return r;
+}
+
 // Limites da demo publica (rota /api/ingest). Seed e IMAP chamam sem opcoes.
 export interface OpcoesIngest {
   limites?: Limites;
@@ -1496,12 +1559,25 @@ export async function ingerir(
     // sempre atras da permissao por workspace. A identificacao do comprovante
     // e deterministica e roda mesmo com a visao desligada (visao: null): o
     // arquivo so volta ao caminho normal quando nao era comprovante
-    // identificado (sem pedido ou fora de escopo); identificado e sem leitura
-    // (visao desligada, sem permissao, nao lido) ja saiu com revisao — nunca
+    // identificado (sem pedido e sem marca no nome, ou fora de escopo);
+    // identificado e sem leitura (visao desligada, sem permissao, nao lido)
+    // ou com marca mas sem pedido resolvido ja saiu com revisao — nunca
     // cai no parsePdf nem em fetch externo.
     let tentativaComprovante: ResultadoComprovante | null = null;
     const midia = mimeDeArquivo(nomeArq, buf);
+    // Cotas antes de qualquer armazenamento ou inferencia (S1): a midia e
+    // um documento do envio e o PDF cobra a chamada externa uma unica vez.
+    // As flags impedem a segunda cobranca quando o arquivo cai no switch
+    // abaixo (sem pedido ou fora de escopo).
+    let arquivoContado = false;
+    let pdfContado = false;
     if (midia !== null) {
+      exigirCabe(1);
+      arquivoContado = true;
+      if (midia === 'application/pdf') {
+        opcoes.antesDoPdf?.();
+        pdfContado = true;
+      }
       tentativaComprovante = await conferirComprovante(store, canal, visaoDeps, { nome: nomeArq, buf, mimeType: midia });
       if (tentativaComprovante.desfecho === 'escrito' || tentativaComprovante.revisaoId !== null) {
         docs += 1;
@@ -1583,8 +1659,10 @@ export async function ingerir(
         break;
       }
       case 'pdf': {
-        exigirCabe(1);
-        opcoes.antesDoPdf?.();
+        // Midia que caiu aqui ja cobrou arquivo e PDF no bloco de cima —
+        // sem isso o mesmo envio pagaria a cota duas vezes.
+        if (!arquivoContado) exigirCabe(1);
+        if (!pdfContado) opcoes.antesDoPdf?.();
         const r = await parsePdf(buf);
         if (r.doc) await processar(r.doc);
         if (r.revisao) {

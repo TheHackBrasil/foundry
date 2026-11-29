@@ -272,9 +272,11 @@ export const NOME_FLUXO_CASO = 'fluxoCaso';
 // configurado (default ESPERA_RELIGAR_MIN) registrado no evento e tenta o
 // mesmo degrau uma vez; a segunda falha segue a escada normal. So vale no
 // degrau ligacao e so para falha terminal comprovada — resultado incerto
-// nunca retenta.
+// nunca retenta. 'invalid_destination' fica fora de proposito: numero
+// invalido e dado errado (falha definitiva), nao avaria transitoria de
+// rede — segue a escada na hora, sem espera nem retentativa.
 export const ESPERA_RELIGAR_MIN = 5;
-const FALHAS_REDE_LIGACAO = ['invalid_destination', 'dial_failed', 'dial_busy', 'dial_no_answer', 'sip_routing_error'];
+const FALHAS_REDE_LIGACAO = ['dial_failed', 'dial_busy', 'dial_no_answer', 'sip_routing_error'];
 
 export function falhaDeRede(motivo: string): boolean {
   return (
@@ -292,8 +294,10 @@ export function esperaReligarMinDoSnapshot(valor: number | undefined): number {
 // Releitura da autoridade depois da espera (RF6): a espera nao congela o
 // mundo — caso fechado ou opt-out encerram, kill switch (pausa/revogacao)
 // barra como politica. So 'retry' segue para a nova tentativa, que de
-// qualquer forma rele mandato (plano), contadores e destinos no passo do
-// efeito. Em duvida nunca retenta.
+// qualquer forma rele plano aprovado, contadores e destinos no passo do
+// efeito. Escopo declarado: a fronteira deste fluxo e kill switch mais
+// estado do caso; mandatos do MandateStore (spec 0024) tem fluxo proprio
+// e nao passam por esta releitura. Em duvida nunca retenta.
 export function autoridadeParaReligar(o: {
   killSwitch: EstadoKillSwitch;
   estado: EstadoCasoFluxo;
@@ -718,9 +722,10 @@ export function registrarFluxoCaso(portas: PortasFluxo): FluxoCaso {
               },
             },
           ]);
-          // O acordar so antecipa a espera: ao voltar, a autoridade e
-          // relida — mandato, pausa, revogacao e orcamento nao ficam
-          // congelados durante a espera.
+          // O acordar so antecipa a espera: ao voltar, kill switch e caso
+          // sao relidos aqui; plano aprovado, contadores e destinos sao
+          // relidos de novo no passo do efeito — nada fica congelado
+          // durante a espera.
           await DBOS.recv<unknown>(TOPICO_ACORDAR, { timeoutSeconds: esperaMin * 60 });
           const autoridade = await DBOS.runStep(
             async () =>

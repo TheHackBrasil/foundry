@@ -46,8 +46,26 @@ export interface EscaladaResumo {
   ts: string;
 }
 
+// Fronteira declarada da projecao (contrato secao 7): o resumo cobre so a
+// trilha do operador legado — os TIPOS_RESUMO do ledger de pedidos. Os
+// efeitos dos mandatos autonomos (spec 0024) vivem no MandateStore, fora
+// deste ledger, e nao entram nestas contagens. A UI rotula a fronteira
+// com `rotulo` em vez de somar os dois mundos ou fingir cobertura total.
+export interface EscopoResumo {
+  cobertura: 'trilha_operador_legada';
+  excluidos: readonly ['mandatos'];
+  rotulo: string;
+}
+
+export const ESCOPO_RESUMO: EscopoResumo = {
+  cobertura: 'trilha_operador_legada',
+  excluidos: ['mandatos'],
+  rotulo: 'Cobrança tradicional do período; decisões e efeitos de mandato ficam fora destas contagens.',
+};
+
 export interface ResumoOperador {
   desde: string;
+  escopo: EscopoResumo;
   casosAssumidos: number;
   decisoes: number;
   emails: number;
@@ -74,6 +92,7 @@ const numero = (v: unknown): number | undefined => (typeof v === 'number' && Num
 export function calcularResumo(eventos: readonly Evento[], desde: string): ResumoOperador {
   const r: ResumoOperador = {
     desde,
+    escopo: ESCOPO_RESUMO,
     casosAssumidos: 0,
     decisoes: 0,
     emails: 0,

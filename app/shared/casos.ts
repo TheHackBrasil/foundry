@@ -538,9 +538,11 @@ const CATEGORIA_OPERADOR: Partial<Record<Evento['tipo'], CategoriaLinhaTempo>> =
   contato_falhou: 'tentativa',
   ligacao_concluida: 'evidencia',
   // Spec 0032: leitura e conferencia do comprovante sao evidencia do caso;
-  // a decisao registrada do fluxo e ato do operador.
+  // a decisao registrada do fluxo e ato do operador. O veredito humano da
+  // revisao (comprovante_revisado) aponta para a mesma evidencia.
   documento_lido: 'evidencia',
   entrega_conferida: 'evidencia',
+  comprovante_revisado: 'evidencia',
   operador_decidiu: 'operador',
 };
 
@@ -627,7 +629,9 @@ export function linhaDoTempoCaso(eventos: readonly Evento[], casoId: string): It
           (idExterno !== undefined && idsExternos.has(idExterno)) ||
           (planoId === undefined && chave === undefined && idExterno === undefined && assumido === casoId);
     if (!ligado) continue;
-    const hs = hashesDe(p.hashAudio, p.hashTranscricao, p.hashRoteiro, p.emlHash);
+    // docId e o hash do comprovante lido/conferido/revisado (spec 0032):
+    // citado na linha do tempo, o arquivo abre pela rota de evidencias.
+    const hs = hashesDe(p.hashAudio, p.hashTranscricao, p.hashRoteiro, p.emlHash, (p as Record<string, unknown>)['docId']);
     out.push({
       ...base,
       categoria,

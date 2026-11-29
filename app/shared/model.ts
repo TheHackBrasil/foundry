@@ -75,9 +75,13 @@ export type TipoEvento =
   // Integracao Gui (spec 0032): leitura de comprovante por visao, confronto
   // com a declaracao e decisao registrada do fluxo (RF3, RF6). Mesma regra
   // de sigilo do operador: so ids, codigos e hashes no payload.
+  // comprovante_revisado e o veredito humano sobre o item de revisao do
+  // comprovante: registra a decisao com o hash da evidencia — nunca
+  // promove leitura ausente nem fecha a entrega como validada.
   | 'documento_lido'
   | 'entrega_conferida'
   | 'operador_decidiu'
+  | 'comprovante_revisado'
   // Valor operacional (spec 0020): decisoes, ciencia/conclusao de acoes e
   // evidencia documental entram na trilha append-only do caso.
   | 'decisao_registrada'
@@ -125,6 +129,7 @@ export const TIPOS_OPERADOR = [
   'documento_lido',
   'entrega_conferida',
   'operador_decidiu',
+  'comprovante_revisado',
 ] as const satisfies readonly TipoEvento[];
 
 // Todas as fontes que um pedido pode declarar ('manual' so aparece como

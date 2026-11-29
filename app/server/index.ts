@@ -55,7 +55,7 @@ import {
   type ResultadoExecucao,
 } from './mandatos.js';
 import { notificarTarefa } from './nvoip.js';
-import { ErroParser, aprovarRevisao, avisarOperador, ingerir, ouvirSinaisOperador, responderImap } from './pipeline.js';
+import { ErroParser, aprovarRevisao, avisarOperador, decidirComprovanteRevisao, ingerir, ouvirSinaisOperador, responderImap } from './pipeline.js';
 import { assuntoECorpo, configCobrancaDoEnv, dentroDaJanela, enviarCobranca } from './cobranca.js';
 import { DemoService, registrarRotasDemo } from './demo.js';
 import { DemoStore } from './demo-store.js';
@@ -64,6 +64,7 @@ import { assumirCasosPendentes, configOperadorDoEnv, registrarOperador, type Alv
 import { criarCanalEmail } from '../operador/canais/email.js';
 import { criarClienteEstruturadoDoEnv } from '../operador/agente/claude.js';
 import { extrairDeclaracaoEmail } from '../operador/agente/extracao.js';
+import { MIMES_COMPROVANTE } from '../operador/agente/visao-comprovante.js';
 import { ConfigBackoffice, registrarRotasBackoffice } from './backoffice.js';
 import { portaEvidenciasDoStore, portasDoServidor, portasWebhookDoStore } from './portas-operador.js';
 import type { PortasFluxo } from '../operador/fluxo/caso.js';
@@ -1375,7 +1376,14 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
         if (eventos === null) return reply.code(404).send({ erro: 'item não encontrado ou já decidido' });
         return { ok: true, eventos: eventos.length };
       }
-      if (!(await s.resolverRevisao(id, 'descartado'))) {
+      // Item de comprovante: descarte segue a decisao propria, que registra
+      // comprovante_revisado no pedido quando ha vinculo — o item nao tem
+      // doc para promover nem descartar.
+      const decidido =
+        item['origem'] === 'comprovante'
+          ? (await decidirComprovanteRevisao(s, canal, id, 'descartado')) !== null
+          : await s.resolverRevisao(id, 'descartado');
+      if (!decidido) {
         return reply.code(404).send({ erro: 'item não encontrado ou já decidido' });
       }
       // RF6 (spec 0019): a rejeicao acorda o operador como resposta nao
@@ -1393,6 +1401,30 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
       return { ok: true };
     },
   );
+
+  // Evidencia do item de revisao (spec 0032, RF8): o humano so decide o
+  // comprovante conferindo o arquivo — o blob sai pelo docId do payload,
+  // lido no workspace dono do item. Item alheio ou da seed responde 404,
+  // a mesma porta da decisao; a moldura repete a rota de evidencias do caso.
+  app.get<{ Params: { id: string } }>('/api/revisao/:id/evidencia', async (req, reply) => {
+    if (!/^\d+$/.test(req.params.id)) return reply.code(400).send({ erro: 'id deve ser inteiro' });
+    const s = store.paraWorkspace(req.workspace);
+    const item = await s.buscarRevisao(Number(req.params.id));
+    const docId = (item?.['payload'] as { docId?: unknown } | undefined)?.['docId'];
+    if (!item || item['workspace_id'] !== req.workspace || typeof docId !== 'string' || !/^[0-9a-f]{64}$/.test(docId)) {
+      return reply.code(404).send({ erro: 'evidência não encontrada' });
+    }
+    const ev = await s.evidenciaComTipo(docId);
+    if (!ev) return reply.code(404).send({ erro: 'evidência não encontrada' });
+    const mime = (item['payload'] as { mimeType?: unknown } | undefined)?.['mimeType'];
+    const tipo = typeof mime === 'string' && (MIMES_COMPROVANTE as readonly string[]).includes(mime) ? mime : 'application/octet-stream';
+    return reply
+      .header('content-type', tipo)
+      .header('cache-control', 'private, no-store')
+      .header('content-security-policy', "default-src 'none'; sandbox")
+      .header('x-evidencia-tipo', ev.tipo)
+      .send(ev.conteudo);
+  });
 
   // --- Casos de excecao e metricas (spec 0011) ---
 
