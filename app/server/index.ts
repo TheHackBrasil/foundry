@@ -747,6 +747,99 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
       operacaoId?: unknown;
     };
   }>('/api/notificar', { config: limiteEscrita }, async (req, reply) => {
+    // Modo mandatado (spec 0024, RF7/RF8/RF16): so existe quando o corpo traz
+    // o objeto mandato. Nenhum campo e inferido de cartao, cookie ou texto; a
+    // rota nunca cria nem aprova mandato. Neste modo a ordem segue o executor
+    // de mandatos e notificarTarefa jamais e chamada. A fronteira de modo vem
+    // antes de qualquer validacao de dominio: sem executor duravel a recusa e
+    // 503 sem intencao nem efeito, seja qual for o conteudo do corpo.
+    const mandatoBruto = (req.body as Record<string, unknown> | undefined)?.['mandato'];
+    if (mandatoBruto !== undefined) {
+      if (fluxoMandatosDaLideranca() === null && !fallbackLocalMandatos) {
+        return reply.code(503).send({ erro: 'executor durável indisponível no momento', codigo: 'sem_executor', modo: 'mandato' });
+      }
+      const m = typeof mandatoBruto === 'object' && mandatoBruto !== null && !Array.isArray(mandatoBruto) ? (mandatoBruto as Record<string, unknown>) : null;
+      const mandatoId = typeof m?.['id'] === 'string' ? (m['id'] as string).trim() : '';
+      const mandatoVersao = m?.['versao'];
+      const mandatoCasoId = typeof m?.['casoId'] === 'string' ? (m['casoId'] as string).trim() : '';
+      const mandatoDestinatario = typeof m?.['destinatario'] === 'string' ? (m['destinatario'] as string).trim().toLowerCase() : '';
+      const mandatoEpisodio = m?.['episodio'];
+      if (!m || !mandatoId || !Number.isInteger(mandatoVersao) || !mandatoCasoId || !mandatoDestinatario) {
+        return reply.code(400).send({ erro: 'modo mandatado exige mandato completo: id, versao, casoId e destinatario', codigo: 'mandato_parcial' });
+      }
+      const pedidoIdMandatadoBruto = req.body?.pedidoId;
+      if (typeof pedidoIdMandatadoBruto !== 'string' || !pedidoIdMandatadoBruto.trim()) {
+        return reply.code(400).send({ erro: 'pedidoId obrigatório', codigo: 'pedido_invalido' });
+      }
+      const pedidoIdMandatado = pedidoIdMandatadoBruto.trim();
+      if (mandatoEpisodio !== undefined && (typeof mandatoEpisodio !== 'string' || !/^[A-Za-z0-9._-]{1,64}$/.test(mandatoEpisodio))) {
+        return reply.code(400).send({ erro: 'episodio inválido', codigo: 'episodio_invalido' });
+      }
+      // Corpos mistos nao executam: campos do fluxo legado ou de outra acao e
+      // canal sao recusados explicitamente em vez de ignorados. operacaoId e
+      // chave do fluxo legado; no modo mandatado a operacao e deterministica
+      // por mandato, efeito e tentativa, entao o campo e proibido.
+      if (req.body?.operacaoId !== undefined) {
+        return reply.code(400).send({ erro: 'operacaoId não existe no modo mandatado; a operação é determinística no servidor', codigo: 'operacao_proibida_modo_mandato' });
+      }
+      if (req.body?.mensagem !== undefined) {
+        return reply.code(422).send({ erro: 'mensagem editada não existe no modo mandatado; use o fluxo legado sem o objeto mandato', codigo: 'mensagem_proibida_modo_mandato' });
+      }
+      const acaoBruta = (req.body as Record<string, unknown>)['acao'];
+      const canalBruto = (req.body as Record<string, unknown>)['canal'];
+      if (acaoBruta !== undefined && acaoBruta !== 'solicitar_status') {
+        return reply.code(400).send({ erro: 'acao divergente do par executável mandatado', codigo: 'acao_divergente_modo_mandato' });
+      }
+      if (canalBruto !== undefined && canalBruto !== 'email_loopback') {
+        return reply.code(400).send({ erro: 'canal divergente do par executável mandatado', codigo: 'canal_divergente_modo_mandato' });
+      }
+      if (req.body?.parte !== 'transportadora') {
+        return reply.code(400).send({ erro: 'parte precisa ser transportadora no modo mandatado', codigo: 'parte_invalida_modo_mandato' });
+      }
+      if (!destinatarioLocalControlado(mandatoDestinatario)) {
+        return reply.code(400).send({ erro: 'destinatario fora dos domínios sintéticos controlados', codigo: 'destinatario_nao_sintetico' });
+      }
+      exigirGravavel(req.workspace, 'enviar notificações sob mandato');
+      const scopedMandatos = mandateStore.paraWorkspace(req.workspace);
+      const mandato = await scopedMandatos.obter(mandatoId);
+      if (!mandato) {
+        return reply.code(404).send({ erro: 'mandato não encontrado', codigo: 'mandato_inexistente', modo: 'mandato' });
+      }
+      if (mandato.versao !== (mandatoVersao as number)) {
+        return reply.code(409).send({ erro: 'mandato mudou depois da leitura; recarregue antes de ordenar', codigo: 'mandato_versao_divergente', versaoAtual: mandato.versao, modo: 'mandato' });
+      }
+      const custoMandatado = custoAutoritativoBrl('solicitar_status', 'email_loopback');
+      if (custoMandatado === null) return reply.code(500).send({ erro: 'tabela autoritativa de custo incompleta' });
+      const ordemMandatada: OrdemEfeitoMandato = {
+        acao: 'solicitar_status',
+        canal: 'email_loopback',
+        pedidoId: pedidoIdMandatado,
+        casoId: mandatoCasoId,
+        destinatario: mandatoDestinatario,
+        ...(typeof mandatoEpisodio === 'string' ? { episodio: mandatoEpisodio } : {}),
+        custoEstimadoBrl: custoMandatado,
+        tentativa: 1,
+      };
+      // Precondicao operacional minima do recorte loopback: destinatario fora
+      // do dominio sintetico nunca executa, mesmo que a tupla esteja no mandato.
+      const executorMandatado = new EffectExecutorMandato(scopedMandatos, {}, {
+        precondicoes: async (o) => (destinatarioLocalControlado(o.destinatario) ? null : 'destinatario_nao_sintetico'),
+      });
+      const resultadoMandatado = await executorMandatado.processarOrdem(mandatoId, ordemMandatada);
+      const baseMandatada = {
+        modo: 'mandato' as const,
+        pedidoId: pedidoIdMandatado,
+        operacaoId: resultadoMandatado.operacaoId,
+        efeitoKey: resultadoMandatado.efeitoKey,
+        resultado: resultadoMandatado.tipo,
+        ...(resultadoMandatado.decisao ? { decisao: { tipo: resultadoMandatado.decisao.tipo, motivos: resultadoMandatado.decisao.motivos } } : {}),
+        ...(resultadoMandatado.intencao ? { intencao: { estado: resultadoMandatado.intencao.estado, tentativa: resultadoMandatado.intencao.tentativa, idExterno: resultadoMandatado.intencao.idExterno } } : {}),
+      };
+      if (resultadoMandatado.tipo === 'bloqueada') return reply.code(403).send(baseMandatada);
+      if (resultadoMandatado.tipo === 'ampliacao_proposta') return reply.code(409).send(baseMandatada);
+      return reply.send(baseMandatada);
+    }
+
     const pedidoIdBruto = req.body?.pedidoId;
     const parteBruta = req.body?.parte;
     const campoBruto = req.body?.campo;
@@ -795,80 +888,6 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
     const campo = campoBruto as CampoVigiado | undefined;
     const versao = versaoBruta as number | undefined;
     const operacaoIdInformado = operacaoBruta as string | undefined;
-
-    // Modo mandatado (spec 0024, RF7/RF8/RF16): so existe quando o corpo traz
-    // o objeto mandato completo. Nenhum campo e inferido de cartao, cookie ou
-    // texto; a rota nunca cria nem aprova mandato. Neste modo a ordem segue o
-    // executor de mandatos e notificarTarefa jamais e chamada.
-    const mandatoBruto = (req.body as Record<string, unknown> | undefined)?.['mandato'];
-    if (mandatoBruto !== undefined) {
-      const m = typeof mandatoBruto === 'object' && mandatoBruto !== null && !Array.isArray(mandatoBruto) ? (mandatoBruto as Record<string, unknown>) : null;
-      const mandatoId = typeof m?.['id'] === 'string' ? (m['id'] as string).trim() : '';
-      const mandatoVersao = m?.['versao'];
-      const mandatoCasoId = typeof m?.['casoId'] === 'string' ? (m['casoId'] as string).trim() : '';
-      const mandatoDestinatario = typeof m?.['destinatario'] === 'string' ? (m['destinatario'] as string).trim().toLowerCase() : '';
-      const mandatoEpisodio = m?.['episodio'];
-      if (!m || !mandatoId || !Number.isInteger(mandatoVersao) || !mandatoCasoId || !mandatoDestinatario) {
-        return reply.code(400).send({ erro: 'modo mandatado exige mandato completo: id, versao, casoId e destinatario', codigo: 'mandato_parcial' });
-      }
-      if (mandatoEpisodio !== undefined && (typeof mandatoEpisodio !== 'string' || !/^[A-Za-z0-9._-]{1,64}$/.test(mandatoEpisodio))) {
-        return reply.code(400).send({ erro: 'episodio inválido', codigo: 'episodio_invalido' });
-      }
-      // Edicao humana de conteudo e recurso do fluxo legado: no modo mandatado
-      // a intencao carrega somente template deterministico (RF9), entao um corpo
-      // com mensagem e recusado antes de qualquer intencao ou efeito.
-      if (mensagem !== undefined) {
-        return reply.code(422).send({ erro: 'mensagem editada não existe no modo mandatado; use o fluxo legado sem o objeto mandato', codigo: 'mensagem_proibida_modo_mandato' });
-      }
-      if (parte !== 'transportadora') {
-        return reply.code(400).send({ erro: 'parte precisa ser transportadora no modo mandatado', codigo: 'parte_invalida_modo_mandato' });
-      }
-      if (!destinatarioLocalControlado(mandatoDestinatario)) {
-        return reply.code(400).send({ erro: 'destinatario fora dos domínios sintéticos controlados', codigo: 'destinatario_nao_sintetico' });
-      }
-      if (fluxoMandatosDaLideranca() === null && !fallbackLocalMandatos) {
-        return reply.code(503).send({ erro: 'executor durável indisponível no momento', codigo: 'sem_executor', modo: 'mandato' });
-      }
-      exigirGravavel(req.workspace, 'enviar notificações sob mandato');
-      const scopedMandatos = mandateStore.paraWorkspace(req.workspace);
-      const mandato = await scopedMandatos.obter(mandatoId);
-      if (!mandato) {
-        return reply.code(404).send({ erro: 'mandato não encontrado', codigo: 'mandato_inexistente', modo: 'mandato' });
-      }
-      if (mandato.versao !== (mandatoVersao as number)) {
-        return reply.code(409).send({ erro: 'mandato mudou depois da leitura; recarregue antes de ordenar', codigo: 'mandato_versao_divergente', versaoAtual: mandato.versao, modo: 'mandato' });
-      }
-      const custoMandatado = custoAutoritativoBrl('solicitar_status', 'email_loopback');
-      if (custoMandatado === null) return reply.code(500).send({ erro: 'tabela autoritativa de custo incompleta' });
-      const ordemMandatada: OrdemEfeitoMandato = {
-        acao: 'solicitar_status',
-        canal: 'email_loopback',
-        pedidoId,
-        casoId: mandatoCasoId,
-        destinatario: mandatoDestinatario,
-        ...(typeof mandatoEpisodio === 'string' ? { episodio: mandatoEpisodio } : {}),
-        custoEstimadoBrl: custoMandatado,
-        tentativa: 1,
-      };
-      // Precondicao operacional minima do recorte loopback: destinatario fora
-      // do dominio sintetico nunca executa, mesmo que a tupla esteja no mandato.
-      const executorMandatado = new EffectExecutorMandato(scopedMandatos, {}, {
-        precondicoes: async (o) => (destinatarioLocalControlado(o.destinatario) ? null : 'destinatario_nao_sintetico'),
-      });
-      const resultadoMandatado = await executorMandatado.processarOrdem(mandatoId, ordemMandatada, operacaoIdInformado);
-      const baseMandatada = {
-        modo: 'mandato' as const,
-        pedidoId,
-        operacaoId: resultadoMandatado.operacaoId,
-        efeitoKey: resultadoMandatado.efeitoKey,
-        resultado: resultadoMandatado.tipo,
-        ...(resultadoMandatado.decisao ? { decisao: { tipo: resultadoMandatado.decisao.tipo, motivos: resultadoMandatado.decisao.motivos } } : {}),
-        ...(resultadoMandatado.intencao ? { intencao: { estado: resultadoMandatado.intencao.estado, tentativa: resultadoMandatado.intencao.tentativa, idExterno: resultadoMandatado.intencao.idExterno } } : {}),
-      };
-      if (resultadoMandatado.tipo === 'bloqueada') return reply.code(403).send(baseMandatada);
-      if (resultadoMandatado.tipo === 'ampliacao_proposta') return reply.code(409).send(baseMandatada);
-      return reply.send(baseMandatada);
-    }
 
     exigirGravavel(req.workspace, 'enviar notificações');
     const s = await storeDoPedido(store.paraWorkspace(req.workspace), pedidoId);

@@ -57,6 +57,14 @@ function ordemValidaHttp(v: unknown): { ordem: OrdemEfeitoMandato } | { erro: st
     if (typeof o['custoEstimadoBrl'] !== 'number' || !Number.isFinite(o['custoEstimadoBrl'])) return null;
     if (Math.round(o['custoEstimadoBrl'] * 100) !== Math.round(custoTabela * 100)) return { erro: 'custo_divergente' };
   }
+  // Episodio da identidade v2: preservado quando presente e validado no
+  // mesmo charset do schema. Campo invalido e recusa explicita, nunca
+  // descarte silencioso, porque a tupla autorizada depende dele.
+  let episodio: string | undefined;
+  if (o['episodio'] !== undefined) {
+    if (typeof o['episodio'] !== 'string' || !/^[A-Za-z0-9._-]{1,64}$/.test(o['episodio'])) return { erro: 'episodio_invalido' };
+    episodio = o['episodio'];
+  }
   return {
     ordem: {
       acao: 'solicitar_status',
@@ -64,6 +72,7 @@ function ordemValidaHttp(v: unknown): { ordem: OrdemEfeitoMandato } | { erro: st
       pedidoId: o['pedidoId'],
       casoId: o['casoId'],
       destinatario: o['destinatario'].toLowerCase(),
+      ...(episodio !== undefined ? { episodio } : {}),
       custoEstimadoBrl: custoTabela,
       tentativa: 1,
     },
@@ -222,7 +231,8 @@ export function registrarRotasMandatos(app: FastifyInstance, o: OpcoesRotasManda
       const validada = ordemValidaHttp(req.body?.ordem);
       if (!validada) throw new Recusa(400, 'ordem inválida', 'ordem_invalida');
       if ('erro' in validada) {
-        throw new Recusa(400, 'O custo é definido no servidor por ação e canal; o valor informado diverge do autoritativo.', validada.erro);
+        const mensagem = validada.erro === 'episodio_invalido' ? 'episodio inválido; use [A-Za-z0-9._-] de 1 a 64 caracteres' : 'O custo é definido no servidor por ação e canal; o valor informado diverge do autoritativo.';
+        throw new Recusa(400, mensagem, validada.erro);
       }
       const resultado = await executorDoReq(req).processarOrdem(req.params.id, validada.ordem);
       return { resultado, detalhe: await detalhe(storeDoReq(req), req.params.id) };
