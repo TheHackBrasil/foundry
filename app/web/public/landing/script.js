@@ -214,6 +214,16 @@
       document.body.classList.add("audit-zone");
     }
 
+    const auditClose = auditPanel.querySelector(".audit-close");
+    if (auditClose) {
+      auditClose.addEventListener("click", () => {
+        if (auditToggle.getAttribute("aria-pressed") === "true") {
+          setAuditMode(false);
+          auditToggle.focus();
+        }
+      });
+    }
+
     document.addEventListener("keydown", (event) => {
       if (event.key !== "Escape" || auditToggle.getAttribute("aria-pressed") !== "true") return;
       const active = document.activeElement;

@@ -190,20 +190,25 @@
     <svg class="od-icon" aria-hidden="true"><use href="#i-audit"/></svg><span>Ler como auditor</span>
   </button>
   <aside class="audit-panel" id="audit-panel" aria-labelledby="audit-panel-title" hidden>
-    <h2 id="audit-panel-title">Esta página separa evidência, cenário e visão.</h2>
+    <div class="audit-panel-meta">
+      <div class="audit-panel-top">
+        <h2 id="audit-panel-title">Esta página separa evidência, cenário e visão.</h2>
+        <button class="audit-close" type="button" aria-label="Fechar painel do modo auditor">Fechar</button>
+      </div>
+      <ol class="audit-chain" aria-label="Cadeia de execução de uma exceção">
+        <li>Detectar</li>
+        <li>Confirmar</li>
+        <li>Comunicar</li>
+        <li>Coordenar</li>
+        <li>Registrar</li>
+      </ol>
+      <p class="audit-panel-note">Cadeia ilustrada no cenário Krona. Não é certificação independente.</p>
+    </div>
     <div class="audit-current" aria-live="polite">
       <p class="mono">ETIQUETA SELECIONADA</p>
       <strong id="audit-current-title">Selecione uma etiqueta para ver o que é dado real, ilustração ou hipótese.</strong>
       <p id="audit-current-body">A explicação aparece aqui, sem sair da leitura.</p>
     </div>
-    <ol class="audit-chain" aria-label="Cadeia de execução de uma exceção">
-      <li>Detectar</li>
-      <li>Confirmar</li>
-      <li>Comunicar</li>
-      <li>Coordenar</li>
-      <li>Registrar</li>
-    </ol>
-    <p class="audit-panel-note">Cadeia ilustrada no cenário Krona. Não é certificação independente.</p>
   </aside>
 
   <header class="site-header">
@@ -411,84 +416,107 @@
       <div class="sc-stage rec-stage" data-sc-stage>
         <div class="rec-stone" aria-hidden="true"></div>
 
-        <div class="rec-tableau" aria-hidden="true">
-          <svg class="rec-lines" viewBox="0 0 1200 700" preserveAspectRatio="none">
-            <path class="rec-line rec-line--1" pathLength="1" d="M-20,180 C240,150 420,210 640,185 C860,160 1040,200 1220,175"/>
-            <path class="rec-line rec-line--2" pathLength="1" d="M-20,320 C200,350 460,290 700,325 C920,355 1080,300 1220,330"/>
-            <path class="rec-line rec-line--3" pathLength="1" d="M-20,460 C260,430 440,490 680,455 C900,425 1060,480 1220,450"/>
-            <path class="rec-line rec-line--4" pathLength="1" d="M-20,580 C220,610 480,555 720,585 C940,612 1100,565 1220,590"/>
-          </svg>
+        <div class="rec-grid">
+          <div class="rec-copy-col">
+            <div class="rec-beats-slot">
+              <header class="rec-beat rec-beat--1" data-sc-cue="0 0.225 0 0.3">
+                <p class="rec-kicker mono"><span class="rec-chapter">02</span> COMO FUNCIONA · SURGIR</p>
+                <h2 id="rec-title">Quatro fontes. Quatro versões do mesmo pedido.</h2>
+                <p>A NF-e diz uma data. O CT-e declara outro peso. A planilha do CD anota uma terceira previsão. O retorno da transportadora traz outro status. Nenhum sistema está errado: cada fonte registrou apenas o que viu.</p>
+              </header>
 
-          <article class="rec-doc rec-doc--nfe">
-            <header><span class="rec-doc-tag">NF-e 3526</span><span class="rec-doc-src">SEFAZ · 20/01 06:14</span></header>
-            <p class="rec-doc-line"><span>Emitente</span><strong>Krona Eletrônicos</strong></p>
-            <p class="rec-doc-line"><span>Destino</span><strong>CD Anhanguera</strong></p>
-            <p class="rec-doc-line rec-div" style="--at:0.415"><span>Previsão</span><strong>20/01</strong></p>
-            <p class="rec-doc-line rec-div" style="--at:0.45"><span>Peso</span><strong>510 kg</strong></p>
-            <div class="rec-doc-barcode"></div>
-          </article>
+              <header class="rec-beat rec-beat--2" data-sc-cue="0.27 0.49">
+                <p class="rec-kicker mono"><span class="rec-chapter">02</span> COMO FUNCIONA · CONECTAR</p>
+                <h2>A Forseti não substitui sistema nenhum.</h2>
+                <p>Ela atravessa os que você já tem. Linhas de coordenação leem NF-e, CT-e, planilhas e mensagens, e acendem em lavanda cada ponto onde as fontes divergem.</p>
+              </header>
 
-          <article class="rec-doc rec-doc--cte">
-            <header><span class="rec-doc-tag">CT-e 5211</span><span class="rec-doc-src">TRANSPORTADORA · 20/01 09:37</span></header>
-            <p class="rec-doc-line"><span>Tomador</span><strong>Krona Eletrônicos</strong></p>
-            <p class="rec-doc-line rec-div" style="--at:0.475"><span>Peso declarado</span><strong>520 kg</strong></p>
-            <p class="rec-doc-line rec-div" style="--at:0.50"><span>Volumes</span><strong>12</strong></p>
-            <p class="rec-doc-line"><span>NF-e vinculada</span><strong>3526</strong></p>
-            <div class="rec-doc-barcode"></div>
-          </article>
+              <header class="rec-beat rec-beat--3" data-sc-cue="0.53 0.73">
+                <p class="rec-kicker mono"><span class="rec-chapter">02</span> COMO FUNCIONA · PROPAGAR</p>
+                <h2>A divergência vira busca ativa.</h2>
+                <p>O agente busca a informação que falta. Quando recebe um retorno, a torre registra a origem da atualização e sinaliza as tarefas de cada setor.</p>
+              </header>
 
-          <article class="rec-doc rec-doc--planilha">
-            <header><span class="rec-doc-tag">Planilha do CD</span><span class="rec-doc-src">RECEBIMENTO · 21/01 08:10</span></header>
-            <div class="rec-sheet">
-              <p><span>3526</span><span>Krona</span><span class="rec-div" style="--at:0.525">prev. 25/01?</span></p>
-              <p><span>3519</span><span>PackSul</span><span>confere</span></p>
-              <p><span>3501</span><span>Fornec. Fictício</span><span>confere</span></p>
+              <header class="rec-beat rec-beat--4" data-sc-cue="0.77 1 0.15 0.02">
+                <p class="rec-kicker mono"><span class="rec-chapter">02</span> COMO FUNCIONA · ESTABILIZAR</p>
+                <h2>Uma versão compartilhada do pedido.</h2>
+                <p>Cada campo com fonte, horário e autor. Ao lado, a torre real da Forseti operando o pedido da Krona na base pública de demonstração.</p>
+              </header>
             </div>
-          </article>
 
-          <article class="rec-doc rec-doc--canal">
-            <header><span class="rec-doc-tag">Busca ativa</span><span class="rec-doc-src">AGENTE FORSETI · 22/01 14:02</span></header>
-            <p class="rec-canal-msg"><span class="rec-canal-who">WhatsApp, transportadora</span>“A carga foi reconsolidada em Jundiaí. Sai amanhã no primeiro caminhão.”</p>
-            <p class="rec-canal-msg"><span class="rec-canal-who">Voz, CD Anhanguera</span>“Doca de quinta remanejada para segunda-feira.”</p>
-          </article>
+            <div class="rec-step-rail" aria-hidden="true">
+              <div class="rec-step-item rec-step-item--1"><span>01 Surgir</span><span class="rec-step-bar"></span></div>
+              <div class="rec-step-item rec-step-item--2"><span>02 Conectar</span><span class="rec-step-bar"></span></div>
+              <div class="rec-step-item rec-step-item--3"><span>03 Propagar</span><span class="rec-step-bar"></span></div>
+              <div class="rec-step-item rec-step-item--4"><span>04 Estabilizar</span><span class="rec-step-bar"></span></div>
+            </div>
+          </div>
 
-          <ul class="rec-setores">
-            <li style="--at:0.58">Fiscal</li>
-            <li style="--at:0.62">Transporte</li>
-            <li style="--at:0.66">CD</li>
-            <li style="--at:0.70">Financeiro</li>
-          </ul>
+          <div class="rec-visual-col">
+            <div class="rec-tableau" aria-hidden="true">
+              <div class="rec-docs-stage">
+                <svg class="rec-lines" viewBox="0 0 600 380" preserveAspectRatio="none">
+                  <path class="rec-line rec-line--1" pathLength="1" d="M 10,88 C 170,58 390,118 590,85"/>
+                  <path class="rec-line rec-line--2" pathLength="1" d="M 10,190 C 210,222 380,152 590,194"/>
+                  <path class="rec-line rec-line--3" pathLength="1" d="M 10,285 C 190,260 390,315 590,278"/>
+                  <path class="rec-line rec-line--4" pathLength="1" d="M 300,12 C 280,130 320,250 300,368"/>
+                </svg>
+
+                <article class="rec-doc rec-doc--nfe">
+                  <header><span class="rec-doc-tag">NF-e 3526</span><span class="rec-doc-src">SEFAZ · 20/01 06:14</span></header>
+                  <p class="rec-doc-line"><span>Emitente</span><strong>Krona Eletrônicos</strong></p>
+                  <p class="rec-doc-line"><span>Destino</span><strong>CD Anhanguera</strong></p>
+                  <p class="rec-doc-line rec-div" style="--at:0.33"><span>Previsão</span><strong>20/01</strong></p>
+                  <p class="rec-doc-line rec-div" style="--at:0.35"><span>Peso</span><strong>510 kg</strong></p>
+                  <div class="rec-doc-barcode"></div>
+                </article>
+
+                <article class="rec-doc rec-doc--cte">
+                  <header><span class="rec-doc-tag">CT-e 5211</span><span class="rec-doc-src">TRANSPORTADORA · 20/01 09:37</span></header>
+                  <p class="rec-doc-line"><span>Tomador</span><strong>Krona Eletrônicos</strong></p>
+                  <p class="rec-doc-line rec-div" style="--at:0.36"><span>Peso declarado</span><strong>520 kg <em class="rec-diff-chip" style="font-style:normal">+10 kg</em></strong></p>
+                  <p class="rec-doc-line rec-div" style="--at:0.38"><span>Volumes</span><strong>12 <em class="rec-diff-chip" style="font-style:normal">+2</em></strong></p>
+                  <p class="rec-doc-line"><span>NF-e vinculada</span><strong>3526</strong></p>
+                  <div class="rec-doc-barcode"></div>
+                </article>
+
+                <article class="rec-doc rec-doc--planilha">
+                  <header><span class="rec-doc-tag">Planilha do CD</span><span class="rec-doc-src">RECEBIMENTO · 21/01 08:10</span></header>
+                  <div class="rec-sheet">
+                    <p><span>3526</span><span>Krona</span><span class="rec-div" style="--at:0.40">prev. 25/01? <em class="rec-diff-chip" style="font-style:normal">+5d</em></span></p>
+                    <p><span>3519</span><span>PackSul</span><span>confere</span></p>
+                    <p><span>3501</span><span>Fornec. Fictício</span><span>confere</span></p>
+                  </div>
+                </article>
+
+                <article class="rec-doc rec-doc--canal">
+                  <header><span class="rec-doc-tag">Busca ativa</span><span class="rec-doc-src">AGENTE FORSETI · 22/01 14:02</span></header>
+                  <p class="rec-canal-note">Cenário ilustrado; WhatsApp/voz são visão, não implementação</p>
+                  <p class="rec-canal-msg"><span class="rec-canal-who">WhatsApp, transportadora</span>“A carga foi reconsolidada em Jundiaí. Sai amanhã no primeiro caminhão.”</p>
+                  <p class="rec-canal-msg"><span class="rec-canal-who">Voz, CD Anhanguera</span>“Doca de quinta remanejada para segunda-feira.”</p>
+                </article>
+              </div>
+
+              <div class="rec-propagation-bar">
+                <p class="rec-diff-summary"><span>Divergências:</span> <strong>20/01 × 25/01</strong> <strong>510 × 520 kg</strong> <strong>10 × 12 vol</strong></p>
+                <ul class="rec-setores">
+                  <li style="--at:0.53">Fiscal</li>
+                  <li style="--at:0.56">Transporte</li>
+                  <li style="--at:0.59">CD</li>
+                  <li style="--at:0.62">Financeiro</li>
+                </ul>
+              </div>
+            </div>
+
+            <figure class="rec-product" data-sc-cue="0.80 1 0.2 0.02">
+              <img src="https://forseti-production-fcb91f35.up.railway.app/landing/assets/produto-torre-atual.webp?v=krona-2026-11-29b" alt="Torre operacional da Forseti com o pedido de demonstração da Krona Eletrônicos, quatro divergências entre documentos, tarefas por parceiro e mapa de impacto causal" width="1435" height="956" loading="lazy" decoding="async">
+              <div class="rec-product-meta">
+                <figcaption class="mono">TORRE FORSETI · CAPTURA REAL DA DEMONSTRAÇÃO PÚBLICA</figcaption>
+                <button class="audit-note audit-note--real" type="button" aria-pressed="false" data-audit-title="Captura real da demonstração pública." data-audit-body="A imagem mostra dados fictícios da base Krona; não é conta de cliente nem prova de resultado de mercado.">captura real da demo</button>
+              </div>
+            </figure>
+          </div>
         </div>
-
-        <header class="rec-beat rec-beat--1" data-sc-cue="0 0.225 0 0.3">
-          <p class="rec-kicker mono"><span class="rec-chapter">02</span> COMO FUNCIONA · SURGIR</p>
-          <h2 id="rec-title">Quatro fontes. Quatro versões do mesmo pedido.</h2>
-          <p>A NF-e diz uma data. O CT-e declara outro peso. A planilha do CD carrega uma terceira previsão. Nenhum sistema está errado: cada um registrou apenas o que viu.</p>
-        </header>
-
-        <header class="rec-beat rec-beat--2" data-sc-cue="0.27 0.49">
-          <p class="rec-kicker mono"><span class="rec-chapter">02</span> COMO FUNCIONA · CONECTAR</p>
-          <h2>A Forseti não substitui sistema nenhum.</h2>
-          <p>Ela atravessa os que você já tem. Linhas de coordenação leem NF-e, CT-e, planilhas e mensagens, e acendem em lavanda cada ponto onde as fontes divergem.</p>
-        </header>
-
-        <header class="rec-beat rec-beat--3" data-sc-cue="0.53 0.73">
-          <p class="rec-kicker mono"><span class="rec-chapter">02</span> COMO FUNCIONA · PROPAGAR</p>
-          <h2>A divergência vira busca ativa.</h2>
-          <p>O agente busca a informação que falta. Quando recebe um retorno, a torre registra a origem da atualização e sinaliza as tarefas de cada setor.</p>
-        </header>
-
-        <header class="rec-beat rec-beat--4" data-sc-cue="0.77 1 0.15 0.02">
-          <p class="rec-kicker mono"><span class="rec-chapter">02</span> COMO FUNCIONA · ESTABILIZAR</p>
-          <h2>Uma versão compartilhada do pedido.</h2>
-          <p>Cada campo com fonte, horário e autor. Ao lado, a torre real da Forseti operando o pedido da Krona na base pública de demonstração.</p>
-        </header>
-
-        <figure class="rec-product" data-sc-cue="0.80 1 0.2 0.02">
-          <img src="https://forseti-production-fcb91f35.up.railway.app/landing/assets/produto-torre-krona.webp" alt="Captura real da torre Forseti: pedido da Krona Eletrônicos com entrega atrasada, divergências sinalizadas em lavanda e quinze tarefas distribuídas por setor" loading="lazy">
-          <figcaption class="mono">TORRE FORSETI · CAPTURA REAL DA DEMONSTRAÇÃO PÚBLICA</figcaption>
-          <button class="audit-note audit-note--real" type="button" aria-pressed="false" data-audit-title="Captura real da demonstração pública." data-audit-body="A imagem mostra dados fictícios da base Krona; não é conta de cliente nem prova de resultado de mercado.">captura real da demo</button>
-        </figure>
       </div>
     </section>
 

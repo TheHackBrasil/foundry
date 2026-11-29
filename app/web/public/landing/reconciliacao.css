@@ -1039,3 +1039,701 @@ body.audit-on .versoes-head .audit-note { display: inline-flex; align-items: cen
   .versoes-list { grid-template-columns: 1fr; }
   .versoes-close { max-width: none; }
 }
+
+/* ==========================================================================
+   FORSETI · EXPERIMENTO A/B 01 — Palco dividido + divergência + torre atual
+   Variável isolada: Seção 02 (#como-funciona / .rec-section)
+   Referências: Titan Intake (palco dedicado sem colisão), V7 (contraste
+   imediato de divergência), Tines (fluxo + painel legível).
+   ========================================================================== */
+
+.rec-stage {
+  padding: clamp(5rem, 8vh, 6rem) clamp(1.25rem, 4.5vw, 4.5rem) clamp(1.5rem, 3.5vh, 2.5rem);
+}
+
+.rec-grid {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: minmax(19.5rem, 0.82fr) minmax(0, 1.18fr);
+  gap: clamp(2rem, 4vw, 4.5rem);
+  align-items: center;
+  width: 100%;
+  max-width: 83rem;
+  height: 100%;
+  margin-inline: auto;
+}
+
+/* --- Coluna esquerda: trilha editorial exclusiva (zero colisão) --------- */
+
+.rec-copy-col {
+  position: relative;
+  display: grid;
+  grid-template-rows: 1fr auto;
+  align-items: center;
+  height: 100%;
+  min-height: 0;
+  padding-block: clamp(0.5rem, 2vh, 1.5rem);
+}
+
+.rec-beats-slot {
+  position: relative;
+  display: grid;
+  align-items: center;
+  min-height: 0;
+}
+
+.rec-copy-col .rec-beat {
+  position: static;
+  grid-area: 1 / 1;
+  left: auto;
+  top: auto;
+  transform: none;
+  max-width: 31rem;
+  padding: 0;
+  margin-left: 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+
+.rec-copy-col .rec-beat h2 {
+  font-size: clamp(1.7rem, 2.85vw, 2.7rem);
+  line-height: 1.07;
+  margin-bottom: 0.9rem;
+}
+
+.rec-copy-col .rec-beat p:not(.rec-kicker) {
+  font-size: clamp(0.95rem, 1.02vw, 1.06rem);
+  line-height: 1.58;
+  max-width: 36ch;
+}
+
+/* Indicador discreto dos 4 tempos */
+.rec-step-rail {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.55rem;
+  padding-top: 1rem;
+  border-top: 1px solid rgba(245, 242, 235, 0.12);
+}
+
+.rec-step-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-family: "Geist Mono", ui-monospace, monospace;
+  font-size: 0.62rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(157, 184, 175, 0.65);
+}
+
+.rec-step-bar {
+  position: relative;
+  height: 2px;
+  background: rgba(245, 242, 235, 0.14);
+  overflow: hidden;
+  border-radius: 1px;
+}
+
+.rec-step-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--lavanda);
+  transform-origin: left;
+  transform: scaleX(min(max((var(--sc-p, 0) - var(--step-from, 0)) / 0.22, 0), 1));
+}
+
+.rec-step-item--1 { --step-from: 0.00; }
+.rec-step-item--2 { --step-from: 0.26; }
+.rec-step-item--3 { --step-from: 0.52; }
+.rec-step-item--4 { --step-from: 0.77; }
+
+/* --- Coluna direita: palco visual dedicado (mesa + torre) --------------- */
+
+.rec-visual-col {
+  position: relative;
+  display: grid;
+  align-items: center;
+  height: 100%;
+  min-height: 0;
+}
+
+.rec-visual-col .rec-tableau {
+  position: relative;
+  inset: auto;
+  grid-area: 1 / 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: clamp(0.75rem, 1.5vh, 1.1rem);
+  width: 100%;
+  transform-origin: center center;
+  opacity: calc(1 - min(max((var(--sc-p, 0) - 0.74) / 0.08, 0), 1));
+}
+
+.rec-docs-stage {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(1.35rem, 2.2vw, 2rem) clamp(1.4rem, 2.4vw, 2.25rem);
+  align-items: stretch;
+  padding: clamp(0.6rem, 1.2vw, 1rem);
+}
+
+.rec-docs-stage .rec-lines {
+  position: absolute;
+  inset: -6% -5%;
+  width: 110%;
+  height: 112%;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.rec-docs-stage .rec-line {
+  stroke-width: 1.9;
+  opacity: 0.92;
+}
+
+.rec-docs-stage .rec-line--1 { stroke-dashoffset: calc(1 - min(max((var(--sc-p, 0) - 0.23) / 0.14, 0), 1)); }
+.rec-docs-stage .rec-line--2 { stroke-dashoffset: calc(1 - min(max((var(--sc-p, 0) - 0.25) / 0.14, 0), 1)); }
+.rec-docs-stage .rec-line--3 { stroke-dashoffset: calc(1 - min(max((var(--sc-p, 0) - 0.27) / 0.14, 0), 1)); }
+.rec-docs-stage .rec-line--4 { stroke-dashoffset: calc(1 - min(max((var(--sc-p, 0) - 0.29) / 0.14, 0), 1)); }
+
+.rec-docs-stage .rec-doc {
+  position: relative;
+  top: auto;
+  right: auto;
+  bottom: auto;
+  left: auto;
+  z-index: 1;
+  width: 100%;
+  font-size: clamp(0.68rem, 0.78vw, 0.78rem);
+  padding: 0.85rem 0.95rem 0.9rem;
+}
+
+.rec-docs-stage .rec-doc--nfe      { transform: rotate(-0.8deg); }
+.rec-docs-stage .rec-doc--cte      { transform: rotate(0.7deg); }
+.rec-docs-stage .rec-doc--planilha { transform: rotate(0.5deg); }
+.rec-docs-stage .rec-doc--canal    { width: 100%; transform: rotate(-0.6deg); }
+
+.rec-docs-stage .rec-canal-note {
+  margin: 0 0 0.34rem;
+  padding: 0.16rem 0.36rem;
+  border-left: 2px solid #203D37;
+  background: rgba(11, 33, 29, 0.07);
+  font-family: "Geist Mono", ui-monospace, monospace;
+  font-size: 0.72em;
+  line-height: 1.24;
+  letter-spacing: 0.01em;
+  color: #102C28;
+}
+
+.rec-docs-stage .rec-doc--canal .rec-canal-msg {
+  margin-bottom: 0.3rem;
+  line-height: 1.34;
+}
+
+.rec-docs-stage .rec-doc--canal .rec-canal-msg:last-child {
+  margin-bottom: 0;
+}
+
+/* Tag inline de divergência (V7-style diff instantâneo) */
+.rec-diff-chip {
+  display: inline-block;
+  margin-left: 0.35rem;
+  padding: 0.05rem 0.32rem;
+  border-radius: 2px;
+  font-family: "Geist Mono", ui-monospace, monospace;
+  font-size: 0.82em;
+  font-weight: 700;
+  color: var(--petroleo-fundo);
+  background: var(--lavanda);
+  opacity: var(--ign, 0);
+  vertical-align: baseline;
+}
+
+/* Barra unificada de reconciliação + setores (sem colisão no fluxo) */
+.rec-propagation-bar {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.55rem;
+  padding: 0.72rem 0.95rem;
+  border: 1px solid rgba(215, 197, 234, 0.24);
+  border-radius: 3px;
+  background: rgba(16, 44, 40, 0.82);
+  --bar-ign: min(max((var(--sc-p, 0) - 0.34) / 0.08, 0), 1);
+  opacity: calc(0.25 + var(--bar-ign) * 0.75);
+}
+
+.rec-diff-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.75rem;
+  margin: 0;
+  font-family: "Geist Mono", ui-monospace, monospace;
+  font-size: 0.66rem;
+  letter-spacing: 0.04em;
+  color: var(--tinta-clara);
+}
+
+.rec-diff-summary strong {
+  color: var(--lavanda);
+  font-weight: 650;
+}
+
+.rec-propagation-bar .rec-setores {
+  position: static;
+  left: auto;
+  bottom: auto;
+  transform: none;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.rec-propagation-bar .rec-setores li {
+  font-size: 0.62rem;
+  padding: 0.3rem 0.68rem;
+}
+
+/* --- Beat 4: captura 1:1 atual da torre sem recorte -------------------- */
+
+.rec-visual-col .rec-product {
+  position: static;
+  grid-area: 1 / 1;
+  right: auto;
+  top: auto;
+  transform: none;
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
+}
+
+.rec-visual-col .rec-product img {
+  width: 100%;
+  height: auto;
+  max-height: 66vh;
+  object-fit: contain;
+  object-position: center;
+  background: #F5F2EB;
+}
+
+.rec-product-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.5rem 0.85rem;
+  margin-top: 0.65rem;
+}
+
+.rec-product-meta figcaption {
+  margin-top: 0;
+  text-align: left;
+}
+
+.rec-product-meta .audit-note {
+  position: static;
+  top: auto;
+  right: auto;
+  order: -1;
+}
+
+/* ==========================================================================
+   Mobile e telas estreitas (<= 860px, validado em 390x844 e 320x700)
+   ========================================================================== */
+
+@media (max-width: 860px) {
+  .rec-stage {
+    padding: 4.9rem 0.85rem 0.85rem;
+  }
+
+  .rec-grid {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 0.65rem;
+    align-items: start;
+  }
+
+  .rec-copy-col {
+    grid-template-rows: auto auto;
+    height: auto;
+    padding-block: 0;
+    gap: 0.55rem;
+  }
+
+  .rec-copy-col .rec-beat {
+    max-width: 100%;
+  }
+
+  .rec-copy-col .rec-beat .rec-kicker {
+    margin-bottom: 0.45rem;
+    font-size: 0.6rem;
+  }
+
+  .rec-copy-col .rec-beat h2 {
+    font-size: clamp(1.22rem, 5.2vw, 1.65rem);
+    margin-bottom: 0.4rem;
+    line-height: 1.1;
+  }
+
+  .rec-copy-col .rec-beat p:not(.rec-kicker) {
+    font-size: 0.84rem;
+    line-height: 1.45;
+    max-width: none;
+  }
+
+  .rec-step-rail {
+    padding-top: 0.45rem;
+    gap: 0.35rem;
+  }
+
+  .rec-step-item {
+    font-size: 0.52rem;
+    letter-spacing: 0.03em;
+    white-space: nowrap;
+    justify-content: space-between;
+  }
+
+  .rec-visual-col {
+    height: 100%;
+    align-items: start;
+  }
+
+  .rec-visual-col .rec-tableau {
+    gap: 0.5rem;
+  }
+
+  .rec-docs-stage {
+    gap: 0.45rem;
+    padding: 0;
+  }
+
+  .rec-docs-stage .rec-doc {
+    font-size: 0.6rem;
+    padding: 0.5rem 0.55rem 0.55rem;
+    transform: none;
+  }
+
+  .rec-docs-stage .rec-doc header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.12rem;
+    padding-bottom: 0.3rem;
+    margin-bottom: 0.35rem;
+  }
+
+  .rec-docs-stage .rec-doc-line {
+    gap: 0.35rem;
+    padding: 0.12rem 0.2rem;
+  }
+
+  .rec-docs-stage .rec-doc-barcode {
+    display: none;
+  }
+
+  .rec-docs-stage .rec-sheet p {
+    grid-template-columns: auto 1fr;
+    gap: 0.2rem 0.35rem;
+    padding: 0.16rem 0.2rem;
+  }
+
+  .rec-docs-stage .rec-sheet p span:nth-child(2) {
+    display: none;
+  }
+
+  .rec-docs-stage .rec-canal-note {
+    margin: 0 0 0.22rem;
+    padding: 0.12rem 0.28rem;
+    font-size: 0.68em;
+    line-height: 1.18;
+  }
+
+  .rec-docs-stage .rec-canal-msg {
+    font-size: 0.82em;
+    line-height: 1.25;
+    margin-bottom: 0.2rem;
+  }
+
+  .rec-propagation-bar {
+    padding: 0.45rem 0.55rem;
+    gap: 0.4rem;
+  }
+
+  .rec-diff-summary {
+    font-size: 0.56rem;
+    gap: 0.25rem 0.5rem;
+  }
+
+  .rec-propagation-bar .rec-setores {
+    width: 100%;
+    justify-content: flex-start;
+    gap: 0.3rem;
+  }
+
+  .rec-propagation-bar .rec-setores li {
+    font-size: 0.54rem;
+    padding: 0.2rem 0.45rem;
+  }
+
+  .rec-visual-col .rec-product img {
+    max-height: 39svh;
+  }
+
+  .rec-product-meta {
+    margin-top: 0.45rem;
+  }
+
+  .rec-product-meta figcaption {
+    font-size: 0.56rem;
+  }
+}
+
+@media (max-width: 24rem) {
+  .rec-stage {
+    padding: 5.1rem 0.7rem 0.75rem;
+  }
+
+  .rec-step-item {
+    font-size: 0.48rem;
+    letter-spacing: 0.02em;
+  }
+
+  .rec-copy-col .rec-beat h2 {
+    font-size: 1.15rem;
+  }
+
+  .rec-copy-col .rec-beat p:not(.rec-kicker) {
+    font-size: 0.8rem;
+    line-height: 1.4;
+  }
+
+  .rec-docs-stage .rec-doc {
+    font-size: 0.56rem;
+    padding: 0.42rem 0.46rem;
+  }
+
+  .rec-visual-col .rec-product img {
+    max-height: 36svh;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rec-visual-col .rec-tableau {
+    opacity: calc(1 - min(max((var(--sc-p, 0) - 0.74) / 0.08, 0), 1));
+    transform: none;
+  }
+  .rec-diff-chip,
+  .rec-propagation-bar {
+    --ign: 1;
+    --bar-ign: 1;
+    opacity: 1;
+  }
+  .rec-step-bar::after {
+    transform: scaleX(1);
+  }
+}
+
+
+/* ==========================================================================
+   MODO AUDITOR P3 — ZERO COLISÃO EM DESKTOP E MOBILE
+   Desktop (>= 60rem): barra horizontal compacta na base, ao lado do botão
+   "Ler como auditor", abaixo da linha inferior dos cards do #caso (~718px).
+   Mobile (< 60rem): painel compacto na base + elevação leve dos cards em
+   #caso quando audit-on está ativo, eliminando sobreposição em 320px/390px.
+   ========================================================================== */
+
+.audit-panel-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.65rem;
+}
+
+.audit-close {
+  flex: none;
+  min-height: 2.25rem;
+  padding: 0.28rem 0.6rem;
+  border: 1px solid rgba(245, 242, 235, 0.24);
+  border-radius: 3px;
+  background: rgba(245, 242, 235, 0.06);
+  color: #F5F2EB;
+  font-family: "Geist Mono", ui-monospace, monospace;
+  font-size: 0.6rem;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.audit-close:hover {
+  background: rgba(215, 197, 234, 0.16);
+  border-color: var(--lavanda);
+}
+
+.audit-close:focus-visible {
+  outline: 2px solid var(--lavanda);
+  outline-offset: 2px;
+}
+
+@media (min-width: 60rem) {
+  .audit-toggle {
+    right: 1.5rem;
+    bottom: 1.15rem;
+  }
+
+  .audit-panel {
+    left: 1.5rem;
+    right: 14.25rem;
+    bottom: 1.15rem;
+    width: auto;
+    max-height: none;
+    overflow: visible;
+    padding: 0.65rem 0.9rem;
+    display: grid;
+    grid-template-columns: minmax(15rem, 23rem) minmax(0, 1fr);
+    gap: 1rem;
+    align-items: center;
+  }
+
+  .audit-panel[hidden] {
+    display: none;
+  }
+
+  .audit-panel-meta {
+    min-width: 0;
+  }
+
+  .audit-panel h2 {
+    margin: 0 0 0.32rem;
+    font-size: 0.9rem;
+    line-height: 1.2;
+  }
+
+  .audit-chain {
+    font-size: 0.58rem;
+    gap: 0.18rem 0.36rem;
+  }
+
+  .audit-panel-note {
+    margin: 0.34rem 0 0;
+    padding-top: 0.32rem;
+    font-size: 0.62rem;
+    line-height: 1.3;
+  }
+
+  .audit-current {
+    margin: 0;
+    padding: 0.5rem 0.72rem;
+    min-width: 0;
+  }
+
+  .audit-current > .mono {
+    margin: 0 0 0.2rem;
+  }
+
+  .audit-current strong {
+    font-size: 0.78rem;
+    line-height: 1.3;
+  }
+
+  .audit-current p:not(.mono) {
+    margin: 0.18rem 0 0;
+    font-size: 0.74rem;
+    line-height: 1.38;
+  }
+
+  /* Garante respiro extra abaixo da legenda do beat 4 e no rodapé de versoes quando o painel abre */
+  body.audit-on .versoes-section {
+    padding-bottom: clamp(8.5rem, 10vw, 10rem);
+  }
+}
+
+@media (max-width: 59.99rem) {
+  .audit-toggle {
+    right: 0.75rem;
+    bottom: 0.65rem;
+    min-height: 2.5rem;
+    padding: 0.42rem 0.68rem;
+    font-size: 0.6rem;
+  }
+
+  .audit-panel {
+    left: 0.75rem;
+    right: 0.75rem;
+    bottom: 3.55rem;
+    width: auto;
+    max-height: 10.5rem;
+    padding: 0.62rem 0.72rem;
+    overscroll-behavior: contain;
+  }
+
+  .audit-panel h2 {
+    margin: 0 0 0.38rem;
+    font-size: 0.86rem;
+    line-height: 1.18;
+  }
+
+  .audit-current {
+    margin: 0 0 0.38rem;
+    padding: 0.44rem 0.55rem;
+  }
+
+  .audit-current > .mono {
+    margin: 0 0 0.18rem;
+    font-size: 0.52rem;
+  }
+
+  .audit-current strong {
+    font-size: 0.74rem;
+    line-height: 1.28;
+  }
+
+  .audit-current p:not(.mono) {
+    margin: 0.15rem 0 0;
+    font-size: 0.7rem;
+    line-height: 1.35;
+  }
+
+  .audit-chain {
+    font-size: 0.55rem;
+    gap: 0.15rem 0.32rem;
+  }
+
+  .audit-panel-note {
+    display: none;
+  }
+
+  /* Em #caso no mobile com painel aberto, sobe o trilho dos cartões para a faixa livre abaixo do header */
+  body.audit-on .caso-stop--nfe,
+  body.audit-on .caso-stop--cte,
+  body.audit-on .caso-stop--busca,
+  body.audit-on .caso-stop--torre,
+  body.audit-on .caso-stop--balanco {
+    transform: translateY(-13.5vh);
+  }
+
+  body.audit-on .caso-card {
+    padding: 0.85rem 0.95rem;
+  }
+
+  body.audit-on .caso-card > p {
+    margin-bottom: 0.65rem;
+    font-size: 0.8rem;
+    line-height: 1.42;
+  }
+
+  body.audit-on .caso-evidence {
+    padding: 0.55rem 0.75rem;
+    font-size: 0.7rem;
+  }
+
+  /* Quando audit-on está ativo em .versoes-section, reserva margem para o painel na base se necessário */
+  body.audit-on .versoes-section {
+    padding-bottom: 14.5rem;
+  }
+}
