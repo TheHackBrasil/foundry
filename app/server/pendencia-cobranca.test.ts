@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { projetarCasos } from '../shared/casos.js';
 import type { Cobranca, Evento } from '../shared/model.js';
 import { createLiteDb } from './db.js';
-import { detectarPendencias, verificarWorkspace } from './pendencia.js';
+import { compararRisco, detectarPendencias, ordenarPorRisco, sinaisDeRiscoPedido, verificarWorkspace } from './pendencia.js';
 import { CanalSSE } from './sse.js';
 import { LedgerStore } from './store.js';
 
@@ -277,5 +277,86 @@ describe('spec 0020 RF1: varredura proativa', () => {
     await nfe(store, ha(1), { previsaoEntrega: daqui(5).toISOString() });
     await pendenciaManual(store);
     expect(await verificarWorkspace(store, canal, new Date(), COM_VARREDURA)).toBe(0);
+  });
+});
+
+describe('spec 0021 RF7: fila da varredura por risco', () => {
+  const ev = (tipo: string, ts: string, seq: number, payload: Record<string, unknown> = {}): Evento => ({
+    pedidoId: PEDIDO,
+    seq,
+    tipo: tipo as Evento['tipo'],
+    payload,
+    ts,
+    prevHash: '',
+    hash: '',
+  });
+  const doc = (ts: string, campos: Record<string, unknown>, seq = 1): Evento =>
+    ev('nfe', ts, seq, { fonte: 'nfe', campos, dados: {} });
+  const AGORA = new Date();
+
+  it('sinais: previsão vencida, horas até a previsão e escalada anterior', () => {
+    const vencida = sinaisDeRiscoPedido([doc(ha(48), { previsaoEntrega: ha(3) })], AGORA);
+    expect(vencida.previsaoVencida).toBe(true);
+    expect(vencida.horasParaPrevisao).toBeLessThan(0);
+
+    const futura = sinaisDeRiscoPedido([doc(ha(1), { previsaoEntrega: daqui(10).toISOString() })], AGORA);
+    expect(futura.previsaoVencida).toBe(false);
+    expect(futura.horasParaPrevisao).toBeCloseTo(10, 0);
+
+    const sem = sinaisDeRiscoPedido([doc(ha(1), { status: 'emitida' })], AGORA);
+    expect(sem.horasParaPrevisao).toBe(Number.POSITIVE_INFINITY);
+
+    const escalado = sinaisDeRiscoPedido(
+      [doc(ha(1), {}), ev('operador_escalou', ha(0.5), 2, { de: 'email', para: 'whatsapp', motivo: 'prazo_vencido' })],
+      AGORA,
+    );
+    expect(escalado.escaladoAntes).toBe(true);
+    expect(sinaisDeRiscoPedido([doc(ha(1), {})], AGORA).escaladoAntes).toBe(false);
+  });
+
+  it('compararRisco: vencida, depois menos horas, depois escalada; empate estável', () => {
+    const s = (vencida: boolean, horas: number, escalado = false) => ({
+      previsaoVencida: vencida,
+      horasParaPrevisao: horas,
+      escaladoAntes: escalado,
+    });
+    // vencida antes de qualquer não vencida
+    expect(compararRisco(s(true, -1), s(false, 0))).toBeLessThan(0);
+    // entre vencidas, a mais atrasada primeiro (horas mais negativas)
+    expect(compararRisco(s(true, -50), s(true, -2))).toBeLessThan(0);
+    // entre futuras, menos horas até a previsão primeiro; sem previsão por último
+    expect(compararRisco(s(false, 4), s(false, 20))).toBeLessThan(0);
+    expect(compararRisco(s(false, Number.POSITIVE_INFINITY), s(false, 500))).toBeGreaterThan(0);
+    // desempate: quem já foi escalado sobe
+    expect(compararRisco(s(false, 4, true), s(false, 4))).toBeLessThan(0);
+    // empate total: estável na ordem de entrada
+    const itens = ['a', 'b', 'c'];
+    expect(ordenarPorRisco(itens, () => s(false, 4))).toEqual(['a', 'b', 'c']);
+    // não mexe no array de entrada
+    expect(itens).toEqual(['a', 'b', 'c']);
+  });
+
+  it('no verificador, o pedido de previsão vencida é varrido antes do mais recente do banco', async () => {
+    const store = ws('rf7');
+    // listarPedidos devolve o mais recente primeiro: o pedido comum vem na
+    // frente na ordem do banco; a fila por risco inverte.
+    const atrasado = '35260123456789000123550010000000011000000029';
+    const comum = '35260123456789000123550010000000011000000039';
+    await store.append(
+      atrasado,
+      'nfe',
+      { fonte: 'nfe', campos: { status: 'em_transito', previsaoEntrega: ha(3) }, dados: {} },
+      ha(48),
+    );
+    await pausa(5);
+    await store.append(comum, 'nfe', { fonte: 'nfe', campos: { status: 'emitida' }, dados: {} }, ha(48));
+    expect(await tick(store)).toBeGreaterThanOrEqual(2);
+    // Cada caso de pendência aberto ganha uma cobrança na hora: a ordem dos
+    // ids mostra qual pedido foi varrido primeiro.
+    const lista = (await store.listarCobrancas())
+      .filter((c) => c.workspaceId === store.workspace)
+      .sort((a, b) => a.id - b.id);
+    expect(lista).toHaveLength(2);
+    expect(lista.map((c) => c.pedidoId)).toEqual([atrasado, comum]);
   });
 });

@@ -6,6 +6,13 @@
 import { useId, useState, type FormEvent } from 'react';
 import { ErroApi } from '../api.ts';
 import { lerConfigAdmin, salvarConfigAdmin, type AjustesAdmin, type ConfigAdmin } from './api.ts';
+import {
+  dataCurta,
+  decidirSugestaoOperador,
+  descreverAjuste,
+  listarSugestoesOperador,
+  type SugestaoOperador,
+} from './admin-api.ts';
 
 type CampoNumero = Exclude<keyof AjustesAdmin, 'janelaTodosDias' | 'nivelAutonomia' | 'horaResumo' | 'emailAnalista'>;
 
@@ -100,6 +107,9 @@ export function PaginaAdmin() {
   const [ajustes, setAjustes] = useState<AjustesAdmin | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [aviso, setAviso] = useState<{ tipo: 'ok' | 'erro'; texto: string } | null>(null);
+  // Spec 0021: sugestões do operador e o motivo digitado por cartão.
+  const [sugestoes, setSugestoes] = useState<SugestaoOperador[] | null>(null);
+  const [motivos, setMotivos] = useState<Record<string, string>>({});
   const senhaId = useId();
   const novoId = useId();
   const listaId = useId();
@@ -126,6 +136,13 @@ export function PaginaAdmin() {
       setConfig(r);
       setRascunho(r.destinos);
       setAjustes(r.ajustes);
+      // Sugestões carregam junto; uma falha aqui não derruba o login.
+      try {
+        const s = await listarSugestoesOperador(senha.trim());
+        setSugestoes(s.sugestoes);
+      } catch {
+        setSugestoes([]);
+      }
     }
   }
 
@@ -168,8 +185,28 @@ export function PaginaAdmin() {
     if (r) setConfig(r);
   }
 
+  // Aprovar aplica a preferência da transportadora; recusar pede o motivo
+  // (opcional). Os dois respondem com a lista nova de sugestões.
+  async function decidirSugestao(s: SugestaoOperador, acao: 'aprovar' | 'recusar') {
+    const motivo = motivos[s.id]?.trim() || undefined;
+    const r = await executar(
+      () => decidirSugestaoOperador(senha.trim(), s.id, acao, motivo),
+      () => (acao === 'aprovar' ? 'Sugestão aprovada: o operador passa a usar a preferência.' : 'Sugestão recusada.'),
+    );
+    if (r) {
+      setSugestoes(r.sugestoes);
+      setMotivos((m) => {
+        const copia = { ...m };
+        delete copia[s.id];
+        return copia;
+      });
+    }
+  }
+
   const mudou = config !== null && JSON.stringify(rascunho) !== JSON.stringify(config.destinos);
   const ajustesMudaram = config !== null && ajustes !== null && JSON.stringify(ajustes) !== JSON.stringify(config.ajustes);
+  const sugestoesPendentes = (sugestoes ?? []).filter((s) => s.status === 'pendente');
+  const sugestoesDecididas = (sugestoes ?? []).filter((s) => s.status !== 'pendente');
 
   return (
     <section className="op op-admin" aria-labelledby="admin-titulo">
@@ -415,6 +452,80 @@ export function PaginaAdmin() {
                   Salvar avisos
                 </button>
               </div>
+            </section>
+          )}
+
+          {sugestoes !== null && (
+            <section className="op-admin-cartao" aria-labelledby="admin-sugestoes-t">
+              <h2 id="admin-sugestoes-t" className="op-col-t">
+                Sugestões do operador
+              </h2>
+              <p className="meta">
+                O que o operador aprendeu com os contatos dos últimos 30 dias. Aprovada, a preferência da
+                transportadora entra na configuração e vale nos próximos casos; recusada, só fica o registro da
+                decisão. Mudar de ideia é só decidir de novo.
+              </p>
+              {sugestoesPendentes.length === 0 && sugestoesDecididas.length === 0 ? (
+                <p className="meta">Nenhuma sugestão ainda. Elas aparecem quando o operador junta evidência de contato.</p>
+              ) : (
+                <>
+                  {sugestoesPendentes.length > 0 && (
+                    <ul className="op-admin-lista">
+                      {sugestoesPendentes.map((s) => (
+                        <li key={s.id}>
+                          <div className="op-admin-ajuste">
+                            <span className="op-acao-t">{descreverAjuste(s)}</span>
+                            {s.texto && <p className="meta">{s.texto}</p>}
+                            <div className="op-admin-linha">
+                              <label htmlFor={`mot-${s.id}`} className="so-leitor">
+                                Motivo da decisão (opcional)
+                              </label>
+                              <input
+                                id={`mot-${s.id}`}
+                                type="text"
+                                className="op-busca"
+                                placeholder="Motivo (opcional, fica registrado)"
+                                autoComplete="off"
+                                value={motivos[s.id] ?? ''}
+                                onChange={(e) => setMotivos((m) => ({ ...m, [s.id]: e.target.value }))}
+                              />
+                            </div>
+                            <div className="op-admin-linha">
+                              <button type="button" className="botao" disabled={ocupado} onClick={() => void decidirSugestao(s, 'aprovar')}>
+                                Aprovar
+                              </button>
+                              <button type="button" className="botao-sutil" disabled={ocupado} onClick={() => void decidirSugestao(s, 'recusar')}>
+                                Recusar
+                              </button>
+                            </div>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {sugestoesDecididas.length > 0 && (
+                    <>
+                      <p className="meta">Já decididas</p>
+                      <ul className="op-admin-lista">
+                        {sugestoesDecididas.map((s) => (
+                          <li key={s.id}>
+                            <div className="op-admin-ajuste">
+                              <span className="op-acao-t">
+                                {descreverAjuste(s)}{' '}
+                                <span className="meta">
+                                  — {s.status === 'aprovada' ? 'aprovada' : 'recusada'}
+                                  {s.decididaEm ? ` em ${dataCurta(s.decididaEm)}` : ''}
+                                </span>
+                              </span>
+                              {s.motivo && <p className="meta">Motivo: {s.motivo}</p>}
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                </>
+              )}
             </section>
           )}
 

@@ -157,6 +157,42 @@ export async function expirarCobrancasComEvento(store: LedgerStore, agora: Date)
   });
 }
 
+// Spec 0021, RF7 (T125): a fila da varredura não segue a ordem do banco,
+// vai por risco:
+//  (a) pedido com a previsão de entrega já vencida primeiro;
+//  (b) depois, menos horas até a previsão (negativo = mais atrasado, pior);
+//  (c) pedido que o operador já escalou antes (operador_escalou) sobe;
+//  empate mantém a ordem em que listarPedidos devolveu.
+export interface SinaisRisco {
+  previsaoVencida: boolean;
+  horasParaPrevisao: number; // Infinity quando não há previsão válida
+  escaladoAntes: boolean;
+}
+
+export function sinaisDeRiscoPedido(eventos: Evento[], agora: Date): SinaisRisco {
+  const campos = consolidarCampos(camposPorFonte(eventosDeDocumento(eventos)));
+  const prev = campos.previsaoEntrega ? Date.parse(campos.previsaoEntrega) : NaN;
+  const temPrevisao = !Number.isNaN(prev);
+  return {
+    previsaoVencida: temPrevisao && prev < agora.getTime(),
+    horasParaPrevisao: temPrevisao ? (prev - agora.getTime()) / 3_600_000 : Number.POSITIVE_INFINITY,
+    escaladoAntes: eventos.some((e) => e.tipo === 'operador_escalou'),
+  };
+}
+
+export function compararRisco(a: SinaisRisco, b: SinaisRisco): number {
+  if (a.previsaoVencida !== b.previsaoVencida) return a.previsaoVencida ? -1 : 1;
+  if (a.horasParaPrevisao !== b.horasParaPrevisao) return a.horasParaPrevisao - b.horasParaPrevisao;
+  if (a.escaladoAntes !== b.escaladoAntes) return a.escaladoAntes ? -1 : 1;
+  return 0;
+}
+
+// Cópia ordenada: Array.prototype.sort é estável, então sinais iguais
+// preservam a ordem de entrada.
+export function ordenarPorRisco<T>(itens: readonly T[], sinaisDe: (item: T) => SinaisRisco): T[] {
+  return [...itens].sort((a, b) => compararRisco(sinaisDe(a), sinaisDe(b)));
+}
+
 // Uma rodada num workspace: abre pendencia so onde ainda nao existe.
 // Gatilho do operador (spec 0017, RF4; T740): recebe o store do workspace
 // depois das pendencias abertas e abre o fluxo de cada caso ainda nao
@@ -174,10 +210,20 @@ export async function verificarWorkspace(
   const pedidos = await store.listarPedidos();
   const cobCfg = configCobrancaDoEnv();
   const enviarSozinho = cobCfg.auto && !operadorAtivoNoWorkspace(store.workspace);
-  let abertas = 0;
+  // Eventos de cada pedido do workspace, lidos uma vez por rodada: servem à
+  // ordenação por risco e à varredura, na mesma leitura.
+  const eventosPorPedido = new Map<string, Evento[]>();
   for (const p of pedidos) {
     if (p.workspaceId !== store.workspace) continue;
-    const eventos = await store.eventosDoPedido(p.pedidoId);
+    eventosPorPedido.set(p.pedidoId, await store.eventosDoPedido(p.pedidoId));
+  }
+  const ordenados = ordenarPorRisco(
+    pedidos.filter((p) => p.workspaceId === store.workspace),
+    (p) => sinaisDeRiscoPedido(eventosPorPedido.get(p.pedidoId) ?? [], agora),
+  );
+  let abertas = 0;
+  for (const p of ordenados) {
+    const eventos = eventosPorPedido.get(p.pedidoId) ?? [];
     const novos: Evento[] = [];
     // Spec 0020: a varredura não abre um segundo caso em pedido que já tem
     // pendência aberta.

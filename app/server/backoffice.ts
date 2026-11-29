@@ -12,6 +12,8 @@
 
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { normalizarTelefoneE164 } from '../operador/politica.js';
+import { calcularMemoriaSemantica, TIPOS_MEMORIA_SEMANTICA } from '../operador/memoria.js';
+import { gerarSugestoes, type DecisaoSugestao } from '../operador/sugestao.js';
 import { bearerConfere } from './controle.js';
 import type { LedgerStore } from './store.js';
 
@@ -35,10 +37,96 @@ export interface AjustesOperador {
   nivelAutonomia: number; // spec 0019: 0, 1 ou 2
   horaResumo: number; // spec 0019 RF11 e 0020 RF7: hora do resumo diário
   emailAnalista: string; // spec 0020 RF4: aviso de exceção e resumo; '' desliga
+  // Spec 0021 (RF6): preferências por transportadora aprovadas no backoffice
+  // e o registro das sugestões decididas. Ausentes valem {}: bancos antigos
+  // não têm as chaves e seguem iguais.
+  preferenciasTransportadora?: PreferenciasTransportadora;
+  sugestoesDecididas?: Record<string, DecisaoSugestao>;
+}
+
+// Preferência aprovada por transportadora (spec 0021, RF6): a chave do
+// record é a mesma transportadora da sugestão — o nome do contato da agenda.
+export type CanalPreferencia = 'email' | 'ligacao' | 'whatsapp' | 'portal';
+export type JanelaPreferida = 'manha' | 'tarde' | 'noite';
+export const CANAIS_PREFERENCIA = ['email', 'ligacao', 'whatsapp', 'portal'] as const;
+export const JANELAS_PREFERIDA = ['manha', 'tarde', 'noite'] as const;
+
+export interface PreferenciaTransportadora {
+  canalInicial?: CanalPreferencia;
+  janelaPreferida?: JanelaPreferida;
+}
+
+export type PreferenciasTransportadora = Record<string, PreferenciaTransportadora>;
+
+// Valida o que vem do banco ou do PUT para as chaves novas de ajustes.
+// Forma ruim recusa com motivo, como os demais ajustes.
+function validarPreferenciasTransportadora(valor: unknown): { ok: true; valor: PreferenciasTransportadora } | { ok: false; erro: string } {
+  if (!valor || typeof valor !== 'object' || Array.isArray(valor)) {
+    return { ok: false, erro: 'preferenciasTransportadora deve ser um objeto.' };
+  }
+  const out: PreferenciasTransportadora = {};
+  for (const [chave, v] of Object.entries(valor)) {
+    const nome = chave.trim();
+    if (!nome || nome.length > 80) return { ok: false, erro: 'preferenciasTransportadora: nome da transportadora inválido.' };
+    if (!v || typeof v !== 'object' || Array.isArray(v)) {
+      return { ok: false, erro: `preferenciasTransportadora["${nome.slice(0, 40)}"] deve ser um objeto.` };
+    }
+    const pref: PreferenciaTransportadora = {};
+    for (const [pk, pv] of Object.entries(v)) {
+      if (pk === 'canalInicial') {
+        if (!(CANAIS_PREFERENCIA as readonly unknown[]).includes(pv)) {
+          return { ok: false, erro: `canalInicial deve ser um de: ${CANAIS_PREFERENCIA.join(', ')}.` };
+        }
+        pref.canalInicial = pv as CanalPreferencia;
+      } else if (pk === 'janelaPreferida') {
+        if (!(JANELAS_PREFERIDA as readonly unknown[]).includes(pv)) {
+          return { ok: false, erro: `janelaPreferida deve ser uma de: ${JANELAS_PREFERIDA.join(', ')}.` };
+        }
+        pref.janelaPreferida = pv as JanelaPreferida;
+      } else {
+        return { ok: false, erro: `Preferência desconhecida: ${pk.slice(0, 40)}.` };
+      }
+    }
+    out[nome] = pref;
+  }
+  return { ok: true, valor: out };
+}
+
+function validarSugestoesDecididas(valor: unknown): { ok: true; valor: Record<string, DecisaoSugestao> } | { ok: false; erro: string } {
+  if (!valor || typeof valor !== 'object' || Array.isArray(valor)) {
+    return { ok: false, erro: 'sugestoesDecididas deve ser um objeto.' };
+  }
+  const out: Record<string, DecisaoSugestao> = {};
+  for (const [id, v] of Object.entries(valor)) {
+    const chave = id.trim();
+    if (!chave || chave.length > 120) return { ok: false, erro: 'sugestoesDecididas: id inválido.' };
+    if (!v || typeof v !== 'object' || Array.isArray(v)) {
+      return { ok: false, erro: `sugestoesDecididas["${chave.slice(0, 60)}"] deve ser um objeto.` };
+    }
+    const r = v as Record<string, unknown>;
+    if (r['status'] !== 'aprovada' && r['status'] !== 'recusada') {
+      return { ok: false, erro: `sugestoesDecididas["${chave.slice(0, 60)}"].status deve ser aprovada ou recusada.` };
+    }
+    if (typeof r['decididaEm'] !== 'string' || !r['decididaEm'] || r['decididaEm'].length > 40) {
+      return { ok: false, erro: `sugestoesDecididas["${chave.slice(0, 60)}"].decididaEm deve ser um ISO 8601.` };
+    }
+    if (r['motivo'] !== undefined && (typeof r['motivo'] !== 'string' || r['motivo'].length > 500)) {
+      return { ok: false, erro: `sugestoesDecididas["${chave.slice(0, 60)}"].motivo deve ser um texto de até 500 caracteres.` };
+    }
+    out[chave] = {
+      status: r['status'],
+      ...(typeof r['motivo'] === 'string' ? { motivo: r['motivo'] } : {}),
+      decididaEm: r['decididaEm'],
+    };
+  }
+  return { ok: true, valor: out };
 }
 
 // [mínimo, máximo] de cada número; fora disso a rota recusa com o motivo.
-export const LIMITES_AJUSTES: Record<Exclude<keyof AjustesOperador, 'janelaTodosDias' | 'emailAnalista'>, [number, number]> = {
+export const LIMITES_AJUSTES: Record<
+  Exclude<keyof AjustesOperador, 'janelaTodosDias' | 'emailAnalista' | 'preferenciasTransportadora' | 'sugestoesDecididas'>,
+  [number, number]
+> = {
   prazoEmailMin: [1, 4320],
   prazoWhatsappMin: [1, 2880],
   validadeAprovacaoMin: [1, 1440],
@@ -65,6 +153,19 @@ export function validarAjustes(atual: AjustesOperador, parcial: Record<string, u
     if (chave === 'janelaTodosDias') {
       if (typeof valor !== 'boolean') return { ok: false, erro: 'janelaTodosDias deve ser verdadeiro ou falso.' };
       novo.janelaTodosDias = valor;
+      continue;
+    }
+    // Spec 0021: objetos de transportadora e de decisões, validados na forma.
+    if (chave === 'preferenciasTransportadora') {
+      const p = validarPreferenciasTransportadora(valor);
+      if (!p.ok) return { ok: false, erro: p.erro };
+      novo.preferenciasTransportadora = p.valor;
+      continue;
+    }
+    if (chave === 'sugestoesDecididas') {
+      const d = validarSugestoesDecididas(valor);
+      if (!d.ok) return { ok: false, erro: d.erro };
+      novo.sugestoesDecididas = d.valor;
       continue;
     }
     const limite = LIMITES_AJUSTES[chave as keyof typeof LIMITES_AJUSTES];
@@ -182,9 +283,11 @@ export interface OpcoesBackoffice {
   limiteEscrita?: Record<string, unknown>;
 }
 
-export function registrarRotasBackoffice(app: FastifyInstance, o: OpcoesBackoffice): void {
-  const senha = o.senha?.trim() || null;
-  const exigir = (req: FastifyRequest, reply: FastifyReply): boolean => {
+// Auth de admin do backoffice: a senha de OPERADOR_APROVADOR_TOKEN no
+// cabeçalho Authorization: Bearer. Sem senha no env, o backoffice responde
+// 503. Vale para as rotas de config e para as de sugestão do operador.
+function criarExigirAdmin(senha: string | null) {
+  return (req: FastifyRequest, reply: FastifyReply): boolean => {
     if (!senha) {
       void reply.code(503).send({ erro: 'Backoffice desligado: defina OPERADOR_APROVADOR_TOKEN no servidor.' });
       return false;
@@ -195,6 +298,10 @@ export function registrarRotasBackoffice(app: FastifyInstance, o: OpcoesBackoffi
     }
     return true;
   };
+}
+
+export function registrarRotasBackoffice(app: FastifyInstance, o: OpcoesBackoffice): void {
+  const exigir = criarExigirAdmin(o.senha?.trim() || null);
 
   // Publico: a tela de aprovacao so precisa saber se pede senha.
   app.get('/api/operador/aprovacao', async () => ({ aberta: o.config.aprovacaoAberta() }));
@@ -233,6 +340,157 @@ export function registrarRotasBackoffice(app: FastifyInstance, o: OpcoesBackoffi
       }
       reply.header('cache-control', 'no-store');
       return o.config.definir(o.store, mudanca);
+    },
+  );
+}
+
+// --- Sugestões de política do operador (spec 0021, RF6, T123) ---
+//
+// A sugestão é projeção da memória semântica do ledger do workspace atual
+// (últimos 30 dias): nada fica gravado como evento. Decidir grava na config
+// global — aprovar aplica o ajuste em `ajustes.preferenciasTransportadora`
+// e recusar só registra o motivo, sempre dentro de `ajustes.sugestoesDecididas`.
+// Repetir a decisão sobre o mesmo id atualiza a decisão (idempotente).
+
+export interface SugestaoItem {
+  id: string;
+  transportadora: string;
+  tipo: 'canalInicial' | 'janelaPreferida';
+  ajuste: { canalInicial?: CanalPreferencia; janelaPreferida?: JanelaPreferida };
+  texto?: string; // evidência em pt-BR; ausente numa decidida fora da janela da memória
+  status: 'pendente' | 'aprovada' | 'recusada';
+  motivo?: string;
+  decididaEm?: string;
+}
+
+export interface OpcoesSugestoes {
+  store: LedgerStore; // raiz: os eventos vêm por req.workspace
+  config: ConfigBackoffice;
+  senha: string | null | undefined; // OPERADOR_APROVADOR_TOKEN, mesma auth das rotas admin
+  limiteEscrita?: Record<string, unknown>;
+  janelaMemoriaDias?: number; // default 30, mesma janela do histórico do decisor
+  agora?: () => Date; // teste fixa o relógio
+}
+
+// A transportadora do workspace é o contato da agenda com parte
+// 'transportadora' (a entidade ainda não existe no modelo, BACKLOG 43); sem
+// contato cadastrado a chave é 'Transportadora'.
+async function transportadoraDoWorkspace(sessao: LedgerStore): Promise<string> {
+  const contatos = await sessao.listarContatos();
+  // listarContatos traz a sessão + a seed; a transportadora da própria
+  // sessão (manual ou bootstrap) vale antes do contato fictício da seed.
+  const nome = [...contatos]
+    .sort(
+      (a, b) => (b.workspaceId === sessao.workspace ? 1 : 0) - (a.workspaceId === sessao.workspace ? 1 : 0),
+    )
+    .find((c) => c.parte === 'transportadora' && c.nome.trim())?.nome.trim();
+  return nome ?? 'Transportadora';
+}
+
+async function projetarSugestoes(o: OpcoesSugestoes, workspace: string): Promise<SugestaoItem[]> {
+  const sessao = o.store.paraWorkspace(workspace);
+  const agora = (o.agora ?? (() => new Date()))();
+  const desde = new Date(agora.getTime() - (o.janelaMemoriaDias ?? 30) * 86_400_000).toISOString();
+  const eventos = await sessao.eventosDoWorkspaceDesde(desde, TIPOS_MEMORIA_SEMANTICA);
+  const memoria = calcularMemoriaSemantica(eventos);
+  const geradas = gerarSugestoes(new Map([[await transportadoraDoWorkspace(sessao), memoria]]), agora.toISOString());
+  const decididas = o.config.ajustes().sugestoesDecididas ?? {};
+
+  const itens: SugestaoItem[] = geradas.map((s) => {
+    const d = decididas[s.id];
+    return {
+      id: s.id,
+      transportadora: s.transportadora,
+      tipo: s.tipo,
+      ajuste: s.ajuste,
+      texto: s.texto,
+      status: d?.status ?? 'pendente',
+      ...(d?.motivo !== undefined ? { motivo: d.motivo } : {}),
+      ...(d ? { decididaEm: d.decididaEm } : {}),
+    };
+  });
+  // Decidida cuja evidência já saiu da janela da memória: continua listada,
+  // reconstruída do próprio id ("<slug>:<tipo>").
+  const gerados = new Set(geradas.map((s) => s.id));
+  const resto = Object.entries(decididas)
+    .filter(([id]) => !gerados.has(id))
+    .map(([id, d]): SugestaoItem => {
+      const [slug, tipo] = id.split(':');
+      return {
+        id,
+        transportadora: slug ?? id,
+        tipo: tipo === 'janelaPreferida' ? 'janelaPreferida' : 'canalInicial',
+        ajuste: {},
+        status: d.status,
+        ...(d.motivo !== undefined ? { motivo: d.motivo } : {}),
+        decididaEm: d.decididaEm,
+      };
+    })
+    .sort((a, b) => b.decididaEm!.localeCompare(a.decididaEm!));
+  return [...itens, ...resto];
+}
+
+export function registrarSugestoes(app: FastifyInstance, o: OpcoesSugestoes): void {
+  const exigir = criarExigirAdmin(o.senha?.trim() || null);
+  const agora = () => (o.agora ?? (() => new Date()))();
+
+  app.get('/api/operador/sugestoes', async (req, reply) => {
+    if (!exigir(req, reply)) return reply;
+    reply.header('cache-control', 'no-store');
+    return { sugestoes: await projetarSugestoes(o, req.workspace) };
+  });
+
+  app.post<{ Body: { id?: unknown; acao?: unknown; motivo?: unknown } }>(
+    '/api/operador/sugestoes/decidir',
+    { config: o.limiteEscrita ?? {} },
+    async (req, reply) => {
+      if (!exigir(req, reply)) return reply;
+      const b = req.body ?? {};
+      const id = typeof b.id === 'string' ? b.id.trim() : '';
+      if (!id || id.length > 120) return reply.code(400).send({ erro: 'id da sugestão obrigatório.' });
+      if (b.acao !== 'aprovar' && b.acao !== 'recusar') {
+        return reply.code(400).send({ erro: 'acao deve ser aprovar ou recusar.' });
+      }
+      let motivo: string | undefined;
+      if (b.motivo !== undefined) {
+        if (typeof b.motivo !== 'string' || b.motivo.length > 500) {
+          return reply.code(400).send({ erro: 'motivo deve ser um texto de até 500 caracteres.' });
+        }
+        motivo = b.motivo.trim() || undefined;
+      }
+
+      // A decisão precisa da evidência atual: sem a sugestão gerada pela
+      // memória não há o que aprovar.
+      const sessao = o.store.paraWorkspace(req.workspace);
+      const desde = new Date(agora().getTime() - (o.janelaMemoriaDias ?? 30) * 86_400_000).toISOString();
+      const eventos = await sessao.eventosDoWorkspaceDesde(desde, TIPOS_MEMORIA_SEMANTICA);
+      const geradas = gerarSugestoes(
+        new Map([[await transportadoraDoWorkspace(sessao), calcularMemoriaSemantica(eventos)]]),
+        agora().toISOString(),
+      );
+      const alvo = geradas.find((s) => s.id === id);
+      if (!alvo) return reply.code(404).send({ erro: 'Sugestão não encontrada na evidência atual.' });
+
+      const atual = o.config.ajustes();
+      const decididaEm = agora().toISOString();
+      const preferencias: PreferenciasTransportadora = { ...(atual.preferenciasTransportadora ?? {}) };
+      const feitas: Record<string, DecisaoSugestao> = { ...(atual.sugestoesDecididas ?? {}) };
+      if (b.acao === 'aprovar') {
+        // Aplicar = fundir o ajuste na preferência da transportadora; a
+        // política lê daqui no próximo caso (T143).
+        preferencias[alvo.transportadora] = { ...preferencias[alvo.transportadora], ...alvo.ajuste };
+        feitas[alvo.id] = { status: 'aprovada', ...(motivo ? { motivo } : {}), decididaEm };
+      } else {
+        feitas[alvo.id] = { status: 'recusada', ...(motivo ? { motivo } : {}), decididaEm };
+      }
+      const novo: AjustesOperador = {
+        ...atual,
+        preferenciasTransportadora: preferencias,
+        sugestoesDecididas: feitas,
+      };
+      await o.config.definir(o.store, { ajustes: novo });
+      reply.header('cache-control', 'no-store');
+      return { sugestoes: await projetarSugestoes(o, req.workspace) };
     },
   );
 }
