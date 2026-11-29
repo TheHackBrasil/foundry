@@ -451,6 +451,50 @@
   margin: 0;
 }
 
+/* Faixa de canais do caso (spec 0032): chips compactos com ícone; o
+   bloqueado sai em cinza e o tooltip/aria carrega o motivo. */
+.op-canais {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.625rem;
+  padding: 0.375rem 0 0.125rem;
+  border-top: 1px solid var(--border);
+}
+.op-canais-parte { margin-right: 0.125rem; }
+.op-canal {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3125rem;
+  font-size: var(--fs-meta);
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  cursor: help;
+}
+.op-canal svg { width: 0.875rem; height: 0.875rem; flex: none; }
+.op-canal--off { color: var(--text2); opacity: 0.55; }
+.op-canal-nome { font-weight: 500; }
+.op-canal-estado {
+  font-size: 0.625rem;
+  font-weight: 700;
+  color: var(--text2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0 0.25rem;
+  line-height: 1.5;
+}
+.op-canal-pref {
+  font-size: 0.625rem;
+  font-weight: 700;
+  color: var(--primary);
+  border: 1px solid var(--primary);
+  border-radius: 999px;
+  padding: 0 0.25rem;
+  line-height: 1.5;
+}
+.op-canais-vazio { flex-basis: 100%; }
+
 .op-aprovacao {
   background: var(--surface2);
   border: 1px solid var(--border);

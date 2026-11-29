@@ -7,7 +7,7 @@
 // operador" nos casos de divergência.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { PARTES, type Parte } from '../../../shared/model.ts';
+import { PARTES, type Contato, type Parte } from '../../../shared/model.ts';
 import { ErroApi } from '../api.ts';
 import { listarRevisao } from '../apiOps.ts';
 import {
@@ -35,13 +35,17 @@ import {
   responderComoParceiro,
   type CasoDetalhe,
   type PlanoContatoProjetado,
+  listarCanaisCaso,
 } from './api.ts';
 import { LinhaTempoCaso, type CargaLinha } from './LinhaTempoCaso.tsx';
 import { PainelAprovacao } from './PainelAprovacao.tsx';
 import { SimulacaoCaso } from './SimulacaoCaso.tsx';
 import { DecisoesCaso } from '../components/DecisoesCaso.tsx';
 import { DossieCaso } from '../components/DossieCaso.tsx';
+import { buscarContatos } from '../components/menuwiki/rede.ts';
 import { compararPlanosContato, formatarBrl, motivoDoPlano, ordenarPlanos, planoPedeDecisao, rotuloItemLinha } from './operador.ts';
+import { derivarCanaisDoCaso, fundirCanaisDoCaso, type CanaisDoCaso } from './canais.ts';
+import { FaixaCanais } from './FaixaCanais.tsx';
 import {
   cartoesMetricas,
   classeStatusCaso,
@@ -100,6 +104,10 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
   const [enviandoId, setEnviandoId] = useState<number | null>(null);
   const [planos, setPlanos] = useState<Carga<PlanoContatoProjetado[]>>({ estado: 'carregando' });
   const [linha, setLinha] = useState<CargaLinha>({ estado: 'carregando' });
+  // Faixa de canais (spec 0032): resposta da rota quando ela existe; a
+  // agenda de contatos sustenta a derivação local nos dois casos.
+  const [contatosAgenda, setContatosAgenda] = useState<readonly Contato[]>([]);
+  const [canaisServidor, setCanaisServidor] = useState<CanaisDoCaso | null>(null);
   // Credencial de aprovador (RF11): só em memória, nunca no armazenamento
   // do navegador. Some ao recarregar a página.
   const [tokenAprovador, setTokenAprovador] = useState('');
@@ -172,7 +180,12 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
       setPlanos({ estado: 'carregando' });
       setLinha({ estado: 'carregando' });
     }
-    const [rPlanos, rLinha] = await Promise.allSettled([listarPlanos(id), obterLinhaTempo(id)]);
+    const [rPlanos, rLinha, rCanais, rContatos] = await Promise.allSettled([
+      listarPlanos(id),
+      obterLinhaTempo(id),
+      listarCanaisCaso(id),
+      buscarContatos(),
+    ]);
     if (seq !== operadorSeq.current) return;
     setPlanos(
       rPlanos.status === 'fulfilled'
@@ -184,6 +197,10 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
         ? { estado: 'ok', itens: rLinha.value }
         : { estado: 'erro', mensagem: mensagemDe(rLinha.reason) },
     );
+    // A rota /canais ainda não existe em toda instalação: qualquer recusa
+    // (403, 404, 503) cai na derivação pela agenda, nunca em estado de erro.
+    setCanaisServidor(rCanais.status === 'fulfilled' ? rCanais.value : null);
+    setContatosAgenda(rContatos.status === 'fulfilled' ? rContatos.value : []);
   }, []);
 
   useEffect(() => {
@@ -432,6 +449,14 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
   const prazo = casoAtual ? prazoDoCaso(casoAtual, cobrancasLista, planosOrdenados, compromissosAbertos) : null;
 
   const ultimoOperador = [...itensLinha].reverse().find((i) => i.categoria !== 'caso');
+  // Faixa de canais: a rota vence quando responde; sem ela a derivação da
+  // agenda já mostra contato cadastrado, canal tentado e canal em plano.
+  const canaisDerivados = useMemo(
+    () => (casoDoPasso ? derivarCanaisDoCaso(casoDoPasso, contatosAgenda, itensLinha, planosOrdenados) : null),
+    [casoDoPasso, contatosAgenda, itensLinha, planosOrdenados],
+  );
+  const canaisFaixa =
+    canaisDerivados === null ? null : canaisServidor ? fundirCanaisDoCaso(canaisDerivados, canaisServidor) : canaisDerivados;
   const passo = casoDoPasso
     ? proximoPassoCaso(casoDoPasso, {
         operadorAcionado: operadorJaAcionado,
@@ -886,6 +911,7 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
                 <h3 id="op-operador-t" className="op-aprovacao-t">
                   Operador
                 </h3>
+                {canaisFaixa && <FaixaCanais canais={canaisFaixa} derivada={canaisServidor === null} />}
                 <p className="meta">Os planos de WhatsApp e ligação aparecem aqui para a sua decisão, e tudo o que ele fez fica na linha do tempo.</p>
                 {planos.estado === 'carregando' && <p className="meta">Carregando planos de contato…</p>}
                 {planos.estado === 'erro' && <p className="meta">{planos.mensagem}</p>}

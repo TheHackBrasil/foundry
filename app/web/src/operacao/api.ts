@@ -185,6 +185,36 @@ export const ajustarPlano = (
 // US3: abre a escada do operador num caso de divergência. 409 = já acionado.
 export const acionarOperador = (casoId: string): Promise<unknown> => post(`${rotaCaso(casoId)}/acionar`);
 
+// Canais que o operador consegue usar na parte dona do caso (spec 0032):
+// o tipo mora em operacao/canais.ts junto com a derivação local.
+import type { CanaisDoCaso } from './canais.ts';
+
+export const listarCanaisCaso = (casoId: string): Promise<CanaisDoCaso> =>
+  pedirJson(`${rotaCaso(casoId)}/canais`);
+
+// --- Resumo do operador (spec 0032) ---
+// Contrato combinado com a frente de domínio: agregado do dia por
+// workspace. Custo desconhecido vem null, nunca zero — a tela mostra '—'.
+
+export interface ResumoOperador {
+  desde: string;
+  casosAssumidos: number;
+  decisoes: number;
+  emails: number;
+  ligacoes: number;
+  ligacoesAtendidas: number;
+  respostasLidas: number;
+  declaracoesAutomaticas: number;
+  coletasConcluidas: number;
+  resolucoes: number;
+  custoPorResolucaoBrl: number | null;
+  escaladas: Array<{ casoId: string; pedidoId: string; motivo: string; ts: string }>;
+  custoEstimadoBrl: number;
+  ultimasDecisoes: Array<{ casoId: string; acao: string; canal?: string; racional?: string; ts: string }>;
+}
+
+export const lerResumoOperador = (): Promise<ResumoOperador> => pedirJson('/api/operador/resumo');
+
 // --- Backoffice (/#/admin, spec 0017) ---
 
 export interface AjustesAdmin {
