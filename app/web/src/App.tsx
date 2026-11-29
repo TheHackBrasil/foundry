@@ -184,8 +184,8 @@ export function App() {
   // Entrar em rota do grupo auxiliar limpa a escolha manual: a seção reabre
   // para mostrar o destino ativo em vez de ficar fechada com ele dentro.
   useEffect(() => {
-    if (auxAtivo) setAuxPreferido(null);
-  }, [auxAtivo]);
+    if (tarefaAuxiliar(tarefaAtual)) setAuxPreferido(null);
+  }, [tarefaAtual]);
 
   // Gerencia foco, Escape e bloqueio de rolagem da gaveta lateral em telas estreitas.
   useEffect(() => {
@@ -564,13 +564,15 @@ export function App() {
               </div>
             </nav>
 
-            <PedidoLista
-              pedidos={torre.pedidos}
-              selecionado={torre.selecionado}
-              rota={torre.rota}
-              aoTentarDeNovo={torre.recarregarLista}
-              aoSelecionarMobile={fecharMenuMobile}
-            />
+            {(pagina === 'assistente' || (pagina === 'torre' && torre.selecionado !== null)) && (
+              <PedidoLista
+                pedidos={torre.pedidos}
+                selecionado={torre.selecionado}
+                rota={torre.rota}
+                aoTentarDeNovo={torre.recarregarLista}
+                aoSelecionarMobile={fecharMenuMobile}
+              />
+            )}
           </div>
 
           <div className="rail-rodape">

@@ -15,6 +15,8 @@ Paths registrados em `speckit/frentes.json`. Substituir o índice wiki por lista
 
 ## Evidências
 
+- Segunda instância Codex: lista lateral restrita ao pedido individual e assistente, evitando duplicação na entrada e na lista de pedidos. A troca entre tarefas auxiliares reabre Ferramentas mesmo após fechamento manual; o fechamento continua válido enquanto a pessoa permanece na mesma tarefa. Verificação por navegação real no browser externo.
+
 - `npm --prefix app/web run typecheck`: exit 0.
 - `npm --prefix app/web run test -- --maxWorkers=1`: 42 arquivos, 502 testes, exit 0.
 - `node --check scripts/repo-guard.mjs` + `node scripts/repo-guard.mjs`: 11 checks OK, exit 0.

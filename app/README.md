@@ -6,10 +6,24 @@ exceções consolidadas. Quando uma pendência precisa de resposta, o sistema
 cobra a transportadora, classifica o que volta e separa três fatos: a
 mensagem chegou, a coleta foi satisfeita e a exceção foi resolvida.
 
-Status em 27/11/2026: uso local e demo pública já existem, mas esta rodada
-não inclui deploy. O operador automático existe com limites explícitos; a
-harness local simula a contraparte sem usar pessoas, credenciais ou
-fornecedores reais.
+Estado local em 29/11/2026: integração seletiva Gui sobre Devin aceita;
+simplificação da interface descrita na spec 0033. Esta rodada não inclui
+publicação. A harness local simula a contraparte sem usar pessoas,
+credenciais ou fornecedores reais.
+
+## Percurso essencial
+
+A navegação prioriza Visão geral, Casos, Mandatos e Pedidos. Parceiros,
+Assistente IA e Laboratório ficam em Ferramentas. O laboratório mantém
+os evals e suas evidências. A apresentação temporizada da entrada e o
+índice duplicado de parceiros, documentos e regras foram aposentados.
+
+O mandato autoriza um escopo; o executor revalida as regras antes de
+cada efeito coberto, sem pedir confirmação por efeito. O recorte local
+tem testes positivos de uma aprovação para duas ações capturadas,
+além de bloqueios por escopo, pausa, revogação e duplicidade. Isso não
+comprova transporte ou inferência de produção. OpenAI permanece o
+provedor principal; Anthropic exige seleção explícita.
 
 ## Partes
 
@@ -129,8 +143,9 @@ por padrão (`OPERADOR_ATIVO=0`) e só age nos workspaces permitidos.
 
 ## Operador x harness
 
-O operador é parte do produto. Ele abre uma escada por caso, registra cada
-passo no ledger e pede aprovação humana antes de WhatsApp ou ligação. A
+O operador é parte do produto. A escada legada por caso registra cada
+passo no ledger e pede aprovação humana antes de WhatsApp ou ligação.
+Essa aprovação legada não substitui nem amplia um mandato autônomo. A
 harness não é o produto falando sozinho: ela é a contraparte simulada do
 outro lado da linha. Ela usa os mesmos transportes locais para responder
 como uma transportadora responderia.
