@@ -24,7 +24,8 @@ import { bearerConfere } from './controle.js';
 import { pedidoDoCaso } from './portas-operador.js';
 import type { CanalSSE } from './sse.js';
 import type { LedgerStore } from './store.js';
-import { memoriasPorTransportadora, type MemoriaSemantica } from '../operador/memoria.js';
+import { memoriasPorTransportadora, chaveTransportadoraDoPedido, type MemoriaSemantica } from '../operador/memoria.js';
+import { canaisDisponiveisDoCaso } from '../operador/fluxo/caso.js';
 import { gerarSugestoes, type DecisaoSugestao, type SugestaoPolitica } from '../operador/sugestao.js';
 import { calcularResumo, inicioDoDiaSaoPaulo } from '../operador/resumo.js';
 import { ValorStore } from './valor-store.js';
@@ -40,6 +41,12 @@ export interface OpcoesRotasOperador {
   limiteEscrita?: Record<string, unknown>; // config de rate limit das escritas
   retencaoDias?: number;
   agora?: () => number;
+  // Canais com adaptador configurado neste ambiente (as mesmas chaves do
+  // mapa de portas do fluxo). Ausente: nenhum canal sai como disponivel —
+  // nunca se declara canal que o fluxo nao executaria (spec 0032, RF5).
+  canaisOperador?: readonly string[];
+  // Lista de destinos da politica (a do backoffice, mesma do fluxo).
+  destinosPermitidos?: () => readonly string[];
 }
 
 // Declaracao vinda de canal do operador: caso nascido dela nao aciona
@@ -164,6 +171,41 @@ export function registrarRotasOperador(app: FastifyInstance, o: OpcoesRotasOpera
     tratar(async (req) => {
       const { eventos, caso } = await casoDaSessao(req, req.params.id);
       return { planos: projetarPlanosContato(eventos).filter((p) => p.casoId === caso.id) };
+    }),
+  );
+
+  // Canais do caso (spec 0032, RF5): a mesma regra da escada — agenda,
+  // adaptador configurado e destino permitido — respondida pela rota, nao
+  // estimada pela tela. 'preferido' so aparece quando o canal preferido da
+  // transportadora tambem esta autorizado (preferencia nao cria canal).
+  app.get<{ Params: { id: string } }>(
+    '/api/casos/:id/canais',
+    tratar(async (req) => {
+      const { s, eventos, caso } = await casoDaSessao(req, req.params.id);
+      const parte: Parte = caso.divergencia
+        ? (propagar(caso.divergencia)[0]?.parte ?? 'transportadora')
+        : (caso.donoPapel ?? 'transportadora');
+      const canais = await canaisDisponiveisDoCaso({
+        canais: o.canaisOperador ?? [],
+        contato: (_ws, p, c) => s.contatoDaParte(p, c),
+        destinosPermitidos: async () => o.destinosPermitidos?.() ?? [],
+        workspace: s.workspace,
+        parte,
+      });
+      const prefs = (await s.lerConfigWorkspace(CHAVE_PREFS)) as Record<string, { canalInicial?: unknown }> | null;
+      const chaveT = chaveTransportadoraDoPedido(eventos, caso.pedidoId);
+      const pref = ((chaveT !== null && prefs?.[chaveT]) || prefs?.['*'])?.canalInicial;
+      const preferido = typeof pref === 'string' && canais.some((c) => c.canal === pref && c.disponivel) ? pref : undefined;
+      return {
+        parte,
+        canais: canais.map((c) => ({
+          canal: c.canal,
+          disponivel: c.disponivel,
+          ...(c.motivo ? { motivo: c.motivo } : {}),
+          ...(c.contato ? { contato: { nome: c.contato.nome, destino: c.contato.destino } } : {}),
+        })),
+        ...(preferido ? { preferido } : {}),
+      };
     }),
   );
 

@@ -296,6 +296,56 @@ export type ResultadoAbrir =
 
 const STATUS_ATIVOS = ['PENDING', 'ENQUEUED', 'DELAYED', 'SUSPENDED'] as const;
 
+// Disponibilidade de canal do caso (spec 0032, RF5): a mesma regra do
+// lerCanais da escada, lida para a tela. A diferenca e o motivo
+// 'sem_canal': na escada a falta de adaptador cai em 'sem_contato'; na
+// leitura para o operador o canal inexistente no ambiente e dito.
+export type MotivoCanalCaso = MotivoPulo | 'sem_canal';
+
+export interface CanalDoCaso {
+  canal: CanalEscada;
+  disponivel: boolean;
+  motivo?: MotivoCanalCaso;
+  contato?: ContatoDaAgenda;
+}
+
+export async function canaisDisponiveisDoCaso(o: {
+  // Canais com adaptador neste ambiente (as chaves de PortasFluxo.canais).
+  canais: readonly string[];
+  contato: (workspace: string, parte: Parte, canal: CanalOperador) => Promise<ContatoDaAgenda | null>;
+  destinosPermitidos: () => Promise<readonly string[]>;
+  workspace: string;
+  parte: Parte;
+}): Promise<CanalDoCaso[]> {
+  const comAdaptador = new Set(o.canais);
+  const destinos = await o.destinosPermitidos();
+  const permitidos = new Set(destinos.map(normalizarTelefoneE164));
+  const canais: CanalDoCaso[] = [];
+  for (const canal of CANAIS_ESCADA) {
+    if (!comAdaptador.has(canal)) {
+      canais.push({ canal, disponivel: false, motivo: 'sem_canal' });
+      continue;
+    }
+    const c = await o.contato(o.workspace, o.parte, canal);
+    let motivo: MotivoPulo | null = null;
+    if (!c) motivo = 'sem_contato';
+    else if (c.fonte === 'seed') motivo = 'contato_seed';
+    else if (c.fonte === 'documento') motivo = 'contato_documento';
+    else if (c.naoContatarIa) motivo = 'nao_contatar_ia';
+    else if ((CANAIS_COM_APROVACAO as readonly string[]).includes(canal)) {
+      const e164 = normalizarTelefoneE164(c.destino);
+      if (!e164 || !permitidos.has(e164)) motivo = 'destino_nao_permitido';
+    }
+    canais.push({
+      canal,
+      disponivel: motivo === null,
+      ...(motivo ? { motivo } : {}),
+      ...(c ? { contato: c } : {}),
+    });
+  }
+  return canais;
+}
+
 // Registra o fluxo no DBOS (antes de DBOS.launch) com as portas dadas.
 export function registrarFluxoCaso(portas: PortasFluxo): FluxoCaso {
   const registrar = (nome: string, entrada: EntradaFluxoCaso, eventos: EventoNovo[]): Promise<Evento[]> =>
