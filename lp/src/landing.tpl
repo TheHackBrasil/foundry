@@ -143,7 +143,7 @@
             <canvas id="logistics-canvas" class="logistics-canvas" role="img"
                     aria-label="Três maquetes isométricas ligadas por um raio em órbita. No centro, duas empilhadeiras circulam no galpão em corte."
                     hidden></canvas>
-            <img class="hero-fallback" src="assets/hero-logistica-estatica.png" alt="Três maquetes ligam a fábrica, o armazém e a estrada" width="660" height="590" decoding="async">
+            <img class="hero-fallback" src="assets/hero-logistica-estatica.webp" alt="Três maquetes ligam a fábrica, o armazém e a estrada" width="660" height="590" decoding="async">
           </div>
         </div>
         <div class="hero-clouds" aria-hidden="true"></div>
@@ -153,7 +153,7 @@
     <section class="connection" aria-labelledby="connection-title">
       <div class="connection-stage">
         <div class="connection-heading"><p class="connection-kicker">PESSOAS + INTELIGÊNCIA</p><h2 id="connection-title">A tecnologia aproxima.<br><em>Você decide.</em></h2><p>A Forseti reúne as informações da sua operação para sua equipe agir com mais clareza.</p></div>
-        <div class="connection-hands" aria-hidden="true"><img class="connection-hand human" src="assets/maos-conexao.png" alt=""><img class="connection-hand robot" src="assets/maos-conexao.png" alt=""><span class="connection-glow"></span></div>
+        <div class="connection-hands" aria-hidden="true"><img class="connection-hand human" src="assets/maos-conexao.webp" alt=""><img class="connection-hand robot" src="assets/maos-conexao.webp" alt=""><span class="connection-glow"></span></div>
         <div class="connection-reveal">
           <p class="connection-kicker">SUA OPERAÇÃO EM UM SÓ LUGAR</p>
           <h3>Visibilidade para agir no momento certo.</h3>
@@ -378,7 +378,7 @@
         </header>
 
         <figure class="rec-product" data-sc-cue="0.80 1 0.2 0.02">
-          <img src="assets/produto-torre-krona.png" alt="Captura real da torre Forseti: pedido da Krona Eletrônicos com entrega atrasada, divergências sinalizadas em lavanda e quinze tarefas distribuídas por setor" loading="lazy">
+          <img src="assets/produto-torre-krona.webp" alt="Captura real da torre Forseti: pedido da Krona Eletrônicos com entrega atrasada, divergências sinalizadas em lavanda e quinze tarefas distribuídas por setor" loading="lazy">
           <figcaption class="mono">TORRE FORSETI · CAPTURA REAL DA DEMONSTRAÇÃO PÚBLICA</figcaption>
         </figure>
       </div>

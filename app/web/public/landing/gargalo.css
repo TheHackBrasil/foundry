@@ -576,7 +576,7 @@
   background-repeat: no-repeat;
   background-position: center;
   background-size: contain;
-  background-image: linear-gradient(rgb(30 27 35 / 42%),rgb(30 27 35 / 58%)),url("assets/dispatch-case-exact.png");
+  background-image: linear-gradient(rgb(30 27 35 / 42%),rgb(30 27 35 / 58%)),url("assets/dispatch-case-exact.webp");
   box-shadow: inset 0 0 0 1.5px #b8a887;
   filter: none;
 }
@@ -633,5 +633,5 @@
   .dispatch-opening .eyebrow { margin-bottom: .45rem; }
 }
 .case-print {
-  background-image: radial-gradient(ellipse at center, rgb(238 233 224 / var(--print-veil, 0)) 0 52%, transparent 90%), linear-gradient(rgb(30 27 35 / 42%),rgb(30 27 35 / 58%)), url("assets/dispatch-case-exact.png");
+  background-image: radial-gradient(ellipse at center, rgb(238 233 224 / var(--print-veil, 0)) 0 52%, transparent 90%), linear-gradient(rgb(30 27 35 / 42%),rgb(30 27 35 / 58%)), url("assets/dispatch-case-exact.webp");
 }
