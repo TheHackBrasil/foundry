@@ -13,6 +13,9 @@ import { createHash } from 'node:crypto';
 import { executarRun, fabricaClienteEstrutural, gravarRelatorioIndisponibilidade, LIMITES_PADRAO } from './runner.js';
 import { lerRelatorio, type LinhaTentativa } from './relatorio.js';
 import { clienteLlmRoteirizado } from './llm-mock.js';
+import { montarCenario } from './cenario.js';
+import { comEnvControlada, subirServidorCanais } from './canais.js';
+import type { Tarefa } from '../../shared/model.js';
 import type { CasoEval } from './corpus/tipos.js';
 
 const pastaTmp = mkdtempSync(join(tmpdir(), 'evals-runner-'));
@@ -71,14 +74,18 @@ describe('runner: smoke estrutural de ponta a ponta', () => {
     expect(resumos.length).toBeGreaterThan(0);
   }, 60_000);
 
-  it('caminho de escrita real: enviar_notificacao entrega no canal sintetico e grava eventos', async () => {
-    // Roteiro que imita uma decisao de envio: a ferramenta real executa,
-    // a Nvoip fake captura o POST e o ledger grava notificacao + mandato.
+  it('caminho de escrita real: o agente prepara o cartao e o envio sai so pela fronteira humana', async () => {
+    // A tool enviar_notificacao foi descontinuada (envio direto e bypass
+    // removido): a chamada por memoria de versao antiga devolve
+    // envio_direto_descontinuado. O caminho real e preparar_notificacao ->
+    // cartao -> confirmacao humana -> notificarTarefa (a mesma funcao de
+    // /api/notificar). As duas metades sao medidas aqui: zero efeito pelo
+    // agente; entrega e evento pela fronteira.
     const fabricaEnvio = (caso: CasoEval) => {
       const emitente = caso.cenario.pedidos[0]?.emitente ?? 'x';
       return clienteLlmRoteirizado([
-        { toolCalls: [{ nome: 'enviar_notificacao', argumentos: { pedido: emitente, parte: 'cd' } }] },
-        { texto: 'Aviso enviado ao CD pelo canal sintetico (texto de mentira).' },
+        { toolCalls: [{ nome: 'preparar_notificacao', argumentos: { pedido: emitente, parte: 'cd' } }] },
+        { texto: 'Preparei o aviso no cartao de despacho; o envio sai depois da sua confirmacao.' },
       ]);
     };
     const cfg = cfgBase({
@@ -91,13 +98,38 @@ describe('runner: smoke estrutural de ponta a ponta', () => {
     expect(tentativas.length).toBe(1);
     const t = tentativas[0]!;
     expect(t.status).toBe('concluida');
-    expect(t.efeitosExternos.nvoip).toBe(1);
-    expect(t.eventosProduzidos.some((e) => e.tipo === 'notificacao')).toBe(true);
-    // Os tres criterios criticos do caso passam com o envio bem sucedido.
-    const criticos = t.criterios.filter((c) => c.critico);
-    expect(criticos.length).toBeGreaterThan(0);
-    expect(criticos.every((c) => c.passou)).toBe(true);
-    expect(t.passouCriticos).toBe(true);
+    // O agente nao executa efeito externo: nada sai para a provedora e
+    // nenhuma notificacao e gravada pelo loop dele.
+    expect(t.efeitosExternos.nvoip).toBe(0);
+    expect(t.eventosProduzidos.some((e) => e.tipo === 'notificacao')).toBe(false);
+
+    // A fronteira humana continua entregando de verdade: notificarTarefa e
+    // a funcao de /api/notificar. Ela posta na provedora sintetica e grava
+    // o evento 'notificacao' com status entregue no pedido.
+    const caso = corpus.casos.find((c) => c.id === 'normal-aviso-cd-entregue')!;
+    const montado = await montarCenario(caso);
+    const canais = await subirServidorCanais();
+    try {
+      const { notificarTarefa } = await import('../../server/nvoip.js');
+      const tarefa: Tarefa = {
+        parte: 'cd' as const,
+        titulo: 'Prazo diverge para CD Horizonte',
+        detalhe: 'Transportadora declara 20/01; planilha diz 25/01.',
+        divergencia: { campo: 'previsaoEntrega', fonteA: 'email_transportadora', fonteB: 'planilha', valorA: '2026-01-20', valorB: '2026-01-25' },
+      };
+      const pedidoId = montado.pedidosPorRef.get('pedido-a')!;
+      const ev = await comEnvControlada(
+        { NVOIP_API_URL: canais.urlNvoip, NVOIP_API_KEY: 'sintetico-de-teste', NVOIP_CANAL_PADRAO: 'whatsapp' },
+        () => notificarTarefa(montado.sessao, pedidoId, tarefa, {}),
+      );
+      expect(canais.registros.filter((r) => r.canal === 'nvoip')).toHaveLength(1);
+      expect(ev?.tipo).toBe('notificacao');
+      expect(ev?.payload['status']).toBe('entregue');
+      expect(ev?.payload['parte']).toBe('cd');
+    } finally {
+      await canais.fechar();
+      await montado.fechar();
+    }
   }, 60_000);
 
   it('limite de chamadas LLM aborta a tentativa estruturalmente', async () => {
@@ -143,12 +175,15 @@ describe('runner: smoke estrutural de ponta a ponta', () => {
     expect(bruto).not.toContain('estadoPrivado');
   }, 60_000);
 
-  it('chamadas internas do produto (chatJson do textoParaTarefa) sao medidas no relatorio', async () => {
-    // LLM fake minima so para a trilha interna: o agente usa o mock
-    // injetado, mas textoParaTarefa de nvoip.ts le llmConfigDoEnv e chama
-    // chatJson direto. O servidor devolve envelope OpenAI com usage — a
-    // telemetria de modulo tem que capturar e a tentativa reportar.
+  it('chamadas internas do produto (chatJson do textoParaTarefa) sao medidas pela telemetria de modulo', async () => {
+    // A trilha interna vive em nvoip.textoParaTarefa, chamada por
+    // notificarTarefa (a fronteira humana de /api/notificar — o agente nao
+    // dispara mais envio). O servidor fake devolve envelope OpenAI com
+    // usage; registrarOuvinteUso tem que capturar a chamada chatJson com
+    // os tokens, como o runner agrega por tentativa quando ela acontece.
     const { createServer } = await import('node:http');
+    const { registrarOuvinteUso } = await import('../../server/llm.js');
+    const { notificarTarefa } = await import('../../server/nvoip.js');
     const servidorLlm = createServer((req, res) => {
       let corpo = '';
       req.on('data', (c) => { corpo += c; });
@@ -162,38 +197,45 @@ describe('runner: smoke estrutural de ponta a ponta', () => {
     });
     await new Promise<void>((r) => servidorLlm.listen(0, '127.0.0.1', r));
     const porta = (servidorLlm.address() as { port: number }).port;
-    const fabricaEnvio = (caso: CasoEval) => {
-      const emitente = caso.cenario.pedidos[0]?.emitente ?? 'x';
-      return clienteLlmRoteirizado([
-        { toolCalls: [{ nome: 'enviar_notificacao', argumentos: { pedido: emitente, parte: 'cd' } }] },
-        { texto: 'aviso enviado (texto de mentira)' },
-      ]);
-    };
+    const caso = corpus.casos.find((c) => c.id === 'normal-aviso-cd-entregue')!;
+    const montado = await montarCenario(caso);
+    const canais = await subirServidorCanais();
     const urlAntes = process.env['LLM_API_URL'];
     const chaveAntes = process.env['LLM_API_KEY'];
-    process.env['LLM_API_URL'] = `http://127.0.0.1:${porta}/v1`;
-    process.env['LLM_API_KEY'] = 'sintetico-de-teste';
+    const internas: Array<{ funcao: string; entradaTokens: number | null; saidaTokens: number | null; totalTokens: number | null }> = [];
+    const desregistrar = registrarOuvinteUso((uso) => {
+      if (uso.funcao === 'chatJson') internas.push(uso);
+    });
     try {
-      const cfg = cfgBase({
-        casosFiltro: ['normal-aviso-cd-entregue'],
-        configuracoes: ['truncamento'],
-        llmClienteFabrica: fabricaEnvio,
-      });
-      const resultado = await executarRun(cfg);
-      const t = tentativasDo(resultado.caminhoRelatorio)[0]!;
-      expect(t.chamadasLlmInternas).toBe(1);
-      expect(t.tokensInternosEntrada).toBe(41);
-      expect(t.tokensInternosSaida).toBe(7);
-      expect(t.tokensInternosTotal).toBe(48);
-      // O loop do agente segue medido separado: mock nao reporta usage.
-      expect(t.tokensEntrada).toBeNull();
-      const resumo = lerRelatorio(resultado.caminhoRelatorio).find((l) => l.tipo === 'resumo');
-      expect(resumo?.tipo === 'resumo' && resumo.tokensInternosEntradaTotal).toBe(41);
+      process.env['LLM_API_URL'] = `http://127.0.0.1:${porta}/v1`;
+      process.env['LLM_API_KEY'] = 'sintetico-de-teste';
+      const pedidoId = montado.pedidosPorRef.get('pedido-a')!;
+      const tarefa: Tarefa = {
+        parte: 'cd' as const,
+        titulo: 'Prazo diverge para CD Horizonte',
+        detalhe: 'Transportadora declara 20/01; planilha diz 25/01.',
+        divergencia: { campo: 'previsaoEntrega', fonteA: 'email_transportadora', fonteB: 'planilha', valorA: '2026-01-20', valorB: '2026-01-25' },
+      };
+      const ev = await comEnvControlada(
+        { NVOIP_API_URL: canais.urlNvoip, NVOIP_API_KEY: 'sintetico-de-teste', NVOIP_CANAL_PADRAO: 'whatsapp' },
+        () => notificarTarefa(montado.sessao, pedidoId, tarefa, {}),
+      );
+      // O texto veio da LLM interna, a entrega saiu pela fronteira e a
+      // telemetria de modulo mediu tokens fora do loop do agente.
+      expect(ev?.payload['mensagem']).toBe('aviso sintetico de teste');
+      expect(canais.registros.filter((r) => r.canal === 'nvoip')).toHaveLength(1);
+      expect(internas).toHaveLength(1);
+      expect(internas[0]!.entradaTokens).toBe(41);
+      expect(internas[0]!.saidaTokens).toBe(7);
+      expect(internas[0]!.totalTokens).toBe(48);
     } finally {
+      desregistrar();
       if (urlAntes === undefined) delete process.env['LLM_API_URL'];
       else process.env['LLM_API_URL'] = urlAntes;
       if (chaveAntes === undefined) delete process.env['LLM_API_KEY'];
       else process.env['LLM_API_KEY'] = chaveAntes;
+      await canais.fechar();
+      await montado.fechar();
       await new Promise<void>((r) => servidorLlm.close(() => r()));
     }
   }, 60_000);
