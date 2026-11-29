@@ -24,6 +24,8 @@ export const MOTIVOS_DECISAO_MANDATO = [
   'ordem_invalida',
   'kill_switch_global',
   'kill_switch_workspace',
+  'limite_tentativas',
+  'precondicao_operacional',
 ] as const;
 
 export type MotivoDecisaoMandato = (typeof MOTIVOS_DECISAO_MANDATO)[number];
@@ -39,6 +41,9 @@ export interface OrdemEfeitoMandato {
   pedidoId: string;
   casoId: string;
   destinatario: string;
+  // Episodio explicito do efeito de negocio: precisa ser identico ao do alvo
+  // autorizado. Ausente dos dois lados significa episodio unico implicito.
+  episodio?: string;
   custoEstimadoBrl: number;
   tentativa: number;
 }
@@ -117,7 +122,8 @@ function ordemValida(ordem: OrdemEfeitoMandato): boolean {
       Number.isFinite(ordem.custoEstimadoBrl) &&
       ordem.custoEstimadoBrl >= 0 &&
       Number.isInteger(ordem.tentativa) &&
-      ordem.tentativa >= 1,
+      ordem.tentativa >= 1 &&
+      (ordem.episodio === undefined || /^[A-Za-z0-9._-]{1,64}$/.test(ordem.episodio)),
   );
 }
 
@@ -153,7 +159,7 @@ export function avaliarMandato(entrada: EntradaDecisaoMandato): DecisaoMandato {
   if (!casoDeclarado) ampliacao.push('caso_fora_do_escopo');
   if (!destinatarioDeclarado) ampliacao.push('destinatario_fora_da_regra');
   const tuplaAprovada = definicao.escopo.alvos.some(
-    (a) => a.pedidoId === ordem.pedidoId && a.casoId === ordem.casoId && a.destinatario === ordem.destinatario,
+    (a) => a.pedidoId === ordem.pedidoId && a.casoId === ordem.casoId && a.destinatario === ordem.destinatario && (a.episodio ?? '') === (ordem.episodio ?? ''),
   );
   if (pedidoDeclarado && casoDeclarado && destinatarioDeclarado && !tuplaAprovada) ampliacao.push('combinacao_fora_do_escopo');
 
@@ -204,6 +210,7 @@ export function planejarOrdensDoMandato(definicao: DefinicaoMandato): OrdemEfeit
     pedidoId: alvo.pedidoId,
     casoId: alvo.casoId,
     destinatario: alvo.destinatario,
+    ...(alvo.episodio !== undefined ? { episodio: alvo.episodio } : {}),
     custoEstimadoBrl: custo,
     tentativa: 1,
   }));

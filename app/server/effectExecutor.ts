@@ -34,6 +34,19 @@ export interface AdaptadorCanalMandato {
   consultar(intencao: IntencaoMandato): Promise<ConsultaTransporteMandato>;
 }
 
+// Recusa definitiva que o adaptador sabe ter acontecido antes de qualquer
+// transporte (validacao local, contato malformado, recusa sincrona do
+// provedor sem aceite). Nunca usar depois de possivel contato com o mundo
+// externo: nesse caso a excecao comum classifica a intencao como incerta e o
+// efeito nunca e retentado automaticamente.
+export class FalhaDefinitivaAdapter extends Error {
+  readonly definitivaAntesDoTransporte = true as const;
+}
+
+export function ehFalhaDefinitivaAdapter(e: unknown): boolean {
+  return e instanceof FalhaDefinitivaAdapter || (typeof e === 'object' && e !== null && (e as { definitivaAntesDoTransporte?: unknown }).definitivaAntesDoTransporte === true);
+}
+
 export interface ResultadoOrdemMandato {
   tipo: 'executada' | 'aguardando' | 'bloqueada' | 'ampliacao_proposta' | 'repetida' | 'deduplicada' | 'falhou' | 'incerta';
   operacaoId: string;
@@ -60,8 +73,13 @@ function sha256Texto(v: string): string {
   return createHash('sha256').update(v).digest('hex');
 }
 
-export function chaveEfeitoMandato(ordem: Pick<OrdemEfeitoMandato, 'acao' | 'canal' | 'pedidoId' | 'casoId' | 'destinatario'>): string {
-  return sha256Texto([ordem.pedidoId, ordem.casoId, ordem.acao, ordem.canal, ordem.destinatario].join(':')).slice(0, 40);
+// Identidade v2 do efeito de negocio: o episodio explicito entra na chave e a
+// tentativa fica fora. Duas tentativas do mesmo episodio sao o mesmo efeito;
+// dois episodios autorizados do mesmo caso sao efeitos distintos e nao se
+// deduplicam entre si. O payload nunca entra na chave: payload divergente
+// para o mesmo efeito vivo e conflito, nunca duplicata silenciosa.
+export function chaveEfeitoMandato(ordem: Pick<OrdemEfeitoMandato, 'acao' | 'canal' | 'pedidoId' | 'casoId' | 'destinatario' | 'episodio'>): string {
+  return sha256Texto([ordem.pedidoId, ordem.casoId, ordem.acao, ordem.canal, ordem.destinatario, ordem.episodio ?? ''].join(':')).slice(0, 40);
 }
 
 export function conteudoSolicitacaoStatus(ordem: OrdemEfeitoMandato): Record<string, unknown> {
@@ -85,6 +103,7 @@ function ordemDaIntencao(i: IntencaoMandato): OrdemEfeitoMandato {
     destinatario: i.destinatario,
     custoEstimadoBrl: i.custoEstimadoBrl,
     tentativa: i.tentativa,
+    ...(i.episodio ? { episodio: i.episodio } : {}),
   };
 }
 
@@ -132,12 +151,21 @@ export interface OpcoesExecutorMandato {
   // na revalidacao imediata antes de cada despacho. Sem injecao, o executor
   // le a tabela pelo proprio banco do store; testes injetam estado mutavel.
   killSwitch?: () => Promise<EstadoKillSwitchLido>;
+  // Porta minima de precondicoes operacionais (spec 0024, RF5/RF6): avaliada
+  // na decisao inicial e na revalidacao imediata antes do despacho. Retorna
+  // null quando o efeito ainda e adequado ou um motivo curto quando a
+  // precondicao falhou (caso fechado, episodio divergente, opt-out,
+  // destinatario substituido). A falha e terminal para a intencao: cancela
+  // com zero efeito, nunca retry automatico cego. Sem injecao, o executor
+  // aceita o par sintetico loopback ja validado pela decisao de escopo.
+  precondicoes?: (ordem: OrdemEfeitoMandato, workspaceId: string) => Promise<string | null>;
 }
 
 export class EffectExecutorMandato {
   private readonly agora: () => number;
   private readonly registrarNoLedger: boolean;
   private readonly killSwitchPorta: (() => Promise<EstadoKillSwitchLido>) | null;
+  private precondicoesPorta: ((ordem: OrdemEfeitoMandato, workspaceId: string) => Promise<string | null>) | null = null;
 
   constructor(
     private store: MandateStore,
@@ -147,6 +175,7 @@ export class EffectExecutorMandato {
     this.agora = opcoes.agora ?? (() => Date.now());
     this.registrarNoLedger = opcoes.registrarNoLedger !== false;
     this.killSwitchPorta = opcoes.killSwitch ?? null;
+    this.precondicoesPorta = opcoes.precondicoes ?? null;
     if (!this.adaptadores['email_loopback']) this.adaptadores['email_loopback'] = new AdaptadorLoopbackPersistido(store);
   }
 
@@ -184,14 +213,35 @@ export class EffectExecutorMandato {
     const efeitoKey = chaveEfeitoMandato(ordem);
     const conteudo = conteudoSolicitacaoStatus(ordem);
     const payloadHash = this.payloadHash(conteudo);
-    const opId = operacaoId ?? `op_${sha256Texto(`${mandatoId}:${efeitoKey}`).slice(0, 32)}`;
+    const opIdFallback = operacaoId ?? `op_${sha256Texto(`${mandatoId}:${efeitoKey}:${ordem.tentativa}`).slice(0, 32)}`;
     const preparada = await this.store.banco.transaction(async (tx) => {
       await tx.query(`SELECT 1 FROM mandato_estados WHERE workspace_id=$1 AND mandato_id=$2 FOR UPDATE`, [this.store.workspace, mandatoId]);
       const mandato = await this.store.obter(mandatoId, tx);
       if (!mandato) {
         const decisao: DecisaoMandato = { tipo: 'bloquear', motivos: ['mandato_inexistente'] };
-        return { tipo: 'bloqueada' as const, operacaoId: opId, efeitoKey, decisao };
+        return { tipo: 'bloqueada' as const, operacaoId: opIdFallback, efeitoKey, decisao };
       }
+      // Tentativa numerada da identidade v2: repeticoes da mesma tentativa sao
+      // idempotentes; terminal sem efeito (falhou/bloqueado/cancelado) libera
+      // a tentativa seguinte ate o teto do mandato. Intencao viva ou incerta
+      // nunca passa por aqui como retry: vira dedupe auditavel mais abaixo.
+      const anteriores = await this.store.intencoesPorEfeito(efeitoKey, tx);
+      const ESTADOS_VIVOS = ['aguardando', 'reservada', 'despachando', 'incerto', 'aceito'];
+      const vivoAnterior = anteriores.find((i) => ESTADOS_VIVOS.includes(i.estado)) ?? null;
+      // Tentativas e teto contam por mandato: um terminal sem efeito de um
+      // mandato nunca consome o maxTentativasPorEfeito de outro. O dedupe por
+      // efeito vivo continua global no workspace, porque a protecao contra
+      // transporte duplo independe de quem pediu.
+      const anterioresMesmoMandato = anteriores.filter((i) => i.mandatoId === mandatoId);
+      const vivoMesmoMandato = anterioresMesmoMandato.find((i) => ESTADOS_VIVOS.includes(i.estado)) ?? null;
+      const maxTentativaAnterior = anterioresMesmoMandato.reduce((acc, i) => Math.max(acc, i.tentativa), 0);
+      // Com efeito vivo ou realizado do mesmo mandato, a submissao repetida
+      // cai na mesma operacao deterministica e responde repetida antes de
+      // qualquer vinculo. So terminal sem efeito numera tentativa nova.
+      const tentativaEfetiva =
+        anterioresMesmoMandato.length === 0 ? ordem.tentativa : vivoMesmoMandato ? vivoMesmoMandato.tentativa : maxTentativaAnterior + 1;
+      const ordemEfetiva: OrdemEfeitoMandato = { ...ordem, tentativa: tentativaEfetiva };
+      const opId = operacaoId ?? `op_${sha256Texto(`${mandatoId}:${efeitoKey}:${tentativaEfetiva}`).slice(0, 32)}`;
       const existenteMesmaOp = await this.store.intencaoPorOperacao(opId, tx);
       if (existenteMesmaOp) {
         if (existenteMesmaOp.payloadHash !== payloadHash) {
@@ -201,11 +251,19 @@ export class EffectExecutorMandato {
       }
       const killSwitch = await this.lerKillSwitch(tx);
       const uso = await this.store.usoDoMandato(mandatoId, tx);
-      const decisao = avaliarMandato({ definicao: mandato.definicao, estado: mandato.estado, uso, ordem, agoraMs: this.agora(), killSwitch });
-      // Recusa decidida vale mais que deduplicacao: ordem fora do escopo ou
-      // com limite batido produz zero efeito mesmo quando outra intencao ja
-      // cobre o efeito canonico.
-      if (decisao.tipo === 'bloquear' || decisao.tipo === 'propor_ampliacao') {
+      const decisao = avaliarMandato({ definicao: mandato.definicao, estado: mandato.estado, uso, ordem: ordemEfetiva, agoraMs: this.agora(), killSwitch });
+      // Ordem explicita das fronteiras (spec 0024, RF11/RF12):
+      // 1. ampliacao de escopo vale mais que tudo: ordem fora da tupla nao
+      //    pode reclamar cobertura sob este mandato;
+      // 2. bloqueio duro (revogacao, pausa, kill switch, ordem invalida)
+      //    domina dedupe, porque nenhuma escrita nova e permitida;
+      // 3. dedupe de cobertura factual precede limites de reserva: vinculo
+      //    nao consome custo nem efeito novo, entao teto hipotetico nao pode
+      //    esconder cobertura real ja existente;
+      // 4. sem efeito vivo, os limites bloqueiam normalmente.
+      const MOTIVOS_LIMITE_RESERVA = new Set(['limite_efeitos', 'limite_custo', 'limite_tentativas']);
+      const bloqueioSomenteLimites = decisao.tipo === 'bloquear' && decisao.motivos.length > 0 && decisao.motivos.every((m) => MOTIVOS_LIMITE_RESERVA.has(m));
+      if (decisao.tipo === 'propor_ampliacao' || (decisao.tipo === 'bloquear' && !bloqueioSomenteLimites)) {
         await this.store.registrarDecisao(mandatoId, opId, decisao, { ordem, versao: mandato.versao }, tx);
         return decisao.tipo === 'bloquear'
           ? { tipo: 'bloqueada' as const, operacaoId: opId, efeitoKey, decisao }
@@ -224,9 +282,35 @@ export class EffectExecutorMandato {
         }
         return { tipo: 'deduplicada' as const, operacaoId: vivo.operacaoId, efeitoKey, decisao, intencao: vivo };
       };
-      const vivoMesmoEfeito = await this.store.intencaoVivaPorEfeito(efeitoKey, tx);
+      // Dedupe vem antes dos tetos de tentativa e das precondicoes: efeito
+      // vivo ou realizado ja cobre o pedido sem transporte novo, entao nada
+      // aqui produz efeito e a cobertura auditavel e factual.
+      const vivoMesmoEfeito = vivoAnterior ?? (await this.store.intencaoVivaPorEfeito(efeitoKey, tx));
       if (vivoMesmoEfeito) return deduplicar(vivoMesmoEfeito);
-      await this.store.registrarDecisao(mandatoId, opId, decisao, { ordem, versao: mandato.versao }, tx);
+      if (decisao.tipo === 'bloquear') {
+        // Limite de reserva batido sem cobertura viva: bloqueio normal.
+        await this.store.registrarDecisao(mandatoId, opId, decisao, { ordem, versao: mandato.versao }, tx);
+        return { tipo: 'bloqueada' as const, operacaoId: opId, efeitoKey, decisao };
+      }
+      // Teto de tentativas: so vale quando houve terminais sem efeito, porque
+      // efeito vivo ou aceito ja teria saido pelo caminho de dedupe.
+      if (anterioresMesmoMandato.length > 0 && maxTentativaAnterior >= mandato.definicao.limites.maxTentativasPorEfeito) {
+        const decisaoLimite: DecisaoMandato = { tipo: 'bloquear', motivos: ['limite_tentativas'] };
+        await this.store.registrarDecisao(mandatoId, opId, decisaoLimite, { ordem: ordemEfetiva, versao: mandato.versao }, tx);
+        return { tipo: 'bloqueada' as const, operacaoId: opId, efeitoKey, decisao: decisaoLimite };
+      }
+      // Precondicoes operacionais do dominio na fronteira da decisao inicial:
+      // caso fechado, episodio divergente, opt-out ou destinatario substituido
+      // viram bloqueio terminal com zero intencao e zero efeito.
+      if (this.precondicoesPorta) {
+        const falhaPrecondicao = await this.precondicoesPorta(ordemEfetiva, this.store.workspace);
+        if (falhaPrecondicao !== null) {
+          const decisaoPre: DecisaoMandato = { tipo: 'bloquear', motivos: ['precondicao_operacional'] };
+          await this.store.registrarDecisao(mandatoId, opId, decisaoPre, { ordem: ordemEfetiva, versao: mandato.versao, precondicao: falhaPrecondicao }, tx);
+          return { tipo: 'bloqueada' as const, operacaoId: opId, efeitoKey, decisao: decisaoPre };
+        }
+      }
+      await this.store.registrarDecisao(mandatoId, opId, decisao, { ordem: ordemEfetiva, versao: mandato.versao }, tx);
       const estado = decisao.tipo === 'aguardar' ? 'aguardando' : 'reservada';
       const insercao = await this.store.inserirIntencao(
         {
@@ -242,7 +326,8 @@ export class EffectExecutorMandato {
           conteudo,
           payloadHash,
           custoEstimadoBrl: ordem.custoEstimadoBrl,
-          tentativa: ordem.tentativa,
+          tentativa: tentativaEfetiva,
+          episodio: ordem.episodio ?? '',
           estado,
           idExterno: null,
           recibo: null,
@@ -319,6 +404,18 @@ export class EffectExecutorMandato {
         }
         return { tipo: espera ? ('aguardando' as const) : ('bloqueada' as const), operacaoId, efeitoKey: inicial.efeitoKey, decisao };
       }
+      // Precondicoes operacionais na revalidacao imediata: o fato que valia
+      // na decisao pode ter mudado ate o despacho (opt-out, caso fechado,
+      // episodio virado). A falha aqui e terminal, com zero efeito.
+      if (this.precondicoesPorta) {
+        const falhaPrecondicao = await this.precondicoesPorta(ordem, this.store.workspace);
+        if (falhaPrecondicao !== null) {
+          const decisaoPre: DecisaoMandato = { tipo: 'bloquear', motivos: ['precondicao_operacional'] };
+          await this.store.atualizarIntencao(operacaoId, { estado: 'cancelado', motivo: `precondicao_operacional:${falhaPrecondicao}`, retomarEm: null }, { finalizado: true }, tx);
+          await this.store.registrarDecisao(inicial.mandatoId, operacaoId, decisaoPre, { revalidacao: true, ordem, precondicao: falhaPrecondicao }, tx);
+          return { tipo: 'bloqueada' as const, operacaoId, efeitoKey: inicial.efeitoKey, decisao: decisaoPre };
+        }
+      }
       await this.store.atualizarIntencao(operacaoId, { estado: 'despachando', retomarEm: null, motivo: null }, { despachado: true }, tx);
       return { tipo: 'autorizada' as const, operacaoId, efeitoKey: inicial.efeitoKey, intencao: { ...inicial, estado: 'despachando' as const }, mandatoId: inicial.mandatoId };
     });
@@ -340,6 +437,13 @@ export class EffectExecutorMandato {
       return { tipo: 'executada', operacaoId, efeitoKey: intencao.efeitoKey, intencao: final };
     } catch (e) {
       const motivo = e instanceof Error ? e.message : 'falha desconhecida';
+      // Falha definitiva antes do transporte libera reserva e permite a
+      // proxima tentativa numerada dentro do teto do mandato. Qualquer outra
+      // excecao depois de possivel transporte e incerteza real e fica retida.
+      if (ehFalhaDefinitivaAdapter(e)) {
+        await this.finalizarSemEfeito(intencao, motivo);
+        return { tipo: 'falhou', operacaoId, efeitoKey: intencao.efeitoKey, erro: motivo };
+      }
       await this.store.atualizarIntencao(operacaoId, { estado: 'incerto', motivo }, { finalizado: false });
       await this.ledgerAppend(intencao.pedidoId, 'contato_incerto', { ...baseLedger, canal: intencao.canal, motivo });
       return { tipo: 'incerta', operacaoId, efeitoKey: intencao.efeitoKey, erro: motivo };

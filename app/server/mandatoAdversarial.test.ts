@@ -56,7 +56,7 @@ describe('correcoes adversariais de mandatos', () => {
     const insercao = await store.inserirIntencao({
       operacaoId, efeitoKey, mandatoId, mandatoVersao: 1,
       acao: 'solicitar_status', canal: 'email_loopback', pedidoId: 'pedido-local-1', casoId: 'caso-local-1', destinatario: 'parceiro1@loopback.test',
-      conteudo: {}, payloadHash: 'h_manual', custoEstimadoBrl: 0.01, tentativa: 1, estado,
+      conteudo: {}, payloadHash: 'h_manual', custoEstimadoBrl: 0.01, tentativa: 1, episodio: '', estado,
       idExterno: null, recibo: null, motivo: null, retomarEm: null,
     });
     if (insercao !== 'inserida') throw new Error(`intenção manual não inserida: ${insercao}`);
@@ -197,7 +197,7 @@ describe('correcoes adversariais de mandatos', () => {
     const insercao = await store.inserirIntencao({
       operacaoId: 'op_nova', efeitoKey: 'k_reuso', mandatoId: id, mandatoVersao: 1,
       acao: 'solicitar_status', canal: 'email_loopback', pedidoId: 'pedido-local-1', casoId: 'caso-local-1', destinatario: 'parceiro1@loopback.test',
-      conteudo: {}, payloadHash: 'h_manual', custoEstimadoBrl: 0.01, tentativa: 1, estado: 'reservada',
+      conteudo: {}, payloadHash: 'h_manual', custoEstimadoBrl: 0.01, tentativa: 1, episodio: '', estado: 'reservada',
       idExterno: null, recibo: null, motivo: null, retomarEm: null,
     });
     expect(insercao).toBe('inserida');

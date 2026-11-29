@@ -67,6 +67,7 @@ CREATE TABLE IF NOT EXISTS mandato_intencoes (
   payload_hash TEXT NOT NULL,
   custo_estimado_brl NUMERIC(10,2) NOT NULL,
   tentativa INT NOT NULL,
+  episodio TEXT NOT NULL DEFAULT '',
   estado TEXT NOT NULL CHECK (estado IN ('aguardando','reservada','despachando','aceito','falhou','incerto','bloqueado','cancelado')),
   id_externo TEXT NULL,
   recibo JSONB NULL,
@@ -87,6 +88,11 @@ CREATE INDEX IF NOT EXISTS mandato_intencoes_pendentes ON mandato_intencoes (wor
 ALTER TABLE mandato_intencoes DROP CONSTRAINT IF EXISTS mandato_intencoes_workspace_id_efeito_key_key;
 CREATE UNIQUE INDEX IF NOT EXISTS mandato_intencoes_efeito_vivo ON mandato_intencoes (workspace_id, efeito_key)
   WHERE estado IN ('aguardando','reservada','despachando','incerto','aceito');
+-- Migracao explicita v1 para v2: bancos criados no primeiro marco recebem a
+-- coluna de episodio com o episodio unico implicito. Como a chave canonica
+-- do efeito mudou de formato, dados de demonstracao anteriores nao se
+-- deduplicam com ordens novas; o marco e local e controlado, sem producao.
+ALTER TABLE mandato_intencoes ADD COLUMN IF NOT EXISTS episodio TEXT NOT NULL DEFAULT '';
 
 CREATE TABLE IF NOT EXISTS mandato_decisoes (
   id BIGSERIAL PRIMARY KEY,
@@ -172,6 +178,7 @@ export interface IntencaoMandato {
   payloadHash: string;
   custoEstimadoBrl: number;
   tentativa: number;
+  episodio: string;
   estado: EstadoIntencaoMandato;
   idExterno: string | null;
   recibo: Record<string, unknown> | null;
@@ -264,6 +271,7 @@ function intencaoRow(r: Record<string, unknown>): IntencaoMandato {
     payloadHash: String(r['payload_hash']),
     custoEstimadoBrl: numero(r['custo_estimado_brl']),
     tentativa: inteiro(r['tentativa']),
+    episodio: (r['episodio'] as string | null) ?? '',
     estado: r['estado'] as EstadoIntencaoMandato,
     idExterno: (r['id_externo'] as string | null) ?? null,
     recibo: r['recibo'] === null || r['recibo'] === undefined ? null : json<Record<string, unknown>>(r['recibo']),
@@ -419,7 +427,7 @@ export class MandateStore {
   async usoDoMandato(mandatoId: string, db: Db = this.db): Promise<{ efeitosReservadosOuIniciados: number; custoReservadoBrl: number }> {
     const rows = await db.query<Record<string, unknown>>(
       `SELECT count(*)::int AS n, COALESCE(sum(custo_estimado_brl),0)::float8 AS custo
-       FROM mandato_intencoes WHERE workspace_id=$1 AND mandato_id=$2 AND estado <> 'cancelado'`,
+       FROM mandato_intencoes WHERE workspace_id=$1 AND mandato_id=$2 AND estado IN ('aguardando','reservada','despachando','incerto','aceito')`,
       [this.workspace, mandatoId],
     );
     return { efeitosReservadosOuIniciados: inteiro(rows[0]?.['n'] ?? 0), custoReservadoBrl: numero(rows[0]?.['custo'] ?? 0) };
@@ -428,8 +436,8 @@ export class MandateStore {
   async inserirIntencao(intencao: Omit<IntencaoMandato, 'id' | 'workspaceId' | 'criadoEm' | 'atualizadoEm' | 'despachadoEm' | 'finalizadoEm'>, db: Db = this.db): Promise<'inserida' | 'existente'> {
     const rows = await db.query(
       `INSERT INTO mandato_intencoes
-       (workspace_id,operacao_id,efeito_key,mandato_id,mandato_versao,acao,canal,pedido_id,caso_id,destinatario,conteudo,payload_hash,custo_estimado_brl,tentativa,estado,id_externo,recibo,motivo,retomar_em)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
+       (workspace_id,operacao_id,efeito_key,mandato_id,mandato_versao,acao,canal,pedido_id,caso_id,destinatario,conteudo,payload_hash,custo_estimado_brl,tentativa,episodio,estado,id_externo,recibo,motivo,retomar_em)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
        ON CONFLICT DO NOTHING RETURNING id`,
       [
         this.workspace,
@@ -446,6 +454,7 @@ export class MandateStore {
         intencao.payloadHash,
         intencao.custoEstimadoBrl,
         intencao.tentativa,
+        intencao.episodio,
         intencao.estado,
         intencao.idExterno,
         intencao.recibo ? JSON.stringify(intencao.recibo) : null,
@@ -482,6 +491,18 @@ export class MandateStore {
       [this.workspace, efeitoKey],
     );
     return rows[0] ? intencaoRow(rows[0]) : null;
+  }
+
+  // Todas as intencoes do efeito canonico em qualquer estado, da mais nova
+  // para a mais antiga. Base da tentativa numerada: falha definitiva sem
+  // transporte libera nova tentativa ate o teto do mandato; estado incerto
+  // e vivo e nunca passa por aqui como candidato a retry.
+  async intencoesPorEfeito(efeitoKey: string, db: Db = this.db): Promise<IntencaoMandato[]> {
+    const rows = await db.query<Record<string, unknown>>(
+      `SELECT * FROM mandato_intencoes WHERE workspace_id=$1 AND efeito_key=$2 ORDER BY id DESC`,
+      [this.workspace, efeitoKey],
+    );
+    return rows.map(intencaoRow);
   }
 
   async registrarVinculo(
@@ -609,9 +630,11 @@ export class MandateStore {
 
   async listarEfeitos(mandatoId: string): Promise<EfeitoCapturado[]> {
     const rows = await this.db.query<Record<string, unknown>>(
-      `SELECT c.* FROM efeitos_capturados c JOIN mandato_intencoes i
-         ON i.workspace_id=c.workspace_id AND i.efeito_key=c.efeito_key
-       WHERE c.workspace_id=$1 AND i.mandato_id=$2 ORDER BY c.capturado_em, c.efeito_key`,
+      `SELECT c.* FROM efeitos_capturados c
+       WHERE c.workspace_id=$1 AND EXISTS (
+         SELECT 1 FROM mandato_intencoes i
+         WHERE i.workspace_id=c.workspace_id AND i.efeito_key=c.efeito_key AND i.mandato_id=$2
+       ) ORDER BY c.capturado_em, c.efeito_key`,
       [this.workspace, mandatoId],
     );
     return rows.map((r) => ({
