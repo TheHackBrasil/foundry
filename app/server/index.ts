@@ -1142,12 +1142,18 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
   });
   const operadorComMandatos = operador as Partial<ModuloOperador>;
   const fluxoMandatosDaLideranca = () => (operadorComMandatos.operador?.lider ? (operadorComMandatos.fluxoMandatos?.() ?? null) : null);
+  // Fallback local fora do workflow duravel: desenvolvimento e testes o
+  // ligam por MANDATOS_FALLBACK_LOCAL=1. Sem lider e sem a chave, nenhum
+  // efeito sai por replica ou instancia improvisada (modo degradado).
+  const fallbackLocalMandatos = cfg.mandatosFallbackLocal === true;
+  if (fallbackLocalMandatos) app.log.warn('mandatos: fallback local habilitado, execucao degradada fora do workflow duravel (somente desenvolvimento/teste)');
   registrarRotasMandatos(app, {
     store: mandateStore,
     seedWs,
     token: cfg.operadorAprovadorToken,
     limiteEscrita,
-    aprovacaoAberta: () => backoffice.aprovacaoAberta(),
+    duravelDisponivel: () => fluxoMandatosDaLideranca() !== null,
+    fallbackLocalPermitido: () => fallbackLocalMandatos,
     iniciarRodada: async (workspace, mandatoId) => {
       const fluxoMandatos = fluxoMandatosDaLideranca();
       if (!fluxoMandatos) return false;
@@ -1179,7 +1185,7 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
         const fluxoMandatos = fluxoMandatosDaLideranca();
         if (fluxoMandatos) {
           await fluxoMandatos.rodar({ workspace: ws }).catch((e) => app.log.warn({ err: e, workspace: ws }, 'mandatos: recuperacao DBOS falhou'));
-        } else {
+        } else if (fallbackLocalMandatos) {
           const executor = new EffectExecutorMandato(scoped);
           await executor.recuperarPendentes().catch((e) => app.log.warn({ err: e, workspace: ws }, 'mandatos: recuperacao falhou'));
         }
@@ -1187,7 +1193,7 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
         for (const mandato of ativos) {
           if (fluxoMandatos) {
             await fluxoMandatos.rodar({ workspace: ws, mandatoId: mandato.mandatoId }).catch((e) => app.log.warn({ err: e, workspace: ws, mandato: mandato.mandatoId }, 'mandatos: rodada DBOS falhou'));
-          } else {
+          } else if (fallbackLocalMandatos) {
             const executor = new EffectExecutorMandato(scoped);
             await executor.executarMandato(mandato.mandatoId).catch((e) => app.log.warn({ err: e, workspace: ws, mandato: mandato.mandatoId }, 'mandatos: rodada falhou'));
           }

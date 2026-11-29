@@ -13,7 +13,7 @@ describe('API mínima de mandatos autônomos', () => {
 
   beforeEach(async () => {
     db = await createLiteDb();
-    const cfg = { ...configDoEnv({}), operadorAprovadorToken: TOKEN };
+    const cfg = { ...configDoEnv({}), operadorAprovadorToken: TOKEN, mandatosFallbackLocal: true };
     app = (await buildServer(db, { workspacePadrao: WS, config: cfg })).app;
   });
 

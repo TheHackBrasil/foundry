@@ -5,7 +5,7 @@
 
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { validarDefinicaoMandato } from '../shared/mandate.js';
-import type { OrdemEfeitoMandato } from '../shared/mandatePolicy.js';
+import { custoAutoritativoBrl, type OrdemEfeitoMandato } from '../shared/mandatePolicy.js';
 import { bearerConfere } from './controle.js';
 import { EffectExecutorMandato } from './effectExecutor.js';
 import type { MandateStore } from './mandateStore.js';
@@ -15,12 +15,18 @@ export interface OpcoesRotasMandatos {
   executor?: EffectExecutorMandato;
   executorPara?: (store: MandateStore) => EffectExecutorMandato;
   // Quando o operador DBOS e lider, inicia a rodada duravel e devolve true.
-  // False significa indisponivel; o fallback local usa o mesmo executor.
+  // False significa indisponivel.
   iniciarRodada?: (workspace: string, mandatoId: string) => Promise<boolean>;
   recuperarPendentes?: (workspace: string) => Promise<boolean>;
+  // true quando existe lider duravel nesta instancia; usado para sinalizar o
+  // modo de execucao na leitura, sem executar nada.
+  duravelDisponivel?: () => boolean;
+  // Fallback local (mesmo executor, fora do workflow duravel): so vale quando
+  // explicitamente configurado para desenvolvimento/teste. Fora disso, sem
+  // lider duravel nenhum efeito sai por replica ou instancia improvisada.
+  fallbackLocalPermitido?: () => boolean;
   seedWs: string;
   token: string | null | undefined;
-  aprovacaoAberta?: () => boolean;
   limiteEscrita?: Record<string, unknown>;
 }
 
@@ -36,20 +42,31 @@ class Recusa extends Error {
 
 const recusar = (reply: FastifyReply, r: Recusa): FastifyReply => reply.code(r.status).send({ erro: r.message, ...(r.motivo ? { motivo: r.motivo } : {}) });
 
-function ordemValidaHttp(v: unknown): OrdemEfeitoMandato | null {
+// O custo nao e entrada do cliente: vale a tabela autoritativa do servidor
+// por acao e canal. Payload que insiste em custo divergente e recusado de
+// forma explicita em vez de ser ignorado em silencio; payload sem custo ou
+// com o valor exato da tabela segue normalmente.
+function ordemValidaHttp(v: unknown): { ordem: OrdemEfeitoMandato } | { erro: string } | null {
   if (typeof v !== 'object' || v === null || Array.isArray(v)) return null;
   const o = v as Record<string, unknown>;
   if (o['acao'] !== 'solicitar_status' || o['canal'] !== 'email_loopback') return null;
   if (typeof o['pedidoId'] !== 'string' || typeof o['casoId'] !== 'string' || typeof o['destinatario'] !== 'string') return null;
-  if (typeof o['custoEstimadoBrl'] !== 'number' || !Number.isFinite(o['custoEstimadoBrl'])) return null;
+  const custoTabela = custoAutoritativoBrl('solicitar_status', 'email_loopback');
+  if (custoTabela === null) return null;
+  if (o['custoEstimadoBrl'] !== undefined) {
+    if (typeof o['custoEstimadoBrl'] !== 'number' || !Number.isFinite(o['custoEstimadoBrl'])) return null;
+    if (Math.round(o['custoEstimadoBrl'] * 100) !== Math.round(custoTabela * 100)) return { erro: 'custo_divergente' };
+  }
   return {
-    acao: 'solicitar_status',
-    canal: 'email_loopback',
-    pedidoId: o['pedidoId'],
-    casoId: o['casoId'],
-    destinatario: o['destinatario'].toLowerCase(),
-    custoEstimadoBrl: o['custoEstimadoBrl'],
-    tentativa: 1,
+    ordem: {
+      acao: 'solicitar_status',
+      canal: 'email_loopback',
+      pedidoId: o['pedidoId'],
+      casoId: o['casoId'],
+      destinatario: o['destinatario'].toLowerCase(),
+      custoEstimadoBrl: custoTabela,
+      tentativa: 1,
+    },
   };
 }
 
@@ -72,20 +89,31 @@ export function registrarRotasMandatos(app: FastifyInstance, o: OpcoesRotasManda
   const exigirNaoSeed = (req: FastifyRequest): void => {
     if (req.workspace === o.seedWs) throw new Recusa(403, 'O workspace de exemplo é somente leitura.', 'seed_somente_leitura');
   };
+  // Decisao sobre mandato e sempre autenticada: a credencial de aprovador e
+  // verificada no servidor em qualquer modo, inclusive demonstracao local. A
+  // posse do cookie ou do workspace nunca concede capacidade (spec 0024, RF1);
+  // a chave de aprovacao aberta do backoffice vale apenas para os planos
+  // antigos do operador e nao se aplica aqui.
   const exigirAprovador = (req: FastifyRequest): void => {
-    if (o.aprovacaoAberta?.()) return;
     if (!bearerConfere(req.headers.authorization, o.token)) throw new Recusa(401, 'Credencial de aprovador ausente ou inválida.', 'credencial_invalida');
+  };
+
+  const modoExecucao = (): 'duravel' | 'local_degradado' | 'sem_executor' => {
+    if (o.duravelDisponivel?.()) return 'duravel';
+    if (o.fallbackLocalPermitido?.()) return 'local_degradado';
+    return 'sem_executor';
   };
 
   async function detalhe(store: MandateStore, mandatoId: string): Promise<Record<string, unknown>> {
     const mandato = await store.obter(mandatoId);
     if (!mandato) throw new Recusa(404, 'mandato não encontrado');
-    const [uso, intencoes, decisoes, transicoes, efeitos] = await Promise.all([
+    const [uso, intencoes, decisoes, transicoes, efeitos, vinculos] = await Promise.all([
       store.usoDoMandato(mandatoId),
       store.listarIntencoes(mandatoId),
       store.decisoes(mandatoId),
       store.transicoes(mandatoId),
       store.listarEfeitos(mandatoId),
+      store.listarVinculos(mandatoId),
     ]);
     const humanas = transicoes.filter((t) => t.ator === 'aprovador').length;
     const posAprovacao = (() => {
@@ -99,6 +127,8 @@ export function registrarRotasMandatos(app: FastifyInstance, o: OpcoesRotasManda
       decisoes,
       transicoes,
       efeitos,
+      vinculos,
+      modoExecucao: modoExecucao(),
       intervencoesHumanas: humanas,
       intervencoesPosAprovacao: posAprovacao,
     };
@@ -138,13 +168,17 @@ export function registrarRotasMandatos(app: FastifyInstance, o: OpcoesRotasManda
     const motivo = typeof req.body?.motivo === 'string' ? req.body.motivo.slice(0, 120) : null;
     const r = await storeDoReq(req).transicionar(req.params.id, tipo, 'aprovador', versao, motivo);
     if (r.tipo === 'conflito') throw new Recusa(r.motivo === 'mandato_inexistente' ? 404 : 409, r.motivo === 'versao_antiga' ? 'A versão do mandato mudou. Recarregue antes de decidir.' : 'Transição inválida para o estado atual.', r.motivo);
-    if (tipo === 'aprovar') {
+    // Aprovacao e retomada disparam a rodada completa: recuperacao das
+    // pendencias mais replanejamento do escopo aprovado. Retomar so recuperar
+    // pendencias deixaria parado o mandato pausado antes de qualquer reserva.
+    // Sem lider duravel, o fallback local so executa quando explicitamente
+    // configurado; fora disso nada sai por esta instancia.
+    if (tipo === 'aprovar' || tipo === 'retomar') {
       const duravel = o.iniciarRodada ? await o.iniciarRodada(req.workspace, req.params.id) : false;
-      if (!duravel) await executorDoReq(req).executarMandato(req.params.id);
-    }
-    if (tipo === 'retomar') {
-      const duravel = o.recuperarPendentes ? await o.recuperarPendentes(req.workspace) : false;
-      if (!duravel) await executorDoReq(req).recuperarPendentes();
+      if (!duravel && o.fallbackLocalPermitido?.()) {
+        await executorDoReq(req).recuperarPendentes();
+        await executorDoReq(req).executarMandato(req.params.id);
+      }
     }
     return detalhe(storeDoReq(req), req.params.id);
   }
@@ -178,9 +212,12 @@ export function registrarRotasMandatos(app: FastifyInstance, o: OpcoesRotasManda
     { config: o.limiteEscrita ?? {} },
     tratar(async (req) => {
       exigirNaoSeed(req);
-      const ordem = ordemValidaHttp(req.body?.ordem);
-      if (!ordem) throw new Recusa(400, 'ordem inválida', 'ordem_invalida');
-      const resultado = await executorDoReq(req).processarOrdem(req.params.id, ordem);
+      const validada = ordemValidaHttp(req.body?.ordem);
+      if (!validada) throw new Recusa(400, 'ordem inválida', 'ordem_invalida');
+      if ('erro' in validada) {
+        throw new Recusa(400, 'O custo é definido no servidor por ação e canal; o valor informado diverge do autoritativo.', validada.erro);
+      }
+      const resultado = await executorDoReq(req).processarOrdem(req.params.id, validada.ordem);
       return { resultado, detalhe: await detalhe(storeDoReq(req), req.params.id) };
     }),
   );
