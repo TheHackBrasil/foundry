@@ -250,8 +250,8 @@
 }
 
 @media (max-width: 67rem) {
-  #problema .consequence { grid-template-columns: 1fr; gap: .65rem; }
-  #problema .consequence .text-link { justify-self: start; }
+  #problema .consequence { grid-template-columns: minmax(0, 1fr); gap: .65rem; }
+  #problema .consequence .text-link { justify-self: start; white-space: normal; max-width: 100%; }
 }
 
 @media (max-width: 39rem) {
