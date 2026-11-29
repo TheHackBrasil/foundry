@@ -161,4 +161,65 @@
   reducedMotion.addEventListener("change", scheduleScroll);
   staticArt.addEventListener("change", scheduleScroll);
   scheduleScroll();
+
+  const auditToggle = document.querySelector(".audit-toggle");
+  const auditPanel = document.querySelector("#audit-panel");
+  const auditNotes = Array.from(document.querySelectorAll(".audit-note"));
+  const auditCurrentTitle = document.querySelector("#audit-current-title");
+  const auditCurrentBody = document.querySelector("#audit-current-body");
+  const auditEmptyTitle = "Selecione uma etiqueta para ver o que é dado real, ilustração ou hipótese.";
+  const auditEmptyBody = "A explicação aparece aqui, sem sair da leitura.";
+
+  function resetAuditSelection() {
+    auditNotes.forEach((note) => note.setAttribute("aria-pressed", "false"));
+    auditCurrentTitle.textContent = auditEmptyTitle;
+    auditCurrentBody.textContent = auditEmptyBody;
+  }
+
+  function selectAuditNote(selected) {
+    auditNotes.forEach((note) => note.setAttribute("aria-pressed", String(note === selected)));
+    auditCurrentTitle.textContent = selected.dataset.auditTitle;
+    auditCurrentBody.textContent = selected.dataset.auditBody;
+  }
+
+  function setAuditMode(open) {
+    document.body.classList.toggle("audit-on", open);
+    auditToggle.setAttribute("aria-pressed", String(open));
+    auditPanel.hidden = !open;
+    resetAuditSelection();
+  }
+
+  if (auditToggle && auditPanel && auditCurrentTitle && auditCurrentBody) {
+    auditToggle.addEventListener("click", () => {
+      setAuditMode(auditToggle.getAttribute("aria-pressed") !== "true");
+    });
+    auditNotes.forEach((note) => {
+      note.addEventListener("click", () => {
+        if (note.getAttribute("aria-pressed") === "true") resetAuditSelection();
+        else selectAuditNote(note);
+      });
+    });
+    const auditSections = [...new Set(auditNotes.map((note) => note.closest("section")).filter(Boolean))];
+    if ("IntersectionObserver" in window && auditSections.length > 0) {
+      const visibleSections = new Set();
+      const zoneObserver = new IntersectionObserver((entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) visibleSections.add(entry.target);
+          else visibleSections.delete(entry.target);
+        });
+        document.body.classList.toggle("audit-zone", visibleSections.size > 0);
+      });
+      auditSections.forEach((section) => zoneObserver.observe(section));
+    } else {
+      document.body.classList.add("audit-zone");
+    }
+
+    document.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || auditToggle.getAttribute("aria-pressed") !== "true") return;
+      const active = document.activeElement;
+      const inAudit = active instanceof Element && Boolean(active.closest(".audit-panel") || active.closest(".audit-note") || active === auditToggle);
+      setAuditMode(false);
+      if (inAudit) auditToggle.focus();
+    });
+  }
 })();

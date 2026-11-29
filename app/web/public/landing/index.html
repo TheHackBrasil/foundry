@@ -75,7 +75,7 @@
             "name": "O que o histórico auditável da Forseti comprova?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Comprova a cronologia imutável da entrega: fonte original, canal de contato, horário exato, gravação de áudio e evidências seladas para proteger sua empresa em disputas de diárias."
+              "text": "Comprova a cronologia da entrega dentro do recorte implementado: fonte original, canal de contato, horário e evidências associadas ao pedido. Canais adicionais, como voz, entram quando estiverem implementados."
             }
           }
         ]
@@ -148,12 +148,12 @@
 :root [hidden]:where(:not([hidden="until-found" i])) { display: none; }
 /* /OD-LAYOUT-PRIMITIVES v1 */
   </style>
-  <link rel="stylesheet" href="https://forseti-production-fcb91f35.up.railway.app/landing/styles.css?v=forseti-2026-11-29-mobile-fold-1">
+  <link rel="stylesheet" href="https://forseti-production-fcb91f35.up.railway.app/landing/styles.css?v=forseti-2026-11-29-audit-1">
   <link rel="stylesheet" href="https://forseti-production-fcb91f35.up.railway.app/landing/gargalo.css?v=templo-10">
   <link rel="stylesheet" href="https://forseti-production-fcb91f35.up.railway.app/landing/renaissance-signals.css?v=papel-forseti-2">
   <link rel="stylesheet" href="https://forseti-production-fcb91f35.up.railway.app/landing/signal-scroll.css?v=clear-2">
-  <link rel="stylesheet" href="https://forseti-production-fcb91f35.up.railway.app/landing/reconciliacao.css?v=papel-forseti-2">
-  <script src="https://forseti-production-fcb91f35.up.railway.app/landing/script.js?v=forseti-2026-11-29" defer></script>
+  <link rel="stylesheet" href="https://forseti-production-fcb91f35.up.railway.app/landing/reconciliacao.css?v=audit-forseti-1">
+  <script src="https://forseti-production-fcb91f35.up.railway.app/landing/script.js?v=forseti-2026-11-29-audit-1" defer></script>
   <script src="https://forseti-production-fcb91f35.up.railway.app/landing/gargalo.js?v=templo-3" defer></script>
   <script src="https://forseti-production-fcb91f35.up.railway.app/landing/assets/forseti-stickers.js?v=truck-2" defer></script>
   <script src="https://forseti-production-fcb91f35.up.railway.app/landing/signal-scroll.js?v=clear-2" defer></script>
@@ -168,8 +168,28 @@
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14m-7-7v14"/></symbol>
     <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 8h16M4 16h16"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-audit" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m14.8 14.8 4.7 4.7M8.2 10.4l1.7 1.7 3-3.2"/></symbol>
   </svg>
   <a class="skip-link" href="#conteudo">Ir para o conteúdo</a>
+  <button class="audit-toggle" type="button" aria-pressed="false" aria-controls="audit-panel">
+    <svg class="od-icon" aria-hidden="true"><use href="#i-audit"/></svg><span>Ler como auditor</span>
+  </button>
+  <aside class="audit-panel" id="audit-panel" aria-labelledby="audit-panel-title" hidden>
+    <h2 id="audit-panel-title">Esta página separa evidência, cenário e visão.</h2>
+    <div class="audit-current" aria-live="polite">
+      <p class="mono">ETIQUETA SELECIONADA</p>
+      <strong id="audit-current-title">Selecione uma etiqueta para ver o que é dado real, ilustração ou hipótese.</strong>
+      <p id="audit-current-body">A explicação aparece aqui, sem sair da leitura.</p>
+    </div>
+    <ol class="audit-chain" aria-label="Cadeia de execução de uma exceção">
+      <li>Detectar</li>
+      <li>Confirmar</li>
+      <li>Comunicar</li>
+      <li>Coordenar</li>
+      <li>Registrar</li>
+    </ol>
+    <p class="audit-panel-note">Cadeia ilustrada no cenário Krona. Não é certificação independente.</p>
+  </aside>
 
   <header class="site-header">
     <div class="shell header-inner">
@@ -452,6 +472,7 @@
         <figure class="rec-product" data-sc-cue="0.80 1 0.2 0.02">
           <img src="https://forseti-production-fcb91f35.up.railway.app/landing/assets/produto-torre-krona.webp" alt="Captura real da torre Forseti: pedido da Krona Eletrônicos com entrega atrasada, divergências sinalizadas em lavanda e quinze tarefas distribuídas por setor" loading="lazy">
           <figcaption class="mono">TORRE FORSETI · CAPTURA REAL DA DEMONSTRAÇÃO PÚBLICA</figcaption>
+          <button class="audit-note audit-note--real" type="button" aria-pressed="false" data-audit-title="Captura real da demonstração pública." data-audit-body="A imagem mostra dados fictícios da base Krona; não é conta de cliente nem prova de resultado de mercado.">captura real da demo</button>
         </figure>
       </div>
     </section>
@@ -479,6 +500,7 @@
               <h3>A NF-e é emitida</h3>
               <p>A Krona emite a NF-e 3526: dez volumes, 510 kg, entrega prevista para o mesmo dia no CD Anhanguera. Para o ERP, o pedido está resolvido.</p>
               <div class="caso-evidence caso-evidence--doc"><span class="mono">NF-e 3526</span><span>10 vol · 510 kg</span><span>prev. 20/01</span></div>
+              <button class="audit-note audit-note--scenario" type="button" aria-pressed="false" data-audit-title="Documento ilustrativo." data-audit-body="A NF-e representa o tipo de fonte lida no recorte; empresas, valores e datas pertencem à base fictícia de demonstração.">cenário fictício</button>
             </div>
           </article>
 
@@ -492,6 +514,7 @@
                 <span><b>510 kg</b> × <b>520 kg</b></span>
                 <span><b>10 vol</b> × <b>12 vol</b></span>
               </div>
+              <button class="audit-note audit-note--implemented" type="button" aria-pressed="false" data-audit-title="Divergência comparável no recorte." data-audit-body="A demonstração lê documentos e evidencia campos divergentes; estes valores continuam sendo fictícios.">implementado no recorte</button>
             </div>
           </article>
 
@@ -505,6 +528,7 @@
                 <span>“Reconsolidada em Jundiaí, sai no primeiro caminhão.”</span>
                 <span class="caso-evidence-verdict">nova previsão <b>25/01 · +5d</b></span>
               </div>
+              <button class="audit-note audit-note--vision" type="button" aria-pressed="false" data-audit-title="Canal mostrado como cenário." data-audit-body="O recorte técnico documentado prioriza cobrança por e-mail; WhatsApp e voz não devem ser lidos como prova de implementação.">visão operacional</button>
             </div>
           </article>
 
@@ -517,8 +541,9 @@
                 <span class="mono">TORRE FORSETI</span>
                 <span><b>15</b> tarefas abertas</span>
                 <span><b>4</b> divergências com fonte</span>
-                <span>doca reagendada <b>sem diária</b></span>
+                <span>doca reagendada <b>sem diária</b> (no cenário)</span>
               </div>
+              <button class="audit-note audit-note--real" type="button" aria-pressed="false" data-audit-title="Quantidades da base pública fictícia." data-audit-body="Elas demonstram o mecanismo de propagação; não são resultado medido em cliente.">dado da demo</button>
             </div>
           </article>
 
@@ -532,6 +557,7 @@
                 <span>reconciliadas <b>22/01 · 14:06</b></span>
                 <span>autor e origem em cada correção</span>
               </div>
+              <button class="audit-note audit-note--hypothesis" type="button" aria-pressed="false" data-audit-title="Desfecho ilustrativo." data-audit-body="A cena mostra o mecanismo pretendido de coordenação; não há medição de ROI nem validação de mercado nesta página.">hipótese de valor</button>
             </div>
           </article>
 
@@ -604,7 +630,7 @@
           <h3>Times que precisam de histórico comprovável</h3>
           <p>Para operações que disputam diárias e prazos com transportadoras e precisam mostrar, com evidência, quando a informação existiu e quem a confirmou.</p>
           <ul class="monolith-features">
-            <li><strong>Linha do tempo com fonte:</strong> transcrições, carimbos e posições fiscais.</li>
+            <li><strong>Linha do tempo com fonte:</strong> registros de contato, carimbos e posições fiscais.</li>
             <li><strong>Contestação com contexto:</strong> evidências organizadas por pedido e por trecho.</li>
             <li><strong>Convivência com ERP:</strong> a camada atravessa os sistemas, não substitui.</li>
           </ul>
@@ -631,7 +657,7 @@
         <details><summary>A Forseti substitui nosso ERP, TMS ou WMS atual?<svg class="od-icon" aria-hidden="true"><use href="#i-plus"/></svg></summary><p>Não. A Forseti opera como camada de coordenação e busca ativa ao lado dos seus sistemas existentes, consumindo NF-e e CT-e sem exigir substituição nem migrações traumáticas.</p></details>
         <details><summary>Como a plataforma busca dados de transportadoras sem API nem portal?<svg class="od-icon" aria-hidden="true"><use href="#i-plus"/></svg></summary><p>A operação pode configurar cobranças de status por e-mail ou telefone. A Forseti relaciona o retorno ao pedido e registra a fonte para conferência.</p></details>
         <details><summary>Os transportadores parceiros precisam instalar novos softwares?<svg class="od-icon" aria-hidden="true"><use href="#i-plus"/></svg></summary><p>Zero instalação e zero barreira. O parceiro responde aos contatos nos canais habituais da sua rotina.</p></details>
-        <details><summary>O que o histórico auditável da Forseti comprova?<svg class="od-icon" aria-hidden="true"><use href="#i-plus"/></svg></summary><p>Comprova a cronologia imutável da entrega: fonte original, canal de contato, horário exato, gravação de áudio e evidências seladas para proteger sua empresa em disputas de diárias.</p></details>
+        <details><summary>O que o histórico auditável da Forseti comprova?<svg class="od-icon" aria-hidden="true"><use href="#i-plus"/></svg></summary><p>Comprova a cronologia da entrega dentro do recorte implementado: fonte original, canal de contato, horário e evidências associadas ao pedido. Canais adicionais, como voz, entram quando estiverem implementados.</p></details>
       </div>
     </section>
 
@@ -642,16 +668,16 @@
       <div class="shell contact-grid" data-sc-in>
         <div class="contact-copy">
           <p class="eyebrow"><span class="harmonic-mark" aria-hidden="true"></span> DIAGNÓSTICO OPERACIONAL</p>
-          <h2 id="contato-title">Vamos entender onde sua malha perde contexto.</h2>
-          <p class="lead">Conte brevemente como suas entregas operam hoje. Desenhamos um mapa de vácuos de informação da sua cadeia sem nenhum compromisso.</p>
+          <h2 id="contato-title">Veja onde uma malha pode perder contexto.</h2>
+          <p class="lead">Este protótipo mostra quais sinais a Forseti procuraria na sua malha. Nesta página, nada é enviado: o teste acontece só no navegador.</p>
           <ol class="contact-roadmap">
             <li><span class="mono">01</span><div><strong>Você descreve a exceção recorrente</strong><p>Sem dados confidenciais: apenas a divergência ou tipo de atraso que mais sobrecarrega sua equipe.</p></div></li>
-            <li><span class="mono">02</span><div><strong>Mapeamos os pontos cegos dos parceiros</strong><p>Identificamos onde o status congela e quais decisões poderiam ser antecipadas.</p></div></li>
-            <li><span class="mono">03</span><div><strong>Avaliamos o potencial de piloto</strong><p>Se fizer sentido mútuo, definimos um escopo reduzido para demonstrar economia na prática.</p></div></li>
+            <li><span class="mono">02</span><div><strong>O desenho evidencia pontos cegos dos parceiros</strong><p>O objetivo é mostrar onde o status congela e quais decisões poderiam ser antecipadas.</p></div></li>
+            <li><span class="mono">03</span><div><strong>A avaliação de piloto fica para uma conversa real</strong><p>Esta página não coleta seus dados nem promete economia; ela mostra o método de diagnóstico.</p></div></li>
           </ol>
         </div>
         <form id="contact-form" class="contact-form" novalidate data-sc-spotlight>
-          <h3>Solicitar diagnóstico da minha operação</h3>
+          <h3>Testar diagnóstico da minha operação</h3>
           <p class="form-note" id="form-note">Formulário demonstrativo. Os dados ficam no seu navegador e não são enviados.</p>
           <div class="form-field od-field"><label for="nome">Nome</label><input id="nome" name="nome" autocomplete="name" required maxlength="120" aria-describedby="nome-erro"><span id="nome-erro" class="field-error" hidden></span></div>
           <div class="form-field od-field"><label for="email">E-mail corporativo</label><input id="email" name="email" type="email" inputmode="email" spellcheck="false" autocomplete="email" required maxlength="200" aria-describedby="email-erro"><span id="email-erro" class="field-error" hidden></span></div>

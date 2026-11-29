@@ -716,3 +716,228 @@
   .fit-monolith:nth-child(2), .fit-monolith:nth-child(3) { margin-top: 0; }
   .fit-honest { grid-template-columns: 1fr; gap: 0.5rem; }
 }
+
+
+/* --------------------------------------------------------------------------
+   MODO AUDITORIA — a página abre sua própria proveniência
+   Opt-in, sem backend: o controle revela etiquetas honestas sobre evidência,
+   cenário e visão. A camada é um instrumento compacto, não um modal.
+   -------------------------------------------------------------------------- */
+
+.audit-toggle {
+  position: fixed;
+  right: clamp(0.75rem, 2vw, 1.5rem);
+  bottom: clamp(0.75rem, 2vw, 1.5rem);
+  z-index: 16;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0.55rem 0.78rem;
+  border: 1px solid rgba(215, 197, 234, 0.42);
+  border-radius: 3px;
+  background: #0B211D;
+  color: #F5F2EB;
+  box-shadow: 0 14px 34px rgba(4, 12, 10, 0.36), 0 3px 10px rgba(4, 12, 10, 0.24);
+  font-family: "Geist Mono", ui-monospace, monospace;
+  font-size: 0.68rem;
+  font-weight: 650;
+  letter-spacing: 0.075em;
+  text-transform: uppercase;
+}
+
+.audit-toggle .od-icon { --od-icon-size: 1.05rem; }
+
+.audit-toggle[aria-pressed="true"] {
+  background: var(--lavanda);
+  border-color: var(--lavanda);
+  color: var(--petroleo-fundo);
+}
+
+.audit-panel {
+  position: fixed;
+  right: clamp(0.75rem, 2vw, 1.5rem);
+  bottom: calc(clamp(0.75rem, 2vw, 1.5rem) + 3.35rem);
+  z-index: 15;
+  width: min(21.5rem, calc(100vw - 1.5rem));
+  max-height: min(52svh, 27rem);
+  overflow: auto;
+  padding: 0.85rem;
+  background: #0B211D;
+  color: #E9E4D8;
+  border: 1px solid rgba(215, 197, 234, 0.32);
+  border-radius: 4px;
+  box-shadow: 0 24px 54px rgba(3, 10, 8, 0.5), 0 5px 16px rgba(3, 10, 8, 0.36);
+  scrollbar-color: rgba(215, 197, 234, 0.55) rgba(245, 242, 235, 0.08);
+}
+
+.audit-panel h2 {
+  margin: 0 0 0.65rem;
+  color: #F5F2EB;
+  font-size: clamp(1.02rem, 1.6vw, 1.24rem);
+  line-height: 1.17;
+  letter-spacing: -0.015em;
+  font-weight: 680;
+}
+
+.audit-current {
+  margin: 0 0 0.72rem;
+  padding: 0.65rem 0.7rem;
+  border: 1px solid rgba(245, 242, 235, 0.14);
+  border-radius: 3px;
+  background: rgba(245, 242, 235, 0.055);
+}
+
+.audit-current > .mono {
+  margin: 0 0 0.35rem;
+  color: var(--lavanda);
+  font-size: 0.56rem;
+  letter-spacing: 0.12em;
+}
+
+.audit-current strong {
+  display: block;
+  color: #F5F2EB;
+  font-size: 0.8rem;
+  line-height: 1.35;
+}
+
+.audit-current p:not(.mono) {
+  margin: 0.28rem 0 0;
+  color: #B7C6BE;
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.audit-chain {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.28rem 0.42rem;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: audit-chain;
+  color: #D9E2DC;
+  font-family: "Geist Mono", ui-monospace, monospace;
+  font-size: 0.64rem;
+  letter-spacing: 0.025em;
+}
+
+.audit-chain li {
+  display: inline-flex;
+  align-items: baseline;
+  counter-increment: audit-chain;
+}
+
+.audit-chain li::before {
+  content: counter(audit-chain, decimal-leading-zero) " /";
+  margin-right: 0.28rem;
+  color: var(--lavanda);
+  font-size: 0.54rem;
+}
+
+.audit-panel-note {
+  margin: 0.58rem 0 0;
+  padding-top: 0.5rem;
+  border-top: 1px solid rgba(245, 242, 235, 0.14);
+  color: #9DB8AF;
+  font-size: 0.68rem;
+  line-height: 1.4;
+}
+
+.audit-note {
+  --audit-accent: var(--lavanda);
+  position: absolute;
+  z-index: 9;
+  display: none;
+  min-height: 1.9rem;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid rgba(215, 197, 234, 0.44);
+  border-radius: 2px;
+  background: rgba(11, 33, 29, 0.95);
+  color: #F5F2EB;
+  box-shadow: 0 8px 20px rgba(3, 10, 8, 0.4);
+  cursor: pointer;
+  font-family: "Geist Mono", ui-monospace, monospace;
+  font-size: 0.62rem;
+  font-weight: 650;
+  letter-spacing: 0.085em;
+  line-height: 1.2;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.audit-note::before {
+  content: "";
+  display: inline-block;
+  width: 0.48rem;
+  height: 0.48rem;
+  margin-right: 0.4rem;
+  border: 1px solid rgba(11, 33, 29, 0.34);
+  border-radius: 50%;
+  background: var(--audit-accent);
+  vertical-align: -0.08rem;
+}
+
+body.audit-on .audit-note { display: block; }
+
+.audit-note[aria-pressed="true"] {
+  background: var(--audit-accent);
+  border-color: var(--audit-accent);
+  color: var(--petroleo-fundo);
+}
+
+.audit-note[aria-pressed="true"]::before {
+  background: var(--petroleo-fundo);
+  border-color: rgba(11, 33, 29, 0.4);
+}
+
+.audit-note--real { --audit-accent: #D7C5EA; }
+.audit-note--implemented { --audit-accent: #9DB8AF; }
+.audit-note--scenario { --audit-accent: #F5F2EB; }
+.audit-note--vision { --audit-accent: #B9A2E2; }
+.audit-note--hypothesis { --audit-accent: #E8D9B8; }
+
+.caso-card { position: relative; }
+.caso-card .audit-note { right: 0.55rem; bottom: -0.72rem; }
+.rec-product .audit-note { top: 0.65rem; right: 0.65rem; }
+
+.audit-toggle,
+.audit-panel {
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 160ms ease, visibility 160ms ease;
+}
+
+body.audit-zone .audit-toggle { opacity: 1; visibility: visible; }
+body.audit-zone .audit-panel:not([hidden]) { opacity: 1; visibility: visible; }
+
+@media (prefers-reduced-motion: reduce) {
+  .audit-toggle,
+  .audit-panel { transition: none; }
+}
+
+@media (max-width: 39rem) {
+  .audit-toggle {
+    right: 0.75rem;
+    bottom: 0.75rem;
+    max-width: calc(100vw - 1.5rem);
+    font-size: 0.62rem;
+  }
+
+  .audit-panel {
+    left: 0.75rem;
+    right: 0.75rem;
+    bottom: 4.15rem;
+    width: auto;
+    max-height: min(54svh, 24rem);
+    padding: 0.78rem;
+  }
+
+  .audit-current { padding: 0.55rem 0.6rem; }
+  .audit-chain { font-size: 0.6rem; }
+  .caso-card .audit-note { right: 0.45rem; bottom: -0.68rem; }
+  .audit-note { max-width: 11rem; white-space: normal; min-height: 2.75rem; }
+  body.audit-on .audit-note { display: flex; align-items: center; }
+}
