@@ -1,6 +1,6 @@
 # Spec 0033: núcleo essencial e leitura sem cortes
 
-**Status:** aprovada
+**Status:** entregue
 **Data:** 2026-11-29
 **Origem:** Thiago autorizou simplificar o produto, remover excesso e fazer polish real, preservando gates e OpenAI principal.
 

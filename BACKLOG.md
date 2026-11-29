@@ -223,3 +223,12 @@ de observabilidade externa para executar os critérios acima.
 ## Núcleo essencial (2026-11-29)
 
 - [x] Implementar [spec 0033](specs/0033-nucleo-essencial/spec.md): aposentar índice wiki e apresentação temporizada da home, separar ferramentas auxiliares e corrigir leitura da revisão em telas estreitas. Preservar mandatos, guardrails, OpenAI, demo isolada, laboratório e gates. Execução local autorizada, sem publicação e sem polling.
+
+Aceite externo da 0033 concluído por Codex: 628 testes selecionados,
+typechecks/builds e 47 checks de browser com GPU física. Evidências e
+limites em [fechamento](specs/0033-nucleo-essencial/fechamento.md).
+
+- [ ] Próximo polish de vocabulário: trocar nomes técnicos de campos nos títulos
+  da fila, como `previsaoEntrega`, por rótulos do domínio no formatter
+  compartilhado. Reproduzido antes e depois da 0033; não fazer substituição
+  de texto ad hoc no cliente. Exige nova spec antes da implementação.

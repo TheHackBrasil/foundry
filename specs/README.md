@@ -39,9 +39,11 @@ imutável (A9).
 | [0030](0030-privacidade-inferencia/spec.md) | Exposição mínima de dados na inferência, política de saída e evidências | aprovada | 2026-11-28 |
 | [0031](0031-ambiente-cliente/spec.md) | Execução no ambiente controlado pelo cliente | aprovada | 2026-11-28 |
 | [0032](0032-integracao-seletiva-gui/spec.md) | Integração seletiva das contribuições Gui sobre a base Devin | aprovada | 2026-11-29 |
-| [0033](0033-nucleo-essencial/spec.md) | Núcleo essencial e leitura sem cortes | aprovada | 2026-11-29 |
+| [0033](0033-nucleo-essencial/spec.md) | Núcleo essencial e leitura sem cortes | entregue | 2026-11-29 |
 
-As specs 0024 a 0029 estão especificadas, com implementação pendente. O
+As specs 0024 a 0029 definem o programa de autonomia, parcialmente
+implementado. O recorte local de mandatos e sua integração têm evidências
+nas specs 0028 e 0032; as tarefas restantes continuam no backlog. O
 [brief do programa](0024-mandatos-autonomia/brief-integracao.md) mapeia os
 12 conceitos, decisões e ordem de execução. A aprovação do mandato cobre
 as ações autorizadas; a harness executa com guardrails determinísticas.

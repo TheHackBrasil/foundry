@@ -2,6 +2,11 @@
 
 <!-- impeccable:product-schema 1 -->
 
+Este documento descreve o site-diário público da Foundry. O produto
+operacional Forseti, no mesmo repositório, tem percurso, stack e setup
+próprios em [app/README.md](app/README.md). A simplificação do seu núcleo
+está na [spec 0033](specs/0033-nucleo-essencial/spec.md).
+
 ## Platform
 
 web
