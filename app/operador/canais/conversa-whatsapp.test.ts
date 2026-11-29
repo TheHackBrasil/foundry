@@ -128,6 +128,15 @@ describe('motor', () => {
     expect(await h.conversas.chaveDoDestino(DESTINO)).toBe('c1');
   });
 
+  it('abrir de novo a mesma chave nao zera a conversa em andamento', async () => {
+    const h = montar();
+    await abrir(h);
+    await h.motor.receber({ de: DESTINO, texto: 'oi' });
+    await h.motor.ocioso();
+    await abrir(h); // mesmo contato_aceito visto de novo (restart)
+    expect((await h.conversas.ler('c1'))?.falas).toHaveLength(3);
+  });
+
   it('numero sem conversa nao entra; com conversa entra e ganha resposta', async () => {
     const h = montar();
     expect(await h.motor.receber({ de: DESTINO, texto: 'oi' })).toBe(false);

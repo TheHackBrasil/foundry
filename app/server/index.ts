@@ -1057,7 +1057,9 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
             if (conversaWhatsapp && ev.tipo === 'contato_aceito' && p.canal === 'whatsapp' && typeof p.chave === 'string' && typeof p.casoId === 'string') {
               void (async () => {
                 const eventos = await store.paraWorkspace(ws).eventosDoPedido(ev.pedidoId);
-                const iniciado = eventos.find((e) => e.tipo === 'contato_iniciado' && (e.payload as { chave?: unknown }).chave === p.chave);
+                const daChave = (tipo: string) => eventos.find((e) => e.tipo === tipo && (e.payload as { chave?: unknown }).chave === p.chave);
+                if (daChave('conversa_concluida')) return; // ja encerrada: nao reabre
+                const iniciado = daChave('contato_iniciado');
                 const hash = (iniciado?.payload as { hashRoteiro?: unknown } | undefined)?.hashRoteiro;
                 const bruto = typeof hash === 'string' ? await store.paraWorkspace(ws).evidencia(hash) : null;
                 const roteiro = bruto ? lerRoteiroGuardado(bruto) : null;

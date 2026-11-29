@@ -178,6 +178,15 @@ describe('linha do tempo do caso (RF26)', () => {
     expect(JSON.stringify(linha)).not.toContain('98765');
   });
 
+  it('conversa no WhatsApp concluida entra como evidencia com resultado e hash (spec 0027)', () => {
+    const es = trilhaBase();
+    es.push(ev('contato_iniciado', { casoId: CASO, chave: H('w'), canal: 'whatsapp' }));
+    es.push(ev('contato_aceito', { casoId: CASO, chave: H('w'), canal: 'whatsapp' }));
+    es.push(ev('conversa_concluida', { casoId: CASO, chave: H('w'), canal: 'whatsapp', resultado: 'respondida', hashTranscricao: H('d') }));
+    const item = linhaDoTempoCaso(es, CASO).find((i) => i.tipo === 'conversa_concluida');
+    expect(item).toMatchObject({ categoria: 'evidencia', canal: 'whatsapp', resultado: 'respondida', hashes: [H('d')] });
+  });
+
   it('caso inexistente devolve lista vazia; declaracao anterior ao caso fica fora', () => {
     const es = trilhaBase();
     expect(linhaDoTempoCaso(es, `${PEDIDO}:77`)).toEqual([]);

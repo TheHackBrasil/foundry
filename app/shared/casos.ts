@@ -490,6 +490,7 @@ const CATEGORIA_OPERADOR: Partial<Record<Evento['tipo'], CategoriaLinhaTempo>> =
   contato_incerto: 'tentativa',
   contato_falhou: 'tentativa',
   ligacao_concluida: 'evidencia',
+  conversa_concluida: 'evidencia',
   operador_decidiu: 'operador',
   resposta_classificada: 'evidencia',
   documento_lido: 'evidencia',

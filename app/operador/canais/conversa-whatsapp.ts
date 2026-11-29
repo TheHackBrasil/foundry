@@ -349,6 +349,9 @@ export function criarConversasWhatsapp(d: DepsConversas): MotorConversas {
     async abrir({ chave, workspace, pedidoId, casoId, roteiro }) {
       const destino = normalizarTelefoneE164(roteiro.contato.destino);
       if (!destino || roteiro.canal !== 'whatsapp') return;
+      // Idempotente: o mesmo contato_aceito visto de novo (restart,
+      // recuperacao do fluxo) nao zera a conversa em andamento.
+      if (await d.conversas.ler(chave)) return;
       const ms = agora();
       await d.conversas.abrir({
         versao: 1,
