@@ -40,6 +40,8 @@ imutável (A9).
 | [0031](0031-ambiente-cliente/spec.md) | Execução no ambiente controlado pelo cliente | aprovada | 2026-11-28 |
 | [0032](0032-integracao-seletiva-gui/spec.md) | Integração seletiva das contribuições Gui sobre a base Devin | aprovada | 2026-11-29 |
 
+| [0033](0033-nucleo-essencial/spec.md) | Núcleo essencial e leitura sem cortes | aprovada | 2026-11-29 |
+
 As specs 0024 a 0029 estão especificadas, com implementação pendente. O
 [brief do programa](0024-mandatos-autonomia/brief-integracao.md) mapeia os
 12 conceitos, decisões e ordem de execução. A aprovação do mandato cobre
@@ -50,7 +52,7 @@ As specs 0030 e 0031 estão especificadas, com implementação pendente. O
 a barreira comum de inferência, a relação com 0024 a 0029 e a prioridade P2
 da implantação privada.
 
-**Próximo número livre:** `0033`
+**Próximo número livre:** `0034`
 
 ## Lacunas conhecidas
 

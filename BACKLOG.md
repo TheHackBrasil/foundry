@@ -217,5 +217,9 @@ de observabilidade externa para executar os critérios acima.
 
 ## Integração seletiva sobre a base Devin (2026-11-29)
 
-- [ ] Executar [spec 0032](specs/0032-integracao-seletiva-gui/spec.md): implementação local concluída na branch `integra/gui-sobre-devin`; retomada de MIME e conclusão de comprovante registrada em `fechamento-retomada.md`. Aceite externo aguarda a segunda instância de verificação de Codex.
+- [x] Executar [spec 0032](specs/0032-integracao-seletiva-gui/spec.md): implementação local concluída na branch `integra/gui-sobre-devin`; retomada de MIME e conclusão de comprovante registrada em `fechamento-retomada.md`. Aceite externo Codex concluído em `fd46644`: 27 casos e guards verdes, conforme `aceite-externo.md`.
 - [x] Registrar os canais e efeitos adiados com suas dependências de executor e privacidade; não ativar caminhos paralelos de autorização.
+
+## Núcleo essencial (2026-11-29)
+
+- [ ] Implementar [spec 0033](specs/0033-nucleo-essencial/spec.md): aposentar índice wiki e apresentação temporizada da home, separar ferramentas auxiliares e corrigir leitura da revisão em telas estreitas. Preservar mandatos, guardrails, OpenAI, demo isolada, laboratório e gates. Execução local autorizada, sem publicação e sem polling.

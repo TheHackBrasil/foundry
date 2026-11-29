@@ -614,6 +614,34 @@
         "scripts/demo-mandatos/",
         "specs/0032-integracao-seletiva-gui/brief-evals.md"
       ]
+    },
+    "nucleo-essencial": {
+      "brief": "specs/0033-nucleo-essencial/brief-nucleo.md",
+      "paths": [
+        "app/web/src/App.tsx",
+        "app/web/src/components/PedidoLista.tsx",
+        "app/web/src/components/PedidoLista.test.tsx",
+        "app/web/src/components/menuwiki/MenuWiki.tsx",
+        "app/web/src/components/menuwiki/dados.ts",
+        "app/web/src/components/menuwiki/menuwiki.test.ts",
+        "app/web/src/menuwiki.css",
+        "app/web/src/navegacao*",
+        "app/web/src/rotas*",
+        "app/web/src/components/EntradaInsights.tsx",
+        "app/web/src/components/EntradaInsights.test.tsx",
+        "app/web/src/insights*",
+        "specs/0033-nucleo-essencial/brief-nucleo.md"
+      ]
+    },
+    "revisao-legivel": {
+      "brief": "specs/0033-nucleo-essencial/brief-revisao.md",
+      "paths": [
+        "app/web/src/components/DrawerRevisao.tsx",
+        "app/web/src/components/DrawerRevisao.test.ts",
+        "app/web/src/apiOps.ts",
+        "app/web/src/styles.css",
+        "specs/0033-nucleo-essencial/brief-revisao.md"
+      ]
     }
   }
 }
