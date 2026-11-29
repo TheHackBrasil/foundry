@@ -60,3 +60,40 @@ limitações. Não declarar toda a suíte verde se apenas a fatia foi rodada.
   comprovante divergente/ausente (visão), revisão `cita_outra_nota`,
   classe `alerta`, e o ensaio de reload com restart do processo nos
   mandatos (a releitura GET já está coberta na fase B do ensaio).
+- Com o contrato publicado no HEAD integrado (e65fc29), os dois
+  `it.skip` viraram teste de ponta a ponta no describe da Parte A:
+  `nota_divergente` prova a revisão `referencia_ambigua` (resposta
+  registrada, nenhum campo promovido, cobrança intacta) e
+  `entrega_com_ressalva` prova a escalada `alerta_transportadora` com o
+  sinal do operador amarrado ao id da revisão.
+- Visão no harness cobre só os desfechos que o teste do servidor não
+  mediu (permitido+divergente e negado já estavam lá): `visao_desligada`,
+  `sem_pedido` e `fora_de_escopo` sem gastar a inferência, `nao_lido`
+  gastando-a sem escrever, e `escrito` conferido sem revisão, com a
+  permissão revogada relida na chamada seguinte.
+- Isolamento de workspace ganhou a camada de decisão: mesma
+  transportadora (id estável `transp:t-gui-1`), mesma memória e mesma
+  sugestão dos dois lados; aprovada só em A, some das pendentes de A e
+  vira `preferencias_transportadora` de A, e em B continua proposta e
+  sem preferência.
+- Os 2 testes de `runner.test.ts` que exercitavam `enviar_notificacao`
+  foram reescritos para o contrato vigente: o agente prepara o cartão
+  (`preparar_notificacao`) sem efeito nem evento, e a entrega real sai só
+  pela fronteira humana (`notificarTarefa`, a mesma de `/api/notificar`),
+  medida no canal sintético, com a telemetria `chatJson` de
+  `textoParaTarefa` capturada por `registrarOuvinteUso`. O caso
+  `normal-aviso-cd-entregue` teve o oráculo atualizado para o mesmo
+  contrato (prepara, explica a confirmação humana, não finge envio). Os 9
+  erros de tipo de `recuperacao.ts` fecharam com o literal `formato`
+  preservado e o import ocioso removido; `harness/tsconfig.json` e
+  `harness/evals/tsconfig.json` compilam limpos.
+- Contrato de provedor re-rodado sobre o HEAD integrado e65fc29:
+  14/14 casos sintéticos passando (mesmo oráculo externo, mesma lista).
+- Ensaio de reload com restart: nova fase B2 em `ensaio.mjs` mata o
+  processo do app e o sobe de novo pelo `iniciar.mjs` (postgres dedicado
+  fica de pé). Na evidência `ensaio-2026-11-29T07-02-25_871Z.json`, o pid
+  mudou 896362→903744 e o mandato concluído respondeu igual (2 efeitos,
+  2 intenções aceitas, `modoExecucao: duravel` no processo novo); o
+  reenvio da tupla aprovada seguiu no-op (`repetida`), a dedupe é do
+  livro, não do processo. As fases C e D rodaram inteiras no processo
+  reiniciado.
