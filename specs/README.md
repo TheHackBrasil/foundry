@@ -30,8 +30,9 @@ imutável (A9).
 | [0021](0021-operador-openbot/spec.md) | Operador openbot: canal portal por navegador, visão nos comprovantes com conferência cruzada, memória semântica, sugestão de política com aprovação humana, mais ferramentas do Assistente, notificações e narrador | aprovada | 2026-11-28 |
 | [0022](0022-llm-provedor-fallback/spec.md) | Provedor OpenAI na composição de LLM: porta no contrato do Claude, fallback por ordem de env, mesmas quatro pontas (decisor, extrações e visão) | aprovada | 2026-11-29 |
 | [0023](0023-landing-forseti/spec.md) | Landing Forseti com página Sobre nós e versão estática no Railway | aprovada | 2026-11-29 |
+| [0024](0024-whatsapp-cloud-api/spec.md) | Canal WhatsApp pela Cloud API da Meta: adaptador com janela honesta (texto na janela, template fora) e webhook assinado que entra como o SMS | aprovada | 2026-11-29 |
 
-**Próximo número livre:** `0024`
+**Próximo número livre:** `0025`
 
 ## Lacunas conhecidas
 

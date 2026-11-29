@@ -3,8 +3,6 @@ import { montarRequisicao, portaComFallback, type PortaMensagensClaude, type Res
 import {
   corpoChatCompletions,
   ErroOpenAI,
-  OPENAI_MODELO_AGENTE_PADRAO,
-  OPENAI_MODELO_EXTRACAO_PADRAO,
   portaOpenAI,
   respostaClaudeDoChat,
 } from './openai.js';
@@ -122,7 +120,7 @@ describe('portaOpenAI', () => {
 
 describe('portaComFallback', () => {
   const ok = (modelo: string): PortaMensagensClaude => ({
-    create: async (p) => ({ model: modelo, stop_reason: 'stop', content: [], usage: null }) as RespostaClaude,
+    create: async () => ({ model: modelo, stop_reason: 'stop', content: [], usage: null }) as unknown as RespostaClaude,
   });
   const falha = (motivo: string): PortaMensagensClaude => ({
     create: async () => {
@@ -141,15 +139,15 @@ describe('portaComFallback', () => {
 
   it('erro lancado cai na proxima e devolve a resposta dela', async () => {
     const visto: string[] = [];
-    const espiador = (modelo: string): PortaMensagensClaude => ({
+    const espiador = (): PortaMensagensClaude => ({
       create: async (p) => {
         visto.push(p.model);
-        return { model: p.model, stop_reason: 'stop', content: [], usage: null } as RespostaClaude;
+        return { model: p.model, stop_reason: 'stop', content: [], usage: null } as unknown as RespostaClaude;
       },
     });
     const composta = portaComFallback([
       { porta: falha('anthropic_for'), modelo: 'claude-opus-5-5' },
-      { porta: espiador('gpt-6.2-sol'), modelo: 'gpt-6.2-sol' },
+      { porta: espiador(), modelo: 'gpt-6.2-sol' },
     ]);
     const r = await composta.create(montarRequisicao('x', PEDIDO) as Params);
     expect(r.model).toBe('gpt-6.2-sol');

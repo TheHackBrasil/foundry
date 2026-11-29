@@ -736,3 +736,22 @@ D-070: `lp/` passa a usar a landing editorial do produto e oferece a
 página Sobre nós com o registro público da The Foundry. O Railway serve
 uma cópia estática em `/landing/` e o botão abre a aplicação já publicada
 na raiz. A fronteira e o roteiro de verificação estão na [spec 0023](specs/0023-landing-forseti/spec.md).
+
+## Sessão 29: whatsapp pela Cloud API da Meta (29/11)
+
+D-071: o degrau WhatsApp sai do papel com a Cloud API da Meta e o número
+de teste que ela fornece por app (sem verificação de empresa, cobre a
+demo; a produção com número próprio continua pedindo a verificação que
+motivou "WhatsApp segue fora" na Sessão 27). O adaptador
+`criarCanalWhatsappCloud` aplica a regra de janela do fornecedor de forma
+honesta: texto livre dentro da janela de 24h, e fora dela o erro 131047
+troca para o template `forseti_contato` com o mesmo texto em {{1}}:
+o analista aprova um texto e é esse texto que chega. O webhook
+`/api/operador/webhooks/whatsapp` atende o GET de verificação da Meta e
+o POST assinado por X-Hub-Signature-256 (META_WA_APP_SECRET), deduplica
+pelo wamid e despeja a mensagem no caminho do SMS inbound
+(`efeitoRespostaFone` parametrizado pela via: canal whatsapp, fonte
+whatsapp_transportadora, origem whatsapp). A workspace da mensagem se
+resolve pela agenda entre as candidatas de META_WA_WORKSPACE. Statuses
+de entrega e mídia ficam fora (respondem 200/202 sem efeito). Ficou
+registrado em [spec 0024](specs/0024-whatsapp-cloud-api/spec.md).

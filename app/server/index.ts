@@ -83,6 +83,8 @@ import {
   criarCanalLigacaoRetell,
   sincronizarWebhookRetell,
 } from '../operador/canais/voz/retell.js';
+import { configWhatsappDoEnv, criarCanalWhatsappCloud } from '../operador/canais/whatsapp.js';
+import { registrarWebhookWhatsapp, webhookWhatsappDoEnv } from './rotas-webhook-whatsapp.js';
 import { lerRoteiroGuardado } from '../operador/roteiro.js';
 import { registrarRotaWebhook, tokensEntradaDoTexto } from '../operador/webhooks.js';
 import type { PortasFluxo } from '../operador/fluxo/caso.js';
@@ -871,6 +873,7 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
   // lido do banco antes de cada efeito, contadores do ledger, degrau de
   // e-mail sobre a cobranca da spec 0010 e eventos do fluxo no SSE.
   const retell = opts.operador ? null : configRetellDoEnv();
+  const whatsapp = opts.operador ? null : configWhatsappDoEnv();
   // Portas do fluxo guardadas para as tools do Assistente (spec 0021, RF8):
   // o efeito imediato usa exatamente as mesmas portas que o caso usa.
   let portasFluxoOperador: PortasFluxo | null = null;
@@ -933,6 +936,21 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
               ? {
                   ligacao: criarCanalLigacaoRetell({
                     config: retell,
+                    destinosPermitidos: () => backoffice.destinos(),
+                    lerRoteiro: async (ws, hash) => {
+                      const bruto = await store.paraWorkspace(ws).evidencia(hash);
+                      return bruto ? lerRoteiroGuardado(bruto) : null;
+                    },
+                  }),
+                }
+              : {}),
+            // WhatsApp pela Cloud API da Meta (spec 0024): so com
+            // META_WA_TOKEN e META_WA_PHONE_NUMBER_ID; sem eles o degrau
+            // e pulado, declarado (a faixa mostra sem_canal).
+            ...(whatsapp
+              ? {
+                  whatsapp: criarCanalWhatsappCloud({
+                    config: whatsapp,
                     destinosPermitidos: () => backoffice.destinos(),
                     lerRoteiro: async (ws, hash) => {
                       const bruto = await store.paraWorkspace(ws).evidencia(hash);
@@ -1014,6 +1032,23 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
     ...(extratorEntrada ? { extrator: extratorEntrada } : {}),
     limiteEscrita,
   });
+
+  // Spec 0024: webhook do WhatsApp Cloud API. GET de verificacao usa
+  // META_WA_VERIFY_TOKEN; POST assinado usa META_WA_APP_SECRET e resolve
+  // a workspace pelas candidatas de META_WA_WORKSPACE. Sem nenhuma das
+  // duas credenciais a rota nem sobe.
+  const cfgWebhookWa = webhookWhatsappDoEnv(process.env);
+  if (cfgWebhookWa) {
+    await registrarWebhookWhatsapp(app, {
+      store,
+      canal,
+      segredo: cfgWebhookWa.segredo,
+      verifyToken: cfgWebhookWa.verifyToken,
+      workspaces: cfgWebhookWa.workspaces,
+      ...(extratorEntrada ? { extrator: extratorEntrada } : {}),
+      limiteEscrita,
+    });
+  }
 
   // Spec 0020 (RF5): painel do operador com o dia da sessão.
   app.get('/api/operador/resumo', async (req) => {

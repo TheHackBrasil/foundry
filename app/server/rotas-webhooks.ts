@@ -106,10 +106,28 @@ async function pedidoDoSms(s: LedgerStore, texto: string): Promise<{ pedidoId: s
   return candidatos.length === 1 ? candidatos[0]! : 'ambiguo';
 }
 
-// SMS da transportadora com caso aberto: mesma classificacao da resposta
-// escrita (pipeline.ts processarRespostaEml), com canal 'sms' e sem sinal
-// de dkim — entao conf.forte nunca sai e a declaracao sempre cai na revisao.
-async function efeitoSms(deps: DepsWebhooksEntrada, chamada: ChamadaEntrada<SmsTelnyx>): Promise<RespostaEfeitoEntrada> {
+// O que o efeito por telefone precisa das deps (o token da entrada nao
+// entra: quem chama ja sabe a workspace).
+export type DepsEfeitoFone = Pick<DepsWebhooksEntrada, 'store' | 'canal' | 'extrator' | 'hoje' | 'agora'>;
+
+// Origem da resposta por telefone (SMS ou WhatsApp): canal gravado no
+// resposta_classificada, fonte do item de revisao e rotulo da origem.
+export interface ViaRespostaFone {
+  canal: 'sms' | 'whatsapp';
+  fonte: string; // sms_transportadora | whatsapp_transportadora
+  origem: string; // ORIGEM_REVISAO_*
+}
+
+// Resposta da transportadora por telefone com caso aberto: mesma
+// classificacao da resposta escrita (pipeline.ts processarRespostaEml),
+// com o canal da via e sem sinal de dkim — entao conf.forte nunca sai e a
+// declaracao sempre cai na revisao. SMS e WhatsApp dividem este caminho;
+// o que muda e a via (canal gravado, fonte da revisao, origem).
+export async function efeitoRespostaFone(
+  deps: DepsEfeitoFone,
+  chamada: ChamadaEntrada<SmsTelnyx>,
+  via: ViaRespostaFone,
+): Promise<RespostaEfeitoEntrada> {
   const { workspaceId } = chamada;
   const s = deps.store.paraWorkspace(workspaceId);
 
@@ -161,7 +179,7 @@ async function efeitoSms(deps: DepsWebhooksEntrada, chamada: ChamadaEntrada<SmsT
     casoId,
     ...(cobranca ? { cobrancaId: cobranca.id } : {}),
     ...(contato ? { contatoId: contato.id } : {}),
-    canal: 'sms',
+    canal: via.canal,
     classe: classe.classe,
     motivo: classe.motivo,
     sinais: NOMES_SINAIS.filter((x) => conf.sinais[x]),
@@ -177,11 +195,11 @@ async function efeitoSms(deps: DepsWebhooksEntrada, chamada: ChamadaEntrada<SmsT
   const item: Record<string, unknown> = {
     pedidoId,
     docTipo: 'status_declarado',
-    fonte: FONTE_SMS,
+    fonte: via.fonte,
     campos,
     dados: {
       ...(extraido?.dados ?? {}),
-      canal: 'sms',
+      canal: via.canal,
       remetente,
       ...(chamada.idExterno ? { idExterno: chamada.idExterno } : {}),
     },
@@ -190,22 +208,28 @@ async function efeitoSms(deps: DepsWebhooksEntrada, chamada: ChamadaEntrada<SmsT
 
   if (CLASSES_QUE_ESCALAM.has(classe.classe)) {
     emitirExcecao({ workspaceId, pedidoId, motivo: classe.classe, casoId });
-    await s.enfileirarRevisao(ORIGEM_REVISAO_SMS, `escalado_${classe.classe}`, {
+    await s.enfileirarRevisao(via.origem, `escalado_${classe.classe}`, {
       ...item,
       dados: { ...(item['dados'] as Record<string, unknown>), classe: classe.classe },
     });
     return { efeito: true };
   }
   if (classe.classe === 'status' && citaOutraNota(texto, pedidoId)) {
-    await s.enfileirarRevisao(ORIGEM_REVISAO_SMS, 'cita_outra_nota', item);
+    await s.enfileirarRevisao(via.origem, 'cita_outra_nota', item);
     return { efeito: true };
   }
   if (classe.classe === 'status') {
-    await s.enfileirarRevisao(ORIGEM_REVISAO_SMS, 'canal_sem_assinatura', item);
+    await s.enfileirarRevisao(via.origem, 'canal_sem_assinatura', item);
   }
   // promessa_com_prazo, sem_conteudo e pergunta ficam no resposta_classificada;
   // o operador decide o proximo passo como faz com o e-mail.
   return { efeito: true };
+}
+
+const VIA_SMS: ViaRespostaFone = { canal: 'sms', fonte: FONTE_SMS, origem: ORIGEM_REVISAO_SMS };
+
+async function efeitoSms(deps: DepsWebhooksEntrada, chamada: ChamadaEntrada<SmsTelnyx>): Promise<RespostaEfeitoEntrada> {
+  return efeitoRespostaFone(deps, chamada, VIA_SMS);
 }
 
 // Declaracao do portal: localiza o pedido pelas referencias conhecidas (id
