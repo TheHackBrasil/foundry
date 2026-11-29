@@ -532,7 +532,7 @@
   line-height: 1.01;
   letter-spacing: -.052em;
   color: #163c38;
-  text-shadow: 0 1px 2px #f8f5ee80;
+  text-shadow: 0 0 .45em #f8f5ee, 0 0 1.2em #f8f5eeb8, 0 1px 2px #f8f5ee;
 }
 .dispatch-copy .lead { margin-top: 0; }
 .dispatch-device {
@@ -591,6 +591,7 @@
 }
 .camera-module i:last-child { bottom: 0; }
 .dispatch-device.in-flight :is(.dispatch-touch, .dispatch-touch-ring) { display: none; }
+.dispatch-device.in-flight .camera-module { visibility: hidden; }
 .note-warehouse { left: 0; top: 36%; --tilt: -4deg; }
 .note-planning { right: 0; top: 46%; --tilt: 3deg; }
 .note-branch { left: 15%; bottom: -5%; --tilt: 1deg; }
@@ -632,5 +633,5 @@
   .dispatch-opening .eyebrow { margin-bottom: .45rem; }
 }
 .case-print {
-  background-image: radial-gradient(ellipse at center, rgb(238 233 224 / var(--print-veil, 0)) 0 32%, transparent 85%), linear-gradient(rgb(30 27 35 / 42%),rgb(30 27 35 / 58%)), url("assets/dispatch-case-exact.png");
+  background-image: radial-gradient(ellipse at center, rgb(238 233 224 / var(--print-veil, 0)) 0 52%, transparent 90%), linear-gradient(rgb(30 27 35 / 42%),rgb(30 27 35 / 58%)), url("assets/dispatch-case-exact.png");
 }

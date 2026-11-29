@@ -106,6 +106,7 @@
         <svg class="od-icon" aria-hidden="true"><use href="#i-menu"/></svg><span>Menu</span>
       </button>
       <nav id="navegacao" class="site-nav" aria-label="Navegação principal">
+        <a class="nav-app-link" href="__PRODUCT_URL__">Abrir a Forseti</a>
         <a href="#problema">O gargalo real</a>
         <a href="#como-funciona">Como funciona</a>
         <a href="#caso">Caso prático</a>
@@ -157,7 +158,7 @@
           <p class="connection-kicker">SUA OPERAÇÃO EM UM SÓ LUGAR</p>
           <h3>Visibilidade para agir no momento certo.</h3>
           <div class="connection-screen">
-            <img src="assets/produto-torre-atual.png?v=krona-2026-11-29" alt="Torre operacional da Forseti com o pedido de demonstração da Krona Eletrônicos, as divergências entre documentos e as tarefas por parceiro" width="1435" height="777" loading="lazy" decoding="async">
+            <img src="assets/produto-torre-atual.webp?v=krona-2026-11-29b" alt="Torre operacional da Forseti com o pedido de demonstração da Krona Eletrônicos, quatro divergências entre documentos, tarefas por parceiro e mapa de impacto causal" width="1435" height="956" loading="lazy" decoding="async">
           </div>
           <p class="connection-source">Captura da base pública de demonstração. Empresas, contatos e valores são fictícios.</p>
           <a class="button" href="__PRODUCT_URL__">Abrir a Forseti <svg class="od-icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
