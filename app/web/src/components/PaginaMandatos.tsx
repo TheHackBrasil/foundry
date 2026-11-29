@@ -44,6 +44,8 @@ interface MandatoDetalhe {
   decisoes: Array<{ id: number; tipo: string; motivos: string[]; operacaoId: string | null; criadoEm: string }>;
   transicoes: Array<{ id: number; transicao: string; estadoAnterior: string; estadoNovo: string; ator: string; criadoEm: string }>;
   efeitos: Array<{ efeitoKey: string; operacaoId: string; destinatario: string; assunto: string; corpo: string; capturadoEm: string }>;
+  vinculos?: Array<{ operacaoId: string; efeitoKey: string; operacaoOrigem: string; mandatoOrigem: string; estadoOrigem: string | null; criadoEm: string }>;
+  modoExecucao?: 'duravel' | 'local_degradado' | 'sem_executor';
   intervencoesHumanas: number;
   intervencoesPosAprovacao: number;
 }
@@ -205,6 +207,16 @@ export function PaginaMandatos() {
       </header>
 
       {erro && <p className="aviso-erro" role="alert">{erro}</p>}
+      {detalhe?.modoExecucao === 'local_degradado' && (
+        <p className="aviso-degradado" role="status">
+          Execução em modo degradado: fallback local de desenvolvimento, fora do workflow durável. Não use como garantia de produção.
+        </p>
+      )}
+      {detalhe?.modoExecucao === 'sem_executor' && (
+        <p className="aviso-degradado" role="status">
+          Sem executor disponível nesta instância: nenhum efeito sai até existir líder durável ou fallback explicitamente configurado.
+        </p>
+      )}
 
       <div className="grade-mandatos">
         <form className="cartao form-mandato" onSubmit={criar}>
@@ -298,7 +310,7 @@ export function PaginaMandatos() {
             </section>
             <section>
               <h3>Progresso e recibos</h3>
-              {detalhe.intencoes.length === 0 ? <p>Nenhum efeito planejado ainda.</p> : (
+              {detalhe.intencoes.length === 0 && (detalhe.vinculos?.length ?? 0) === 0 ? <p>Nenhum efeito planejado ainda.</p> : (
                 <ol className="linha-efeitos">
                   {detalhe.intencoes.map((i) => (
                     <li key={i.operacaoId} data-estado={i.estado}>
@@ -307,6 +319,13 @@ export function PaginaMandatos() {
                       <small>op {i.operacaoId.slice(0, 12)}… · {dataCurta(i.atualizadoEm)}{i.retomarEm ? ` · retoma ${dataCurta(i.retomarEm)}` : ''}</small>
                       {i.motivo && <small>Motivo: {i.motivo}</small>}
                       {i.idExterno && <small>Recibo: {i.idExterno}</small>}
+                    </li>
+                  ))}
+                  {(detalhe.vinculos ?? []).map((v) => (
+                    <li key={`v_${v.operacaoId}`} data-estado={v.estadoOrigem === 'aceito' ? 'aceito' : 'incerto'}>
+                      <strong>Efeito coberto por deduplicação</strong>
+                      <span>{v.estadoOrigem === 'aceito' ? 'aceito no mandato de origem' : `origem ${v.estadoOrigem ?? 'desconhecida'}`}</span>
+                      <small>sem transporte duplicado · origem op {v.operacaoOrigem.slice(0, 12)}… · mandato {v.mandatoOrigem.slice(0, 8)}…</small>
                     </li>
                   ))}
                 </ol>
