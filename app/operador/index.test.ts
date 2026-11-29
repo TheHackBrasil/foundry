@@ -81,7 +81,10 @@ describe('configuracao do operador', () => {
     expect(c).toMatchObject({ ativo: true, versao: 'v42', systemDatabaseUrl: 'postgres://x/app', schemaDbos: 'dbos' });
     expect(c.politica.workspacesHabilitados).toEqual(['a', 'b']);
     expect(c.politica.janela).toEqual({ inicioHora: 9, fimHora: 17 });
-    expect(c.prazos).toEqual({ emailH: 4, whatsappH: 1, aprovacaoValidadeMin: 30 });
+    expect(c.prazos).toEqual({ emailH: 4, whatsappH: 1, aprovacaoValidadeMin: 30, esperaReligarMin: 5 });
+    // A espera de religar e configuravel pelo env; o default segue 5 min.
+    // Valor invalido (0) atravessa a config e o snapshot devolve o default.
+    expect(configOperadorDoEnv({ OPERADOR_ESPERA_RELIGAR_MIN: '12' }).prazos.esperaReligarMin).toBe(12);
     expect(configOperadorDoEnv({}).ativo).toBe(false);
   });
 

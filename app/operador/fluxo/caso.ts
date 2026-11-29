@@ -150,9 +150,9 @@ export interface PortasFluxo {
   // Nome da empresa contratante dito no roteiro; null usa o padrao.
   nomeEmpresa?(workspace: string, pedidoId: string): Promise<string | null>;
   // Preferencias aprovadas por workspace (spec 0032, RF2): mapa por chave
-  // de transportadora (transp:<id>, contato:<id>, sem_vinculo, '*' para
-  // todas). So reordena a escada dentro dos canais autorizados; nunca cria
-  // canal nem destino.
+  // de transportadora (transp:<id>, contato:<id>, pedido:<id> para pedido
+  // sem vinculo, '*' para todas). So reordena a escada dentro dos canais
+  // autorizados; nunca cria canal nem destino.
   preferenciasTransportadora?(workspace: string): Promise<Record<string, { canalInicial?: string; janelaPreferida?: string }> | null>;
   // Chave estavel da transportadora do pedido (mesma regra da memoria).
   chaveTransportadora?(workspace: string, pedidoId: string): Promise<string | null>;
@@ -192,6 +192,9 @@ export interface SnapshotPolitica {
   prazoEmailH: number;
   prazoWhatsappH: number;
   aprovacaoValidadeMin: number;
+  // Espera registrada antes de religar apos falha de rede (spec 0032, RF6).
+  // Opcional por replay: fluxos iniciados antes do campo seguem no default.
+  esperaReligarMin?: number;
 }
 
 export interface EntradaFluxoCaso {
@@ -223,7 +226,7 @@ export function hashWorkspaces(workspaces: readonly string[]): string {
 export function snapshotPolitica(
   workspace: string,
   config: ConfigPolitica,
-  prazos: { emailH: number; whatsappH: number; aprovacaoValidadeMin: number },
+  prazos: { emailH: number; whatsappH: number; aprovacaoValidadeMin: number; esperaReligarMin?: number },
 ): SnapshotPolitica {
   return {
     workspaceHabilitado: workspaceNaLista(config.workspacesHabilitados, workspace),
@@ -236,6 +239,7 @@ export function snapshotPolitica(
     prazoEmailH: prazos.emailH,
     prazoWhatsappH: prazos.whatsappH,
     aprovacaoValidadeMin: prazos.aprovacaoValidadeMin,
+    esperaReligarMin: esperaReligarMinDoSnapshot(prazos.esperaReligarMin),
   };
 }
 
@@ -264,9 +268,11 @@ const ESPERA_LONGA_S = 3600;
 export const NOME_FLUXO_CASO = 'fluxoCaso';
 
 // Spec 0032, RF6 (origem Gui): falha da rede telefonica nao e recusa da
-// transportadora. No primeiro motivo dessa familia o fluxo espera
-// ESPERA_RELIGAR_MIN registrados e tenta o mesmo degrau uma vez; a segunda
-// falha segue a escada normal. So vale no degrau ligacao.
+// transportadora. No primeiro motivo dessa familia o fluxo espera o tempo
+// configurado (default ESPERA_RELIGAR_MIN) registrado no evento e tenta o
+// mesmo degrau uma vez; a segunda falha segue a escada normal. So vale no
+// degrau ligacao e so para falha terminal comprovada — resultado incerto
+// nunca retenta.
 export const ESPERA_RELIGAR_MIN = 5;
 const FALHAS_REDE_LIGACAO = ['invalid_destination', 'dial_failed', 'dial_busy', 'dial_no_answer', 'sip_routing_error'];
 
@@ -274,6 +280,33 @@ export function falhaDeRede(motivo: string): boolean {
   return (
     FALHAS_REDE_LIGACAO.includes(motivo) || motivo.startsWith('telephony_provider_') || motivo.startsWith('error_')
   );
+}
+
+// Espera configuravel com default: so um numero finito e positivo vale;
+// campo ausente, NaN ou nao positivo volta ao default (snapshot antigo ou
+// configuracao invalida nunca zeram a espera).
+export function esperaReligarMinDoSnapshot(valor: number | undefined): number {
+  return valor !== undefined && Number.isFinite(valor) && valor > 0 ? valor : ESPERA_RELIGAR_MIN;
+}
+
+// Releitura da autoridade depois da espera (RF6): a espera nao congela o
+// mundo — caso fechado ou opt-out encerram, kill switch (pausa/revogacao)
+// barra como politica. So 'retry' segue para a nova tentativa, que de
+// qualquer forma rele mandato (plano), contadores e destinos no passo do
+// efeito. Em duvida nunca retenta.
+export function autoridadeParaReligar(o: {
+  killSwitch: EstadoKillSwitch;
+  estado: EstadoCasoFluxo;
+  workspace: string;
+}): { retry: true } | { fim: { motivo: string; degrau: DegrauEscada; extra?: Record<string, unknown> } } {
+  if (o.estado.casoFechado) return { fim: { motivo: 'caso_fechado', degrau: 'ligacao' } };
+  if (o.estado.optout) return { fim: { motivo: 'optout', degrau: 'analista' } };
+  const ks = o.killSwitch;
+  if (ks.global) return { fim: { motivo: 'politica', degrau: 'ligacao', extra: { motivos: ['kill_switch_global'] } } };
+  if (ks.workspaces.includes(o.workspace)) {
+    return { fim: { motivo: 'politica', degrau: 'ligacao', extra: { motivos: ['kill_switch_workspace'] } } };
+  }
+  return { retry: true };
 }
 
 // --- Fluxo ------------------------------------------------------------------
@@ -664,11 +697,13 @@ export function registrarFluxoCaso(portas: PortasFluxo): FluxoCaso {
         await registrar('falhou', entrada, [
           { tipo: 'contato_falhou', payload: { fluxoId, casoId: entrada.casoId, chave: r.chave, canal, motivo: r.motivo } },
         ]);
-        // Falha da rede telefonica (spec 0032, RF6): espera registrada de 5
-        // minutos e uma nova tentativa no mesmo degrau; a segunda falha de
-        // rede segue a escada como qualquer outra.
+        // Falha da rede telefonica (spec 0032, RF6): espera registrada do
+        // tempo configurado e uma nova tentativa no mesmo degrau; a segunda
+        // falha de rede segue a escada como qualquer outra. Incerto nunca
+        // retenta: saiu acima pelo caminho proprio.
         if (canal === 'ligacao' && falhaDeRede(r.motivo) && religaresFeitos < 1) {
           religaresFeitos += 1;
+          const esperaMin = esperaReligarMinDoSnapshot(entrada.politica.esperaReligarMin);
           await registrar('decidirReligar', entrada, [
             {
               tipo: 'operador_decidiu',
@@ -677,14 +712,26 @@ export function registrarFluxoCaso(portas: PortasFluxo): FluxoCaso {
                 casoId: entrada.casoId,
                 acao: 'aguardar',
                 motivo: 'espera_religar',
-                minutos: ESPERA_RELIGAR_MIN,
+                minutos: esperaMin,
                 canal,
                 resultado: r.motivo,
               },
             },
           ]);
-          // O acordar so antecipa a espera: ao voltar, o degrau retenta.
-          await DBOS.recv<unknown>(TOPICO_ACORDAR, { timeoutSeconds: ESPERA_RELIGAR_MIN * 60 });
+          // O acordar so antecipa a espera: ao voltar, a autoridade e
+          // relida — mandato, pausa, revogacao e orcamento nao ficam
+          // congelados durante a espera.
+          await DBOS.recv<unknown>(TOPICO_ACORDAR, { timeoutSeconds: esperaMin * 60 });
+          const autoridade = await DBOS.runStep(
+            async () =>
+              autoridadeParaReligar({
+                killSwitch: await portas.killSwitch(),
+                estado: await portas.estadoCaso(entrada.workspace, entrada.pedidoId, entrada.casoId),
+                workspace: entrada.workspace,
+              }),
+            { name: 'relerAutoridadeReligar' },
+          );
+          if ('fim' in autoridade) return encerrar(autoridade.fim.degrau, autoridade.fim.motivo, autoridade.fim.extra ?? {});
           continue;
         }
         // Sem retry no mesmo degrau: falha definitiva conta como prazo vencido.

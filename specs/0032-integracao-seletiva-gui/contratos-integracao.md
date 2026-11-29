@@ -35,10 +35,14 @@ A memória, a sugestão e a preferência usam uma chave por transportadora:
   mais recente do pedido, quando existe;
 - `contato:<contatoId>`: contato da agenda usado pelo `contato_iniciado`
   do pedido, quando não há transportadora vinculada;
-- `sem_vinculo`: pedido sem vínculo e sem contato identificável.
+- `pedido:<pedidoId>`: pedido sem vínculo e sem contato identificável.
 
 Fallback documentado: o agrupamento cai para `contato:<id>` e depois para
-`sem_vinculo`; a chave nunca é o nome livre da transportadora.
+`pedido:<id>`; a chave nunca é o nome livre da transportadora. O antigo
+agregado `sem_vinculo` misturava o histórico de cargas sem contraparte
+identificada: memória e preferência ficam por pedido, e `gerarSugestoes`
+só emite para `transp:` e `contato:` (nenhuma sugestão compartilhada sai
+de chave sem identidade comprovada).
 
 ## 3. Memória e sugestões (RF2)
 
@@ -91,6 +95,13 @@ regra do plano):
 - `POST /api/operador/sugestoes/decidir` `{ id, acao: 'aprovar'|'recusar', motivo? }`
   → `{ ok: true, sugestao: SugestaoItem }`; idem potente por id.
 
+A decisão e o ajuste da preferência são uma só gravação: a rota abre
+`s.transaction`, trava a chave com `travarConfigWorkspace`
+(`pg_advisory_xact_lock` sobre `hashtext(workspace:chave)`), lê os dois
+mapas e grava `sugestoes_decididas` e `preferencias_transportadora` na
+mesma transação. Duas decisões simultâneas serializam; nunca fica decisão
+sem o ajuste dela nem ajuste sem a decisão.
+
 ## 4. Leitura de comprovante por visão (RF3, RF7)
 
 Módulo `operador/agente/visao-comprovante.ts` sobre a porta OpenAI central
@@ -115,30 +126,45 @@ lerComprovante(porta, entrada, opcoes): Promise<LeituraComprovante | null> // nu
 Permissão executável por workspace (`operador_workspace_config`,
 chave `permissao_visao`): `{ visaoComprovante: boolean }`, escrita só por
 rota com credencial de aprovador, lida no servidor a cada chamada. Sem
-permissão a leitura nem tenta e o arquivo segue o caminho atual dele;
-não é flag de cliente nem mera presença de chave.
+permissão a leitura nem tenta; não é flag de cliente nem mera presença
+de chave.
 
 Rotas:
 
 - `GET /api/operador/permissoes/visao` → `{ workspaceId, visaoComprovante }` da sessão.
 - `PUT /api/operador/permissoes/visao` `{ workspaceId?, visaoComprovante }`
   com credencial de aprovador → `{ ok: true, workspaceId, visaoComprovante }`.
+  O alvo é sempre o workspace da sessão: `workspaceId` divergente dela
+  responde 403 (`workspace_divergente`) e um valor que não é UUID 400.
 
-Integração no ingest (`processarArquivo`): imagem ou PDF tenta a visão
-antes do caminho tipado quando o workspace tem permissão. Conferência
-determinística cruza `dataEntrega` (>1 dia de diferença da declarada) e
-`ressalva` lida sem ressalva declarada; divergência abre revisão com
-motivo `documento_diverge`. Eventos novos:
+Integração no ingest (`processarArquivo`): imagem ou PDF com cara de
+canhoto passa primeiro por `conferirComprovante`. A identificação vem
+antes dos gates de visão: pedido resolvido (por `pedidoId` explícito ou
+pelo nome do arquivo, chave de 44 dígitos ou número da nota) mais marca
+de comprovante no nome ou contexto de entrega (declaração no caso ou
+pendência `entrega_sem_confirmacao`). Identificado, o arquivo é sujeito
+à política e nunca volta ao caminho textual: visão desligada, permissão
+negada ou leitura falha viram revisão `comprovante_visao_desligada`,
+`comprovante_sem_permissao` ou `comprovante_nao_lido`, com a evidência
+guardada por hash; nem `parsePdf` nem outra chamada externa roda. Só
+`sem_pedido` e `fora_de_escopo` seguem para o parser normal.
+
+Conferência determinística cruza `dataEntrega` (>1 dia de diferença da
+declarada) e `ressalva` lida sem ressalva declarada; divergência abre
+revisão `documento_diverge`. Leitura sem `dataEntrega` nem `ressalva`
+não prova nada: `entrega_conferida` sai `inconclusiva` e abre revisão
+`leitura_inconclusiva`. Eventos novos:
 
 ```ts
 // 'documento_lido': { docId, pedidoId, casoId?, mimeType, arquivo,
 //   assinatura, dataEntrega, recebedor, ressalva, modelo }
 // 'entrega_conferida': { docId, pedidoId, casoId, seqDeclaracao,
-//   resultado: 'conferida' | 'diverge', divergencias: string[] }
+//   resultado: 'conferida' | 'diverge' | 'inconclusiva', divergencias: string[] }
 ```
 
 `ehComprovante !== true`, indisponível, recusa ou JSON quebrado devolvem
-null e o arquivo segue o caminho atual; nenhum fato nasce da inferência.
+null e viram `nao_lido` quando o arquivo é comprovante identificado;
+nenhum fato nasce da inferência.
 
 ## 5. Parser, confiança, classificador e decisor (RF4, RF6)
 
@@ -189,15 +215,32 @@ existir, mas sem transporte `consultar_portal` falha em `canal_indisponivel`
 (quem chama nunca o oferece em `canaisDisponiveis`). Nenhuma proposta vira
 efeito: quem executa continua sendo a fronteira de autorização vigente.
 
+Consumidor consultivo: `POST /api/casos/:id/proxima-acao` (sessão dona,
+limite de escrita) monta o contexto pelo `montarContextoDecisao` a
+partir dos eventos do caso (tentativas por canal, últimos resultados,
+momento, decisões anteriores, prazo do último contato, memória da
+transportadora) já filtrado pelas guardas do fluxo, e devolve
+`{ momento, canaisDisponiveis, proposta: Decisao | null, motivo?, modelo?, uso? }`.
+A proposta é dado para o analista: nada aqui executa canal, grava plano
+nem decide por conta própria.
+
 ## 6. Correções no fluxo do caso (RF6)
 
 Falha de rede telefônica: `contato_falhou` no degrau `ligacao` com motivo
-em `falhaDeRede` espera `ESPERA_RELIGAR_MIN = 5` minutos registrados e
-tenta o mesmo degrau uma vez; na segunda falha segue a escada. O registro
-usa o evento novo `operador_decidiu` com `acao: 'aguardar'`,
-`motivo: 'espera_religar'` e `minutos`. Eventos novos desta fatia entram
-em `TipoEvento` e `TIPOS_OPERADOR` com a mesma regra de sigilo: só ids,
-chaves, códigos e hashes no payload.
+em `falhaDeRede` espera `esperaReligarMin` minutos registrados e tenta o
+mesmo degrau uma vez; na segunda falha segue a escada. A espera é
+configurável por `OPERADOR_ESPERA_RELIGAR_MIN` (default
+`ESPERA_RELIGAR_MIN = 5`, guardado no snapshot da política;
+`esperaReligarMinDoSnapshot` devolve o default para ausente, NaN ou não
+positivo). O registro usa o evento novo `operador_decidiu` com
+`acao: 'aguardar'`, `motivo: 'espera_religar'` e `minutos`. Depois do
+`recv` o fluxo relê a autoridade antes de retentar
+(`autoridadeParaReligar`): kill switch global ou do workspace, caso
+fechado e opt-out durante a espera encerram o fluxo em vez de retentar;
+a nova tentativa também relê mandato, contadores e destinos no passo do
+efeito. Resultado incerto nunca entra na espera. Eventos novos desta
+fatia entram em `TipoEvento` e `TIPOS_OPERADOR` com a mesma regra de
+sigilo: só ids, chaves, códigos e hashes no payload.
 
 ## 7. Resumo do operador (RF5)
 

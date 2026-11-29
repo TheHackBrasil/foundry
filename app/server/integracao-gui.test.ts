@@ -7,13 +7,20 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { createLiteDb } from './db.js';
 import { CanalSSE } from './sse.js';
 import { LedgerStore } from './store.js';
-import { conferirComprovante, permissaoVisaoNoWorkspace } from './pipeline.js';
+import { conferirComprovante, conferirEntrega, ingerir, permissaoVisaoNoWorkspace } from './pipeline.js';
 import { corroborarCampos, citaOutraNota, lerRespostaTransportadora } from '../operador/agente/parser-resposta.js';
 import { memoriasPorTransportadora, chaveTransportadoraDoPedido, CHAVE_SEM_VINCULO } from '../operador/memoria.js';
 import { gerarSugestoes, sugerirPoliticas } from '../operador/sugestao.js';
 import { calcularResumo } from '../operador/resumo.js';
-import { validarDecisao, proporProximaAcao, type ContextoDecisao } from '../operador/agente/decisor.js';
-import { canaisDisponiveisDoCaso, type CanalDoCaso } from '../operador/fluxo/caso.js';
+import { validarDecisao, proporProximaAcao, montarContextoDecisao, type ContextoDecisao } from '../operador/agente/decisor.js';
+import {
+  autoridadeParaReligar,
+  canaisDisponiveisDoCaso,
+  ESPERA_RELIGAR_MIN,
+  esperaReligarMinDoSnapshot,
+  type CanalDoCaso,
+} from '../operador/fluxo/caso.js';
+import { configDoEnv } from './config.js';
 import { buildServer } from './index.js';
 import type { ContatoDaAgenda } from './store.js';
 import { lerComprovante, validarLeitura, parteMidia } from '../operador/agente/visao-comprovante.js';
@@ -123,9 +130,35 @@ describe('memoria por transportadora', () => {
       ev('p1', 2, 'resposta_cobranca', { canal: 'email', classe: 'automatica' }),
       ev('p1', 3, 'resposta_cobranca', { canal: 'email', classe: 'nao_relacionada' }),
     ];
-    const m = memoriasPorTransportadora(eventos).get(CHAVE_SEM_VINCULO)!;
+    const m = memoriasPorTransportadora(eventos).get('pedido:p1')!;
     expect(m.historico.email?.tentativas).toBe(1);
     expect(m.historico.email?.respostas).toBe(0);
+  });
+
+  it('sem vinculo nao agrupa transportadoras desconhecidas nem gera sugestao compartilhada', () => {
+    // p1 e p2 nao tem transportadora_vinculada nem contato identificavel:
+    // o agregado 'sem_vinculo' misturava o historico de cargas distintas.
+    const eventos = [
+      ev('p1', 1, 'contato_aceito', { canal: 'whatsapp', chave: 'a' }),
+      ev('p1', 2, 'contato_aceito', { canal: 'whatsapp', chave: 'b' }),
+      ev('p1', 3, 'contato_aceito', { canal: 'whatsapp', chave: 'c' }),
+      ev('p1', 4, 'resposta_cobranca', { canal: 'email', classe: 'status_informado' }),
+      ev('p1', 5, 'resposta_cobranca', { canal: 'email', classe: 'status_informado' }),
+      ev('p2', 1, 'contato_aceito', { canal: 'email', chave: 'd' }),
+      ev('p2', 2, 'resposta_cobranca', { canal: 'email', classe: 'status_informado' }),
+    ];
+    expect(chaveTransportadoraDoPedido(eventos, 'p1')).toBe('pedido:p1');
+    expect(chaveTransportadoraDoPedido(eventos, 'p2')).toBe('pedido:p2');
+    const mapa = memoriasPorTransportadora(eventos);
+    // A memoria continua existindo — por pedido, nunca em grupo comum.
+    expect(mapa.has(CHAVE_SEM_VINCULO)).toBe(false);
+    expect(mapa.get('pedido:p1')!.historico.whatsapp?.tentativas).toBe(3);
+    expect(mapa.get('pedido:p2')!.historico.whatsapp).toBeUndefined();
+    // Mesmo com evidencia de canal morto, nenhum dos dois agregados por
+    // pedido produz sugestao: preferencia compartilhada exige identidade.
+    const geradas = gerarSugestoes(mapa, '2026-02-01T12:00:00Z');
+    expect(geradas.find((s) => s.transportadora.startsWith('pedido:') || s.transportadora === CHAVE_SEM_VINCULO)).toBeUndefined();
+    expect(geradas).toHaveLength(0);
   });
 });
 
@@ -331,7 +364,7 @@ describe('conferencia de comprovante no pipeline (PGlite)', () => {
   it('sem permissao a midia nao sai para a inferencia', async () => {
     const store = await storeComCaso(`${WS}-nperm`);
     const canal = new CanalSSE();
-    const r = await conferirComprovante(store, canal, { porta: { create: portaFake.create }, modelo: 'x' }, { nome: 'canhoto.png', buf: Buffer.from('img'), mimeType: 'image/png' });
+    const r = await conferirComprovante(store, canal, { porta: { create: portaFake.create }, modelo: 'x' }, { nome: 'canhoto.png', buf: Buffer.from('img'), mimeType: 'image/png', pedidoId: CHAVE });
     expect(r.desfecho).toBe('sem_permissao');
   });
 
@@ -501,6 +534,358 @@ describe('rota /api/casos/:id/canais (PGlite)', () => {
     expect(r.statusCode).toBe(404);
     const outraSessao = await app.inject({ method: 'GET', url: `/api/casos/${casoId}/canais`, headers: { cookie: 'foundry_ws=00000000-0000-4000-8000-00000000ffff' } });
     expect([403, 404]).toContain(outraSessao.statusCode);
+    await app.close();
+  });
+});
+
+// Ausencia de dados comparaveis nao e conferencia: o controle precisa de
+// um dado lido para conferir ou divergir (achado Codex).
+describe('conferirEntrega: inconclusiva', () => {
+  const declaracao = ev(CHAVE, 5, 'status_declarado', {
+    fonte: 'email_transportadora',
+    campos: { previsaoEntrega: '2026-02-01' },
+    dados: {},
+  });
+
+  it('leitura sem dataEntrega nem ressalva nunca confere', () => {
+    const r = conferirEntrega({ dataEntrega: null, ressalva: null }, declaracao);
+    expect(r.resultado).toBe('inconclusiva');
+    expect(r.resultado).not.toBe('conferida');
+    expect(r.divergencias).toEqual([]);
+  });
+
+  it('com dado comparavel confere ou diverge como antes', () => {
+    expect(conferirEntrega({ dataEntrega: '2026-02-01', ressalva: null }, declaracao).resultado).toBe('conferida');
+    expect(conferirEntrega({ dataEntrega: '2026-02-05', ressalva: null }, declaracao).resultado).toBe('diverge');
+    expect(conferirEntrega({ dataEntrega: null, ressalva: 'avaria' }, declaracao).resultado).toBe('diverge');
+  });
+});
+
+// Comprovante identificado sujeito a politica nunca vaza pelo parsePdf:
+// visao desligada, permissao negada ou leitura falha viram revisao com a
+// evidencia guardada (achado Codex, contrato-privacidade.mts).
+describe('comprovante identificado sem leitura (PGlite)', () => {
+  let db: Awaited<ReturnType<typeof createLiteDb>>;
+  beforeAll(async () => {
+    db = await createLiteDb();
+  });
+
+  const pdfComprovante = Buffer.from('%PDF-1.4\nconteudo sintetico');
+  const leituraVazia = { ehComprovante: true, assinatura: false, dataEntrega: null, recebedor: null, ressalva: null };
+
+  async function storeComPedido(workspace: string, comDeclaracao = true) {
+    const store = new LedgerStore(db, workspace, 'seed');
+    await store.init();
+    await store.append(CHAVE, 'nfe', { fonte: 'nfe', campos: { status: 'emitida' }, dados: {} });
+    if (comDeclaracao) {
+      await store.append(CHAVE, 'divergencia', { campo: 'previsaoEntrega', fonteA: 'nfe', fonteB: 'cte', valorA: 'a', valorB: 'b' });
+      await store.append(CHAVE, 'status_declarado', { fonte: 'email_transportadora', campos: { previsaoEntrega: '2026-02-01' }, dados: {} });
+    }
+    return store;
+  }
+
+  const revisoes = async (store: LedgerStore) => (await store.listarRevisao()).filter((i) => i.origem === 'comprovante');
+
+  it('sem permissao o comprovante identificado vira revisao, nao cai no parsePdf', async () => {
+    const store = await storeComPedido(`${WS}-negado`);
+    const nome = `comprovante-${CHAVE}.pdf`;
+    const chamadas = { n: 0 };
+    const fetchOriginal = globalThis.fetch;
+    globalThis.fetch = async () => {
+      chamadas.n += 1;
+      return new Response('{}', { headers: { 'Content-Type': 'application/json' } });
+    };
+    try {
+      const r = await ingerir(store, new CanalSSE(), nome, pdfComprovante, {
+        visao: { porta: { create: async () => ({}) }, permitir: async () => false },
+      });
+      expect(chamadas.n).toBe(0); // nenhuma chamada externa: nem visao nem parsePdf
+      expect(r.revisaoId).not.toBeNull();
+      const itens = await revisoes(store);
+      expect(itens).toHaveLength(1);
+      expect(itens[0]!.motivo).toBe('comprovante_sem_permissao');
+    } finally {
+      globalThis.fetch = fetchOriginal;
+    }
+  });
+
+  it('nao lido identificado abre revisao com a evidencia guardada', async () => {
+    const store = await storeComPedido(`${WS}-naolido`);
+    await store.gravarConfigWorkspace('permissao_visao', { visaoComprovante: true });
+    const deps = {
+      porta: { create: async () => ({ model: 'x', choices: [{ message: { content: '{quebrado' } }] }) },
+      modelo: 'x',
+      permitir: async () => true,
+    };
+    const r = await conferirComprovante(store, new CanalSSE(), deps, { nome: `comprovante-${CHAVE}.png`, buf: Buffer.from('img'), mimeType: 'image/png' });
+    expect(r.desfecho).toBe('nao_lido');
+    expect(r.revisaoId).not.toBeNull();
+    const itens = await revisoes(store);
+    expect(itens[0]!.motivo).toBe('comprovante_nao_lido');
+    expect((itens[0]!.payload as { docId?: string }).docId).toBeTruthy();
+  });
+
+  it('leitura sem dado comparavel vira inconclusiva e abre revisao', async () => {
+    const store = await storeComPedido(`${WS}-inconc`);
+    const deps = {
+      porta: {
+        create: async () => ({
+          model: 'x',
+          choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(leituraVazia) } }],
+          usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+        }),
+      },
+      modelo: 'x',
+      permitir: async () => true,
+    };
+    const r = await conferirComprovante(store, new CanalSSE(), deps, { nome: `comprovante-${CHAVE}.png`, buf: Buffer.from('img-b'), mimeType: 'image/png' });
+    expect(r.desfecho).toBe('escrito');
+    const eventos = await store.eventosDoPedido(CHAVE);
+    const conf = eventos.find((e) => e.tipo === 'entrega_conferida');
+    expect(conf?.payload['resultado']).toBe('inconclusiva');
+    expect(r.revisaoId).not.toBeNull();
+    expect((await revisoes(store))[0]!.motivo).toBe('leitura_inconclusiva');
+  });
+
+  it('sem pedido ou fora de escopo nao gera revisao: o arquivo segue o caminho normal', async () => {
+    const deps = { porta: { create: async () => ({}) }, permitir: async () => false };
+    // Pedido inexistente no workspace: sem alvo, sem revisao de comprovante.
+    const s1 = await storeComPedido(`${WS}-semp`);
+    const r1 = await conferirComprovante(s1, new CanalSSE(), deps, { nome: 'comprovante-99999999999999999999999999999999999999999999.pdf', buf: pdfComprovante, mimeType: 'application/pdf' });
+    expect(r1.desfecho).toBe('sem_pedido');
+    expect(r1.revisaoId).toBeNull();
+    // Pedido existe mas sem marca no nome nem contexto de entrega (caso
+    // algum declarou): nao e comprovante identificado, segue o caminho
+    // textual normal e nenhuma revisao de comprovante sai.
+    const s2 = await storeComPedido(`${WS}-fora`, false);
+    const r2 = await conferirComprovante(s2, new CanalSSE(), deps, { nome: 'nota-aleatoria.pdf', buf: pdfComprovante, mimeType: 'application/pdf', pedidoId: CHAVE });
+    expect(r2.desfecho).toBe('fora_de_escopo');
+    expect(r2.revisaoId).toBeNull();
+    expect(await revisoes(s2)).toHaveLength(0);
+  });
+});
+
+// Espera de religar (RF6): default configuravel, so falha de rede terminal
+// e releitura de autoridade antes da nova tentativa — incerto nunca retenta.
+describe('espera de religar', () => {
+  const estado = (over = {}) => ({ casoFechado: false, optout: false, declaracao: 'nenhuma' as const, ...over });
+  const kill = (global = false, workspaces: string[] = []) => ({ global, workspaces });
+
+  it('espera configuravel com default e nunca zero/NaN', () => {
+    expect(esperaReligarMinDoSnapshot(undefined)).toBe(ESPERA_RELIGAR_MIN);
+    expect(esperaReligarMinDoSnapshot(10)).toBe(10);
+    expect(esperaReligarMinDoSnapshot(0)).toBe(ESPERA_RELIGAR_MIN);
+    expect(esperaReligarMinDoSnapshot(Number.NaN)).toBe(ESPERA_RELIGAR_MIN);
+    expect(esperaReligarMinDoSnapshot(-3)).toBe(ESPERA_RELIGAR_MIN);
+  });
+
+  it('pausa global ou do workspace durante a espera nunca retenta', () => {
+    expect(autoridadeParaReligar({ killSwitch: kill(true), estado: estado(), workspace: 'w' })).toEqual({
+      fim: { motivo: 'politica', degrau: 'ligacao', extra: { motivos: ['kill_switch_global'] } },
+    });
+    expect(autoridadeParaReligar({ killSwitch: kill(false, ['w']), estado: estado(), workspace: 'w' })).toEqual({
+      fim: { motivo: 'politica', degrau: 'ligacao', extra: { motivos: ['kill_switch_workspace'] } },
+    });
+    // Kill switch de outro workspace nao barra esta tentativa.
+    expect(autoridadeParaReligar({ killSwitch: kill(false, ['outro']), estado: estado(), workspace: 'w' })).toEqual({ retry: true });
+  });
+
+  it('revogacao do caso (fechado ou opt-out) durante a espera encerra', () => {
+    expect(autoridadeParaReligar({ killSwitch: kill(), estado: estado({ casoFechado: true }), workspace: 'w' })).toEqual({
+      fim: { motivo: 'caso_fechado', degrau: 'ligacao' },
+    });
+    expect(autoridadeParaReligar({ killSwitch: kill(), estado: estado({ optout: true }), workspace: 'w' })).toEqual({
+      fim: { motivo: 'optout', degrau: 'analista' },
+    });
+  });
+});
+
+// Contexto do decisor montado do ledger: so codigos e contagens.
+describe('contexto do decisor do caso', () => {
+  it('monta momento, tentativas e ultimos resultados dos eventos do caso', () => {
+    const casoId = `${CHAVE}:2`;
+    const eventos = [
+      ev(CHAVE, 1, 'nfe', { fonte: 'nfe' }),
+      ev(CHAVE, 2, 'divergencia', { campo: 'previsaoEntrega', fonteA: 'nfe', fonteB: 'cte' }, '2026-02-01T00:00:00.000Z'),
+      ev(CHAVE, 3, 'contato_aceito', { casoId, canal: 'email' }, '2026-02-01T10:00:00.000Z'),
+      ev(CHAVE, 4, 'contato_falhou', { casoId, canal: 'email', motivo: 'sem_resposta' }, '2026-02-02T10:00:00.000Z'),
+      ev(CHAVE, 5, 'operador_decidiu', { casoId, acao: 'aguardar' }, '2026-02-02T11:00:00.000Z'),
+    ];
+    const caso = { id: casoId, pedidoId: CHAVE, origem: 'divergencia' as const, origemSeq: 2, status: 'aberto' as const, divergencia: { campo: 'previsaoEntrega' as const, fonteA: 'nfe' as const, fonteB: 'cte' as const, valorA: 'a', valorB: 'b', tipo: 'contradicao' as const }, abertoEm: '2026-02-01T00:00:00.000Z', ciclos: 0 };
+    const ctx = montarContextoDecisao({
+      eventos,
+      caso,
+      canaisDisponiveis: ['email'],
+      canaisAprovacao: [],
+      prazosRespostaMin: { email: 240 },
+      agoraMs: Date.parse('2026-02-02T12:00:00.000Z'),
+    });
+    expect(ctx.momento).toBe('contato_falhou');
+    expect(ctx.campo).toBe('previsaoEntrega');
+    expect(ctx.tentativas).toEqual({ email: 1 });
+    expect(ctx.ultimosResultados).toEqual(['email:aceito', 'email:sem_resposta']);
+    expect(ctx.decisoesAnteriores).toBe(1);
+    expect(ctx.canalUltimoContato).toBe('email');
+    expect(ctx.prazoRespostaMin).toBe(240);
+    expect(ctx.horasDesdeAbertura).toBe(36);
+    // Evento de outro caso nao entra.
+    const outro = montarContextoDecisao({
+      eventos: [...eventos, ev(CHAVE, 6, 'contato_aceito', { casoId: 'outro:1', canal: 'whatsapp' }, '2026-02-02T11:30:00.000Z')],
+      caso,
+      canaisDisponiveis: ['email'],
+      agoraMs: Date.parse('2026-02-02T12:00:00.000Z'),
+    });
+    expect(outro.tentativas).toEqual({ email: 1 });
+  });
+});
+
+// PUT de permissao de visao: o alvo e sempre o workspace da sessao.
+describe('permissao de visao na rota (PGlite)', () => {
+  const A = '00000000-0000-4000-8000-0000000000aa';
+  const B = '00000000-0000-4000-8000-0000000000bb';
+
+  it('sessao A nao altera a permissao de B nem escreve no proprio', async () => {
+    process.env['OPERADOR_APROVACAO_ABERTA'] = '1';
+    const { app, store } = await buildServer(await createLiteDb(), { workspacePadrao: A });
+    await app.ready();
+    try {
+      const r = await app.inject({ method: 'PUT', url: '/api/operador/permissoes/visao', payload: { workspaceId: B, visaoComprovante: true } });
+      expect(r.statusCode).toBe(403);
+      const configB = await store.paraWorkspace(B).lerConfigWorkspace('permissao_visao');
+      expect(configB === null || (configB as { visaoComprovante?: unknown }).visaoComprovante !== true).toBe(true);
+      // workspaceId invalido tambem nao passa.
+      const r2 = await app.inject({ method: 'PUT', url: '/api/operador/permissoes/visao', payload: { workspaceId: 'nada', visaoComprovante: true } });
+      expect(r2.statusCode).toBe(400);
+      // O da propria sessao funciona.
+      const r3 = await app.inject({ method: 'PUT', url: '/api/operador/permissoes/visao', payload: { workspaceId: A, visaoComprovante: true } });
+      expect(r3.statusCode).toBe(200);
+      const configA = (await store.paraWorkspace(A).lerConfigWorkspace('permissao_visao')) as { visaoComprovante?: boolean };
+      expect(configA.visaoComprovante).toBe(true);
+    } finally {
+      delete process.env['OPERADOR_APROVACAO_ABERTA'];
+      await app.close();
+    }
+  });
+});
+
+// Rota consultiva do decisor (RF4): contexto filtrado pelas guardas, nada
+// sai como efeito — a resposta e dado, nunca mandato.
+describe('rota /api/casos/:id/proxima-acao (PGlite)', () => {
+  const WS_PROP = '00000000-0000-4000-8000-0000000000cc';
+
+  const clienteFake = (valor: unknown): ClienteClaude => ({
+    disponibilidade: { disponivel: true, modelo: 'decisor-fake' },
+    gerarEstruturado: async () => ({
+      ok: true as const,
+      valor: valor as Record<string, unknown>,
+      modelo: 'decisor-fake',
+      uso: { modelo: 'x', tokensEntrada: 1, tokensSaida: 1, tokensEscritaCache: 0, tokensLeituraCache: 0, custoEstimadoBrl: null, metodo: 'estimativa' as const },
+    }),
+  });
+
+  async function abrir(workspace: string, cliente?: ClienteClaude) {
+    const { app, store } = await buildServer(await createLiteDb(), { workspacePadrao: workspace, ...(cliente ? { decisorCliente: cliente } : {}) });
+    await app.ready();
+    const s = store.paraWorkspace(workspace);
+    await s.append(CHAVE, 'nfe', { fonte: 'nfe', campos: { status: 'emitida' }, dados: {} });
+    const div = await s.append(CHAVE, 'divergencia', { campo: 'previsaoEntrega', fonteA: 'nfe', fonteB: 'cte', valorA: 'a', valorB: 'b', tipo: 'divergente' });
+    return { app, s, casoId: `${CHAVE}:${div.seq}` };
+  }
+
+  it('devolve a proposta validada com os canais autorizados', async () => {
+    const { app, s, casoId } = await abrir(WS_PROP, clienteFake({ acao: 'cobrar', canal: 'email', minutos: null, motivo: 'prazo vencido' }));
+    await s.upsertContato({ parte: 'transportadora', nome: 'Ops', canal: 'email', destino: 'ops@x.dev', fonte: 'manual' });
+    const r = await app.inject({ method: 'POST', url: `/api/casos/${casoId}/proxima-acao` });
+    expect(r.statusCode).toBe(200);
+    const body = r.json() as { proposta: { acao: string; canal: string } | null; modelo?: string; canaisDisponiveis: string[] };
+    expect(body.proposta).toEqual({ acao: 'cobrar', canal: 'email', motivo: 'prazo vencido' });
+    expect(body.modelo).toBe('decisor-fake');
+    expect(body.canaisDisponiveis).toEqual(['email']);
+    await app.close();
+  });
+
+  it('proposta com canal nao autorizado pela guarda vira motivo, nunca efeito', async () => {
+    const { app, casoId } = await abrir(`${WS_PROP}-2`, clienteFake({ acao: 'cobrar', canal: 'ligacao', minutos: null, motivo: 'ligar' }));
+    const r = await app.inject({ method: 'POST', url: `/api/casos/${casoId}/proxima-acao` });
+    const body = r.json() as { proposta: unknown; motivo?: string };
+    expect(body.proposta).toBeNull();
+    expect(body.motivo).toBe('canal_indisponivel');
+    await app.close();
+  });
+
+  it('sem cliente de decisor a resposta e proposta null com motivo', async () => {
+    const { app, casoId } = await abrir(`${WS_PROP}-3`);
+    const r = await app.inject({ method: 'POST', url: `/api/casos/${casoId}/proxima-acao` });
+    const body = r.json() as { proposta: unknown; motivo?: string };
+    expect(body.proposta).toBeNull();
+    expect(body.motivo).toBeTruthy();
+    await app.close();
+  });
+});
+
+// Decisao de sugestao: leitura-modificacao-escrita atomica na transacao —
+// duas decisoes simultaneas nao perdem atualizacao nem deixam decisao sem
+// ajuste (achado Codex).
+describe('decidir sugestoes simultaneas (PGlite)', () => {
+  const WS_DEC = 'ws-decide';
+
+  async function appComMemoria() {
+    const { app, store } = await buildServer(await createLiteDb(), {
+      workspacePadrao: WS_DEC,
+      config: { ...configDoEnv({}), operadorAprovadorToken: 'tok-decide-0123456789' },
+    });
+    await app.ready();
+    const s = store.paraWorkspace(WS_DEC);
+    // Dois agrupos com identidade propria e evidencia de canal morto:
+    // gera uma sugestao canalInicial em cada um.
+    for (const tid of ['t-1', 't-2']) {
+      await s.append(`ped-${tid}`, 'transportadora_vinculada', { transportadoraId: tid });
+      for (let i = 0; i < 3; i++) await s.append(`ped-${tid}`, 'contato_aceito', { canal: 'whatsapp', chave: `w${i}` });
+      for (let i = 0; i < 2; i++) {
+        await s.append(`ped-${tid}`, 'contato_aceito', { canal: 'email', chave: `e${i}` });
+        await s.append(`ped-${tid}`, 'resposta_cobranca', { canal: 'email', classe: 'status_informado' });
+      }
+    }
+    return { app, s };
+  }
+
+  it('duas aprovacoes simultaneas gravam as duas decisoes e os dois ajustes', async () => {
+    const { app, s } = await appComMemoria();
+    const auth = { authorization: 'Bearer tok-decide-0123456789' };
+    const lista = (await app.inject({ method: 'GET', url: '/api/operador/sugestoes', headers: auth })).json() as { sugestoes: Array<{ id: string; transportadora: string; status: string }> };
+    const pendentes = lista.sugestoes.filter((x) => x.status === 'pendente' && x.id.endsWith(':canalInicial'));
+    expect(pendentes).toHaveLength(2);
+    const respostas = await Promise.all(
+      pendentes.map((x) => app.inject({ method: 'POST', url: '/api/operador/sugestoes/decidir', headers: auth, payload: { id: x.id, acao: 'aprovar' } })),
+    );
+    for (const d of respostas) expect(d.statusCode).toBe(200);
+    const decididas = (await s.lerConfigWorkspace('sugestoes_decididas')) as Record<string, { status: string }>;
+    for (const x of pendentes) expect(decididas[x.id]?.status).toBe('aprovada');
+    const prefs = (await s.lerConfigWorkspace('preferencias_transportadora')) as Record<string, { canalInicial?: string }>;
+    for (const x of pendentes) expect(prefs[x.transportadora]?.canalInicial).toBe('email');
+    await app.close();
+  });
+
+  it('aprovar e recusar a mesma sugestao nunca deixa decisao sem ajuste coerente', async () => {
+    const { app, s } = await appComMemoria();
+    const auth = { authorization: 'Bearer tok-decide-0123456789' };
+    const lista = (await app.inject({ method: 'GET', url: '/api/operador/sugestoes', headers: auth })).json() as { sugestoes: Array<{ id: string; status: string }> };
+    const id = lista.sugestoes.find((x) => x.status === 'pendente' && x.id.endsWith(':canalInicial'))!.id;
+    const rs = await Promise.all([
+      app.inject({ method: 'POST', url: '/api/operador/sugestoes/decidir', headers: auth, payload: { id, acao: 'aprovar' } }),
+      app.inject({ method: 'POST', url: '/api/operador/sugestoes/decidir', headers: auth, payload: { id, acao: 'recusar' } }),
+    ]);
+    for (const r of rs) expect(r.statusCode).toBe(200);
+    const decididas = (await s.lerConfigWorkspace('sugestoes_decididas')) as Record<string, { status: string }>;
+    const prefs = (await s.lerConfigWorkspace('preferencias_transportadora')) as Record<string, { canalInicial?: string }> | null;
+    // O ultimo a gravar decide o par: aprovada implica ajuste presente,
+    // recusada implica ajuste ausente — nunca meio termo.
+    const tid = Object.keys(prefs ?? {})[0];
+    if (decididas[id]!.status === 'aprovada') {
+      expect(tid !== undefined && prefs![tid]!.canalInicial).toBe('email');
+    } else {
+      expect(tid === undefined || prefs![tid]!.canalInicial).not.toBe('email');
+    }
     await app.close();
   });
 });

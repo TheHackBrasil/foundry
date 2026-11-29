@@ -37,3 +37,24 @@ inferência externa real. Commit local; o orquestrador integra.
   (agenda, adaptador e allowlist); `sem_canal` distingue adaptador
   ausente de agenda vazia e `preferido` só sai quando o canal preferido
   também está autorizado.
+- Comprovante identificado é sujeito à política antes dos gates de
+  visão: permissão negada, visão desligada ou leitura falha abrem revisão
+  com a evidência guardada e o arquivo nunca cai no `parsePdf` nem em
+  outra chamada externa. `conferirEntrega` sem dado comparável sai
+  `inconclusiva` com revisão `leitura_inconclusiva`; ausência de
+  divergência não é conferência.
+- `PUT /api/operador/permissoes/visao` escreve só no workspace da
+  sessão: `workspaceId` divergente responde 403 e inválido 400.
+- `sem_vinculo` virou `pedido:<pedidoId>`: sem identidade comprovada a
+  memória fica por pedido e `gerarSugestoes` só emite para `transp:` e
+  `contato:`, nunca preferência compartilhada.
+- O decisor ganhou consumidor consultivo `POST
+  /api/casos/:id/proxima-acao`: contexto do ledger filtrado pelas
+  guardas do fluxo, proposta como dado, nenhum efeito.
+- A espera de religar é configurável (`OPERADOR_ESPERA_RELIGAR_MIN`,
+  default 5) e depois do `recv` o fluxo relê a autoridade
+  (`autoridadeParaReligar`): pausa, revogação, caso fechado ou opt-out
+  durante a espera encerram; incerto nunca retenta.
+- Decisão de sugestão e ajuste da preferência gravam na mesma transação
+  sob `pg_advisory_xact_lock` (`travarConfigWorkspace`): decisões
+  simultâneas serializam e nunca se perde atualização.

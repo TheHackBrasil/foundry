@@ -10,6 +10,7 @@
 
 import type { ClienteClaude, UsoClaude } from './claude.js';
 import { filtrarCompromisso } from './filtro-compromisso.js';
+import type { Caso, Evento } from '../../shared/model.js';
 
 export const ACOES_DECISAO = ['cobrar', 'aguardar', 'escalar', 'consultar_portal'] as const;
 export type AcaoDecisao = (typeof ACOES_DECISAO)[number];
@@ -110,6 +111,88 @@ export function validarDecisao(valor: Record<string, unknown>, ctx: ContextoDeci
     return { ok: true, decisao: { acao, canal: 'portal', motivo: motivoCurto } };
   }
   return { ok: false, motivo: 'acao_desconhecida' };
+}
+
+// Monta o contexto do decisor a partir do ledger do caso. Tudo aqui e
+// codigo e contagem derivada de evento (nunca telefone, e-mail ou texto):
+// tentativas por canal, ultimos resultados, prazo do ultimo contato e a
+// memoria da transportadora quando ha. A rota consultiva usa o contexto;
+// o fluxo nunca o le — a escada continua deterministica.
+export interface EntradaContextoCaso {
+  eventos: readonly Evento[];
+  caso: Caso;
+  // Canais ja filtrados pelas guardas deterministicas (adaptador, agenda e
+  // destino permitido): o agente so escolhe dentro do que o fluxo usaria.
+  canaisDisponiveis: CanalDecisao[];
+  canaisAprovacao?: CanalDecisao[];
+  historicoTransportadora?: ContextoDecisao['historicoTransportadora'];
+  // Prazo de resposta por canal, da configuracao vigente (emailH*60 etc.).
+  prazosRespostaMin?: Partial<Record<CanalDecisao, number>>;
+  agoraMs: number;
+  limiteUltimos?: number; // quantos resultados recentes entram (default 5)
+}
+
+const EVENTOS_RESULTADO = new Set(['contato_aceito', 'contato_falhou', 'contato_incerto', 'ligacao_concluida', 'resposta_cobranca']);
+
+function canalDo(payload: Record<string, unknown>): CanalDecisao | null {
+  const c = payload['canal'];
+  return typeof c === 'string' && (CANAIS_DECISAO as readonly string[]).includes(c) ? (c as CanalDecisao) : null;
+}
+
+export function montarContextoDecisao(o: EntradaContextoCaso): ContextoDecisao {
+  const doCaso = (ev: Evento): boolean => (ev.payload as { casoId?: unknown } | undefined)?.casoId === o.caso.id;
+  const tentativas: Partial<Record<CanalDecisao, number>> = {};
+  const ultimos: string[] = [];
+  let ultimoContato: { canal: CanalDecisao; ms: number } | null = null;
+  let ultimoResultadoTipo: string | null = null;
+  let decisoesAnteriores = 0;
+  for (const ev of o.eventos) {
+    const p = (ev.payload ?? {}) as Record<string, unknown>;
+    if (ev.tipo === 'operador_decidiu') {
+      if (doCaso(ev)) decisoesAnteriores += 1;
+      continue;
+    }
+    if (!doCaso(ev) && ev.tipo !== 'ligacao_concluida') continue;
+    const canal = canalDo(p);
+    if (ev.tipo === 'contato_aceito' && canal) {
+      tentativas[canal] = (tentativas[canal] ?? 0) + 1;
+      ultimoContato = { canal, ms: Date.parse(ev.ts) };
+      ultimos.push(`${canal}:aceito`);
+      ultimoResultadoTipo = ev.tipo;
+      continue;
+    }
+    if (!EVENTOS_RESULTADO.has(ev.tipo)) continue;
+    ultimoResultadoTipo = ev.tipo;
+    if (ev.tipo === 'contato_falhou') ultimos.push(`${canal ?? 'desconhecido'}:${String(p['motivo'] ?? 'falhou')}`);
+    else if (ev.tipo === 'contato_incerto') ultimos.push(`${canal ?? 'desconhecido'}:incerto`);
+    else if (ev.tipo === 'ligacao_concluida') ultimos.push(`ligacao:${String(p['resultado'] ?? 'desconhecido')}`);
+    else if (ev.tipo === 'resposta_cobranca') ultimos.push(`${canal ?? 'desconhecido'}:resposta`);
+  }
+
+  const canalUltimoContato = ultimoContato?.canal ?? null;
+  const prazoRespostaMin = canalUltimoContato !== null ? (o.prazosRespostaMin?.[canalUltimoContato] ?? null) : null;
+  const minutosDesdeUltimoContato = ultimoContato !== null ? Math.max(0, Math.round((o.agoraMs - ultimoContato.ms) / 60_000)) : null;
+  const momento: ContextoDecisao['momento'] =
+    ultimoResultadoTipo === 'contato_falhou'
+      ? 'contato_falhou'
+      : prazoRespostaMin !== null && minutosDesdeUltimoContato !== null && minutosDesdeUltimoContato > prazoRespostaMin
+        ? 'prazo_vencido'
+        : 'inicio';
+  const limite = o.limiteUltimos ?? 5;
+  return {
+    momento,
+    campo: o.caso.divergencia?.campo ?? null,
+    canaisDisponiveis: o.canaisDisponiveis,
+    canaisAprovacao: o.canaisAprovacao ?? [],
+    tentativas,
+    ultimosResultados: ultimos.slice(-limite),
+    horasDesdeAbertura: Math.max(0, Math.round((o.agoraMs - Date.parse(o.caso.abertoEm)) / 3_600_000)),
+    decisoesAnteriores,
+    canalUltimoContato,
+    prazoRespostaMin,
+    minutosDesdeUltimoContato,
+    ...(o.historicoTransportadora ? { historicoTransportadora: o.historicoTransportadora } : {}),
+  };
 }
 
 // Funcao de dominio: devolve a proposta tipada, nunca o efeito. Quem a

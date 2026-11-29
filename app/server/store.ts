@@ -976,6 +976,16 @@ export class LedgerStore {
     );
   }
 
+  // Trava de leitura-modificacao-escrita por (workspace, chave): dentro da
+  // transaction serializa quem le antes de gravar, e sem ela duas decisoes
+  // concorrentes liam o mesmo valor e o ultimo COMMIT apagava uma. No
+  // Postgres e advisory lock da transacao; no PGlite a conexao unica ja
+  // serializa. Fora de transaction o efeito some junto da sessao — usar
+  // sempre dentro de transaction().
+  async travarConfigWorkspace(chave: string): Promise<void> {
+    await this.db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`${this.workspace}:${chave}`]);
+  }
+
   // Todos os eventos do proprio workspace desde um instante (memoria da
   // transportadora, spec 0032). Sem seed: a memoria e fato da sessao.
   async eventosDoWorkspaceDesde(desdeIso: string): Promise<Evento[]> {

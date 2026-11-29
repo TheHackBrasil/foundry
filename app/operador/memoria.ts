@@ -7,10 +7,10 @@
 // Diferenca da origem: no Gui a memoria era do contato unico da agenda;
 // aqui os eventos se agrupam pela chave estavel da transportadora —
 // `transp:<id>` do transportadora_vinculada mais recente do pedido,
-// `contato:<contatoId>` quando nao ha vinculo, `sem_vinculo` sem os dois
-// (fallback documentado no contrato). A taxonomia de resposta e a da base:
-// resposta_cobranca com classe informativa conta; automatica e
-// nao_relacionada nao.
+// `contato:<contatoId>` quando nao ha vinculo, `pedido:<pedidoId>` sem os
+// dois (identidade desconhecida nao agrega cargas; contrato corrigido). A
+// taxonomia de resposta e a da base: resposta_cobranca com classe
+// informativa conta; automatica e nao_relacionada nao.
 
 import type { Evento } from '../shared/model.js';
 
@@ -203,6 +203,11 @@ export function calcularMemoriaSemantica(eventos: readonly Evento[]): MemoriaSem
 
 // --- Agrupamento por transportadora (chave estavel, spec 0032) ----------------
 
+// Legado do primeiro contrato: a chave unica 'sem_vinculo' agrupava pedidos
+// de transportadoras desconhecidas, e o historico de uma carga contaminava
+// a preferencia de outra sem vinculo comprovado. O fallback agora e por
+// pedido (`pedido:<pedidoId>`) e nenhuma sugestao sai dele — a constante
+// fica so para leitura de configs antigas.
 export const CHAVE_SEM_VINCULO = 'sem_vinculo';
 
 export function chaveDeTransportadoraId(id: string): string {
@@ -214,7 +219,10 @@ export function chaveDeContatoId(id: number | string): string {
 }
 
 // Chave estavel do pedido: transportadora_vinculada mais recente; sem ela,
-// o primeiro contato_iniciado identificavel; sem os dois, sem_vinculo.
+// o primeiro contato_iniciado identificavel; sem os dois, o proprio pedido
+// (`pedido:<id>`) — identidade desconhecida nunca agrega cargas distintas,
+// entao a memoria fica por pedido e nenhuma preferencia compartilhada sai
+// desse grupo.
 export function chaveTransportadoraDoPedido(eventos: readonly Evento[], pedidoId: string): string {
   const doPedido = eventos.filter((e) => e.pedidoId === pedidoId).sort((a, b) => a.ts.localeCompare(b.ts));
   let transp: string | null = null;
@@ -231,7 +239,7 @@ export function chaveTransportadoraDoPedido(eventos: readonly Evento[], pedidoId
   }
   if (transp) return chaveDeTransportadoraId(transp);
   if (contato !== null) return chaveDeContatoId(contato);
-  return CHAVE_SEM_VINCULO;
+  return `pedido:${pedidoId}`;
 }
 
 // Memorias por transportadora do workspace: os eventos da janela se

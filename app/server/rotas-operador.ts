@@ -26,8 +26,11 @@ import type { CanalSSE } from './sse.js';
 import type { LedgerStore } from './store.js';
 import { memoriasPorTransportadora, chaveTransportadoraDoPedido, type MemoriaSemantica } from '../operador/memoria.js';
 import { canaisDisponiveisDoCaso } from '../operador/fluxo/caso.js';
+import { CANAIS_COM_APROVACAO } from '../operador/politica.js';
 import { gerarSugestoes, type DecisaoSugestao, type SugestaoPolitica } from '../operador/sugestao.js';
 import { calcularResumo, inicioDoDiaSaoPaulo } from '../operador/resumo.js';
+import { montarContextoDecisao, proporProximaAcao, type CanalDecisao } from '../operador/agente/decisor.js';
+import type { ClienteClaude } from '../operador/agente/claude.js';
 import { ValorStore } from './valor-store.js';
 
 export interface OpcoesRotasOperador {
@@ -47,6 +50,13 @@ export interface OpcoesRotasOperador {
   canaisOperador?: readonly string[];
   // Lista de destinos da politica (a do backoffice, mesma do fluxo).
   destinosPermitidos?: () => readonly string[];
+  // Cliente do decisor (spec 0032, RF4): a rota consultiva monta o contexto
+  // deterministico e chama proporProximaAcao. Ausente: proposta null com
+  // motivo, nunca erro nem efeito.
+  decisorCliente?: () => ClienteClaude;
+  // Prazo de resposta por canal para o contexto do decisor (mesma fonte do
+  // backoffice, relida a cada chamada).
+  prazosRespostaMin?: () => Partial<Record<CanalDecisao, number>>;
 }
 
 // Declaracao vinda de canal do operador: caso nascido dela nao aciona
@@ -206,6 +216,48 @@ export function registrarRotasOperador(app: FastifyInstance, o: OpcoesRotasOpera
         })),
         ...(preferido ? { preferido } : {}),
       };
+    }),
+  );
+
+  // Proposta consultiva da proxima acao (spec 0032, RF4). O contexto sai do
+  // ledger do caso filtrado pelas mesmas guardas do fluxo (canaisDisponiveis
+  // da regra da escada, memoria por transportadora, prazos do backoffice); o
+  // modelo so devolve a decisao tipada, e validarDecisao ja rejeita canal
+  // que a guarda nao deu. Nenhum efeito sai daqui: a proposta e dado para o
+  // analista, nunca mandato — executar segue o caminho normal de plano e
+  // aprovacao.
+  app.post<{ Params: { id: string } }>(
+    '/api/casos/:id/proxima-acao',
+    { config: o.limiteEscrita ?? {} },
+    tratar(async (req) => {
+      const { s, eventos, caso } = await casoDaSessao(req, req.params.id);
+      const parte: Parte = caso.divergencia
+        ? (propagar(caso.divergencia)[0]?.parte ?? 'transportadora')
+        : (caso.donoPapel ?? 'transportadora');
+      const canais = await canaisDisponiveisDoCaso({
+        canais: o.canaisOperador ?? [],
+        contato: (_ws, p, c) => s.contatoDaParte(p, c),
+        destinosPermitidos: async () => o.destinosPermitidos?.() ?? [],
+        workspace: s.workspace,
+        parte,
+      });
+      const disponiveis = canais.filter((c) => c.disponivel).map((c) => c.canal as CanalDecisao);
+      const { mapa } = await memoriasDaSessao(s);
+      const ctx = montarContextoDecisao({
+        eventos,
+        caso,
+        canaisDisponiveis: disponiveis,
+        canaisAprovacao: disponiveis.filter((c) => (CANAIS_COM_APROVACAO as readonly string[]).includes(c)),
+        historicoTransportadora: mapa.get(chaveTransportadoraDoPedido(eventos, caso.pedidoId))?.historico,
+        prazosRespostaMin: o.prazosRespostaMin?.(),
+        agoraMs: agora(),
+      });
+      const base = { momento: ctx.momento, canaisDisponiveis: disponiveis };
+      const cliente = o.decisorCliente?.();
+      if (!cliente) return { ...base, proposta: null, motivo: 'ia_indisponivel' };
+      const r = await proporProximaAcao(cliente, ctx);
+      if (!r.ok) return { ...base, proposta: null, motivo: r.motivo, ...(r.uso ? { uso: r.uso } : {}) };
+      return { ...base, proposta: r.decisao, modelo: r.modelo, ...(r.uso ? { uso: r.uso } : {}) };
     }),
   );
 
@@ -421,25 +473,35 @@ export function registrarRotasOperador(app: FastifyInstance, o: OpcoesRotasOpera
       const { mapa, rotulos } = await memoriasDaSessao(s);
       const atual = gerarSugestoes(mapa, new Date(agora()).toISOString()).find((sg) => sg.id === id);
       if (!atual) throw new Recusa(404, 'sugestão não encontrada');
-      const decididas = ((await s.lerConfigWorkspace(CHAVE_DECIDIDAS)) as Record<string, DecisaoSugestao> | null) ?? {};
-      decididas[id] = { status: acao === 'aprovar' ? 'aprovada' : 'recusada', ...(motivo ? { motivo } : {}), decididaEm: new Date(agora()).toISOString() };
-      await s.gravarConfigWorkspace(CHAVE_DECIDIDAS, decididas);
-      if (acao === 'aprovar') {
-        const prefs = ((await s.lerConfigWorkspace(CHAVE_PREFS)) as Record<string, Record<string, unknown>> | null) ?? {};
-        prefs[atual.transportadora] = { ...(prefs[atual.transportadora] ?? {}), ...atual.ajuste };
-        await s.gravarConfigWorkspace(CHAVE_PREFS, prefs);
-      } else {
-        // Recusar desfaz o ajuste que a mesma sugestao tinha aprovado.
-        const prefs = ((await s.lerConfigWorkspace(CHAVE_PREFS)) as Record<string, Record<string, unknown>> | null) ?? {};
-        const atual2 = prefs[atual.transportadora];
-        if (atual2) {
-          for (const k of Object.keys(atual.ajuste)) if (atual2[k] === (atual.ajuste as Record<string, unknown>)[k]) delete atual2[k];
-          if (Object.keys(atual2).length === 0) delete prefs[atual.transportadora];
-          await s.gravarConfigWorkspace(CHAVE_PREFS, prefs);
+      // Decisao e ajuste da preferencia sao uma so gravacao: a trava
+      // serializa decisoes concorrentes e a transacao garante que nunca
+      // fica decisao aprovada sem o ajuste dela (nem o contrario).
+      const decisao = await s.transaction(async (tx) => {
+        await tx.travarConfigWorkspace(CHAVE_DECIDIDAS);
+        const decididas = ((await tx.lerConfigWorkspace(CHAVE_DECIDIDAS)) as Record<string, DecisaoSugestao> | null) ?? {};
+        const d: DecisaoSugestao = {
+          status: acao === 'aprovar' ? 'aprovada' : 'recusada',
+          ...(motivo ? { motivo } : {}),
+          decididaEm: new Date(agora()).toISOString(),
+        };
+        decididas[id] = d;
+        const prefs = ((await tx.lerConfigWorkspace(CHAVE_PREFS)) as Record<string, Record<string, unknown>> | null) ?? {};
+        if (acao === 'aprovar') {
+          prefs[atual.transportadora] = { ...(prefs[atual.transportadora] ?? {}), ...atual.ajuste };
+        } else {
+          // Recusar desfaz o ajuste que a mesma sugestao tinha aprovado.
+          const cur = prefs[atual.transportadora];
+          if (cur) {
+            for (const k of Object.keys(atual.ajuste)) if (cur[k] === (atual.ajuste as Record<string, unknown>)[k]) delete cur[k];
+            if (Object.keys(cur).length === 0) delete prefs[atual.transportadora];
+          }
         }
-      }
+        await tx.gravarConfigWorkspace(CHAVE_DECIDIDAS, decididas);
+        await tx.gravarConfigWorkspace(CHAVE_PREFS, prefs);
+        return d;
+      });
       const comRotulo = sugestaoRotulada(atual, rotulos);
-      return { ok: true, sugestao: { ...comRotulo, status: decididas[id]!.status, ...(motivo ? { motivo } : {}), decididaEm: decididas[id]!.decididaEm } };
+      return { ok: true, sugestao: { ...comRotulo, status: decisao.status, ...(motivo ? { motivo } : {}), decididaEm: decisao.decididaEm } };
     }),
   );
 
@@ -455,16 +517,25 @@ export function registrarRotasOperador(app: FastifyInstance, o: OpcoesRotasOpera
     }),
   );
 
+  // O escopo e sempre o da sessao: workspaceId no body tem de bater com ela;
+  // um alvo divergente e rejeitado (administrar outro workspace exigiria um
+  // contrato separado, nao um PUT oportunista).
   app.put<{ Body: { workspaceId?: unknown; visaoComprovante?: unknown } }>(
     '/api/operador/permissoes/visao',
     { config: o.limiteEscrita ?? {} },
     tratar(async (req) => {
       if (!aprovadorOk(req)) throw new Recusa(401, 'Credencial de aprovador ausente ou inválida.');
-      const alvo = typeof req.body?.workspaceId === 'string' && REGEX_UUID.test(req.body.workspaceId) ? req.body.workspaceId : req.workspace;
+      const wid = req.body?.workspaceId;
+      if (wid !== undefined && (typeof wid !== 'string' || !REGEX_UUID.test(wid))) {
+        throw new Recusa(400, 'workspaceId deve ser o UUID do workspace da sessão.');
+      }
+      if (typeof wid === 'string' && wid !== req.workspace) {
+        throw new Recusa(403, 'A permissão só pode ser alterada no workspace da sessão.', 'workspace_divergente');
+      }
       const ligada = req.body?.visaoComprovante === true;
-      const s = o.store.paraWorkspace(alvo);
+      const s = o.store.paraWorkspace(req.workspace);
       await s.gravarConfigWorkspace(CHAVE_VISAO, { visaoComprovante: ligada });
-      return { ok: true, workspaceId: alvo, visaoComprovante: ligada };
+      return { ok: true, workspaceId: req.workspace, visaoComprovante: ligada };
     }),
   );
 
