@@ -754,7 +754,7 @@ h4 { font-size: 1.125rem; line-height: 1.25; letter-spacing: -.03em; }
 
   .connection-hand {
     position: absolute;
-    width: min(100%, 120rem);
+    width: min(125%, 120rem);
     max-width: none;
     height: auto;
     top: var(--touch-y);
@@ -817,11 +817,17 @@ h4 { font-size: 1.125rem; line-height: 1.25; letter-spacing: -.03em; }
     }
 
     .connection-hand {
-      width: 156%;
+      width: 185%;
     }
 
     .connection-reveal .button {
       white-space: normal;
+    }
+  }
+
+  @media (max-width: 22.5rem) {
+    .connection.is-ready .connection-stage {
+      --touch-y: 70%;
     }
   }
 }
