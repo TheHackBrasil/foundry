@@ -775,3 +775,20 @@ destinatário). Declarado na spec e no .env.example: protocolo não
 oficial, número sujeito a ban, dedicar um número; quando a verificação
 da Meta aprovar, o degrau volta à 0024 sem mexer no fluxo. Registrado em
 [spec 0025](specs/0025-whatsapp-baileys/spec.md).
+
+D-073: o WhatsApp ganha um terceiro motor por env: `TWILIO_*`
+configurado sobe o adaptador do sandbox da Twilio e vence os demais
+drivers. Motivo: a verificação da Meta continua pendente (D-072) e o
+pareamento da 0025 funcionou uma vez e foi revogado: a Meta detectou
+o cliente não-oficial na conta recém-criada e passou a recusar novos
+links. O sandbox da Twilio usa um número compartilhado já verificado
+pela Meta: é o único caminho oficial que funciona sem verificação de
+empresa, cobrindo a demo enquanto o CNPJ aprova. O destinatário dá
+opt-in com `join <código>` e a janela de 24h se abre com a última
+mensagem dele. O adaptador repete as fronteiras da 0024 (política,
+roteiro aprovado, mesmo textoWhatsapp) e o webhook assinado
+(X-Twilio-Signature, HMAC-SHA1 sobre a URL exata + params) entra no
+mesmo `efeitoWhatsapp`/dedupe da via whatsapp. Telnyx, a conta que já
+existia, tem API de WhatsApp mas é BSP oficial: exige a mesma
+verificação Meta, não resolve. Registrado em
+[spec 0026](specs/0026-whatsapp-twilio/spec.md).
