@@ -916,6 +916,9 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
           raiz: store,
           base,
           destinosPermitidos: () => backoffice.destinos(),
+          // Spec 0021 (RF6): a sugestao aprovada grava em operador_config;
+          // o fluxo le aqui a cada caso, sem depender do snapshot do env.
+          preferenciasTransportadora: () => backoffice.ajustes().preferenciasTransportadora ?? null,
           canais: {
             email: criarCanalEmail({
               raiz: store,

@@ -13,6 +13,7 @@ import {
   normalizarTelefoneE164,
   type ContadoresPolitica,
   type EstadoKillSwitch,
+  type PreferenciasTransportadora,
 } from '../operador/politica.js';
 import {
   chaveEfeito,
@@ -362,6 +363,10 @@ export interface OpcoesPortasServidor {
   base: PortasFluxo; // portas padrao do modulo (ledger do DBOS)
   // Lista fixa ou lida a cada efeito (backoffice no banco).
   destinosPermitidos: readonly string[] | (() => readonly string[]);
+  // Preferências aprovadas por transportadora (spec 0021, RF6/T143): lidas
+  // ao vivo do backoffice como os destinos. Ausente, vale o snapshot da
+  // base (o mapa da politica do env).
+  preferenciasTransportadora?: () => PreferenciasTransportadora | null;
   canais: PortasFluxo['canais'];
   aoEvento?: (evento: Evento, workspace: string) => void; // repasse ao SSE
   agora?: () => number;
@@ -388,6 +393,11 @@ export function portasDoServidor(o: OpcoesPortasServidor): PortasFluxo {
     contato: (workspace, parte, canal) => o.raiz.paraWorkspace(workspace).contatoDaParte(parte, canal),
     contadores: (consulta) => contadoresDoStore(o.raiz, consulta),
     destinosPermitidos: async () => (typeof o.destinosPermitidos === 'function' ? o.destinosPermitidos() : o.destinosPermitidos),
+    // Preferencia aprovada no backoffice vale para o proximo caso, sem
+    // restart: lida de novo a cada lerCanais do fluxo.
+    preferenciasTransportadora: o.preferenciasTransportadora
+      ? async () => o.preferenciasTransportadora!()
+      : o.base.preferenciasTransportadora,
     estadoCaso: (workspace, pedidoId, casoId) => estadoCasoDoStore(o.raiz, workspace, pedidoId, casoId),
     planoContato: (workspace, pedidoId, planoId) => planoDoStore(o.raiz, workspace, pedidoId, planoId),
     guardarEvidencia: (workspace, hash, tipo, conteudo) =>
