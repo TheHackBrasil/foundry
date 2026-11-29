@@ -76,11 +76,17 @@ CREATE TABLE IF NOT EXISTS mandato_intencoes (
   atualizado_em TIMESTAMPTZ NOT NULL DEFAULT now(),
   despachado_em TIMESTAMPTZ NULL,
   finalizado_em TIMESTAMPTZ NULL,
-  UNIQUE (workspace_id, operacao_id),
-  UNIQUE (workspace_id, efeito_key)
+  UNIQUE (workspace_id, operacao_id)
 );
 CREATE INDEX IF NOT EXISTS mandato_intencoes_mandato ON mandato_intencoes (workspace_id, mandato_id, id);
 CREATE INDEX IF NOT EXISTS mandato_intencoes_pendentes ON mandato_intencoes (workspace_id, estado, retomar_em) WHERE estado IN ('aguardando','reservada','despachando','incerto');
+-- A unicidade do efeito vale somente para intencao viva ou de efeito real:
+-- aguardando, reservada, despachando, incerto e aceito bloqueiam duplicata;
+-- cancelado, falhou e bloqueado nunca produziram efeito e nao podem impedir
+-- um mandato novo de executar o mesmo efeito de negocio.
+ALTER TABLE mandato_intencoes DROP CONSTRAINT IF EXISTS mandato_intencoes_workspace_id_efeito_key_key;
+CREATE UNIQUE INDEX IF NOT EXISTS mandato_intencoes_efeito_vivo ON mandato_intencoes (workspace_id, efeito_key)
+  WHERE estado IN ('aguardando','reservada','despachando','incerto','aceito');
 
 CREATE TABLE IF NOT EXISTS mandato_decisoes (
   id BIGSERIAL PRIMARY KEY,
@@ -107,9 +113,48 @@ CREATE TABLE IF NOT EXISTS efeitos_capturados (
   capturado_em TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (workspace_id, efeito_key)
 );
+
+-- Vinculo auditavel de deduplicacao: quando um mandato pede um efeito que
+-- outra intencao viva ou aceita ja cobre, nenhum transporte duplicado sai e a
+-- cobertura fica registrada no mandato solicitante, com a operacao de origem.
+-- A linha e historica: se a intencao de origem termina sem efeito, a leitura
+-- de cobertura a desconsidera e o replanejamento executa o efeito de verdade.
+CREATE TABLE IF NOT EXISTS mandato_efeitos_vinculados (
+  id BIGSERIAL PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  mandato_id TEXT NOT NULL,
+  mandato_versao INT NOT NULL,
+  operacao_id TEXT NOT NULL,
+  efeito_key TEXT NOT NULL,
+  operacao_origem TEXT NOT NULL,
+  mandato_origem TEXT NOT NULL,
+  criado_em TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (workspace_id, operacao_id),
+  UNIQUE (workspace_id, mandato_id, efeito_key)
+);
+CREATE INDEX IF NOT EXISTS mandato_vinculos_mandato ON mandato_efeitos_vinculados (workspace_id, mandato_id, id);
 `;
 
 export type EstadoIntencaoMandato = 'aguardando' | 'reservada' | 'despachando' | 'aceito' | 'falhou' | 'incerto' | 'bloqueado' | 'cancelado';
+
+// Estados em que a intencao representa efeito real, incerto ou ativo: so
+// eles deduplicam um pedido equivalente. cancelado, falhou e bloqueado sao
+// terminais sem efeito e nunca bloqueiam um mandato novo.
+export const ESTADOS_INTENCAO_VIVA: readonly EstadoIntencaoMandato[] = ['aguardando', 'reservada', 'despachando', 'incerto', 'aceito'];
+
+export interface VinculoEfeitoMandato {
+  id: number;
+  mandatoId: string;
+  mandatoVersao: number;
+  operacaoId: string;
+  efeitoKey: string;
+  operacaoOrigem: string;
+  mandatoOrigem: string;
+  criadoEm: string;
+  // Estado atual da intencao de origem, lido por join: a cobertura so vale
+  // enquanto a origem e viva ou aceita.
+  estadoOrigem: EstadoIntencaoMandato | null;
+}
 
 export interface IntencaoMandato {
   id: number;
@@ -421,10 +466,61 @@ export class MandateStore {
 
   async intencaoPorEfeito(efeitoKey: string, db: Db = this.db): Promise<IntencaoMandato | null> {
     const rows = await db.query<Record<string, unknown>>(
-      `SELECT * FROM mandato_intencoes WHERE workspace_id=$1 AND efeito_key=$2`,
+      `SELECT * FROM mandato_intencoes WHERE workspace_id=$1 AND efeito_key=$2 ORDER BY id DESC`,
       [this.workspace, efeitoKey],
     );
     return rows[0] ? intencaoRow(rows[0]) : null;
+  }
+
+  // Deduplicacao so enxerga intencao viva ou de efeito real. Varias linhas
+  // podem existir para a mesma chave quando uma terminou sem efeito; a viva
+  // e sempre a mais recente, porque o indice parcial impede duas vivas.
+  async intencaoVivaPorEfeito(efeitoKey: string, db: Db = this.db): Promise<IntencaoMandato | null> {
+    const rows = await db.query<Record<string, unknown>>(
+      `SELECT * FROM mandato_intencoes WHERE workspace_id=$1 AND efeito_key=$2
+       AND estado IN ('aguardando','reservada','despachando','incerto','aceito') ORDER BY id DESC LIMIT 1`,
+      [this.workspace, efeitoKey],
+    );
+    return rows[0] ? intencaoRow(rows[0]) : null;
+  }
+
+  async registrarVinculo(
+    vinculo: {
+      mandatoId: string;
+      mandatoVersao: number;
+      operacaoId: string;
+      efeitoKey: string;
+      operacaoOrigem: string;
+      mandatoOrigem: string;
+    },
+    db: Db = this.db,
+  ): Promise<'inserido' | 'existente'> {
+    const rows = await db.query(
+      `INSERT INTO mandato_efeitos_vinculados (workspace_id,mandato_id,mandato_versao,operacao_id,efeito_key,operacao_origem,mandato_origem)
+       VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING RETURNING id`,
+      [this.workspace, vinculo.mandatoId, vinculo.mandatoVersao, vinculo.operacaoId, vinculo.efeitoKey, vinculo.operacaoOrigem, vinculo.mandatoOrigem],
+    );
+    return rows.length > 0 ? 'inserido' : 'existente';
+  }
+
+  async listarVinculos(mandatoId: string, db: Db = this.db): Promise<VinculoEfeitoMandato[]> {
+    const rows = await db.query<Record<string, unknown>>(
+      `SELECT v.*, i.estado AS estado_origem FROM mandato_efeitos_vinculados v
+       LEFT JOIN mandato_intencoes i ON i.workspace_id=v.workspace_id AND i.operacao_id=v.operacao_origem
+       WHERE v.workspace_id=$1 AND v.mandato_id=$2 ORDER BY v.id`,
+      [this.workspace, mandatoId],
+    );
+    return rows.map((r) => ({
+      id: inteiro(r['id']),
+      mandatoId: String(r['mandato_id']),
+      mandatoVersao: inteiro(r['mandato_versao']),
+      operacaoId: String(r['operacao_id']),
+      efeitoKey: String(r['efeito_key']),
+      operacaoOrigem: String(r['operacao_origem']),
+      mandatoOrigem: String(r['mandato_origem']),
+      criadoEm: data(r['criado_em']),
+      estadoOrigem: (r['estado_origem'] as EstadoIntencaoMandato | null) ?? null,
+    }));
   }
 
   async listarIntencoes(mandatoId: string): Promise<IntencaoMandato[]> {
@@ -472,9 +568,12 @@ export class MandateStore {
     );
   }
 
+  // Recuperacao apos queda ou reload: aguardando e reservada voltam a fila de
+  // despacho; despachando e incerto entram na reconciliacao consultiva, porque
+  // uma queda depois da captura e antes do recibo nao pode ficar presa.
   async pendentes(agoraIso: string): Promise<IntencaoMandato[]> {
     const rows = await this.db.query<Record<string, unknown>>(
-      `SELECT * FROM mandato_intencoes WHERE workspace_id=$1 AND estado IN ('aguardando','reservada','incerto')
+      `SELECT * FROM mandato_intencoes WHERE workspace_id=$1 AND estado IN ('aguardando','reservada','despachando','incerto')
        AND (retomar_em IS NULL OR retomar_em <= $2) ORDER BY id LIMIT 25`,
       [this.workspace, agoraIso],
     );
