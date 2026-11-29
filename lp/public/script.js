@@ -249,6 +249,23 @@
     }
     mobileDock.addEventListener("change", applyDockState);
 
+    // Em tela estreita o acionador flutuante cobriria o centro dos botões do
+    // inspetor de versões: enquanto o inspetor estiver visível ele sai da
+    // tela. O modo auditor segue ligado e a etiqueta do epílogo reabre a doca.
+    const versoesInspector = document.getElementById("versoes-inspector");
+    let inspectorVisible = false;
+    function applyTriggerState() {
+      document.body.classList.toggle("audit-trigger-hidden", mobileDock.matches && inspectorVisible);
+    }
+    if (versoesInspector && "IntersectionObserver" in window) {
+      const inspectorObserver = new IntersectionObserver((entries) => {
+        inspectorVisible = entries[0].isIntersecting;
+        applyTriggerState();
+      });
+      inspectorObserver.observe(versoesInspector);
+    }
+    mobileDock.addEventListener("change", applyTriggerState);
+
     const auditClose = auditPanel.querySelector(".audit-close");
     if (auditClose) {
       auditClose.addEventListener("click", () => {

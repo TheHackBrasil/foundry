@@ -913,6 +913,14 @@ body.audit-on .audit-note { display: block; }
 body.audit-zone .audit-toggle { opacity: 1; visibility: visible; }
 body.audit-zone .audit-panel:not([hidden]) { opacity: 1; visibility: visible; }
 
+/* Enquanto o inspetor de versoes esta visivel em tela estreita, o acionador
+   flutuante sai da area de conteudo para nao cobrir os botoes do inspetor. */
+body.audit-trigger-hidden .audit-toggle {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .audit-toggle,
   .audit-panel { transition: none; }
