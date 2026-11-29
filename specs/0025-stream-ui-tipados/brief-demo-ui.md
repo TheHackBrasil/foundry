@@ -100,3 +100,58 @@ Browser visual fica para a integração, porque exige GPU física coordenada.
 Reportar commit, arquivos, decisões, saídas de gate com cwd e exit code,
 limitações e o que depende de fixture. Evidência precisa citar arquivo:linha.
 Não marcar a spec 0025 como concluída.
+
+## Decisões da frente
+
+D1. `mandatoAutonomia.ts` novo concentra o domínio puro: rótulos pt-BR de
+estados, motivos, transições e atores, classes de pílula por estado, regra de
+destinatário de demonstração espelhada do validador do servidor, resolução de
+nomes a partir das listas reais (`/api/pedidos`, `/api/casos`,
+`/api/contatos`) e sugestão inicial dos dois alvos. Nada chama rede nem DOM.
+
+D2. `DetalheMandato` é componente puramente apresentacional exportado para
+renderização estática nos testes; `PaginaMandatos` cuida de fetch, polling de
+1,5 s e estado de formulário. Rascunho, seleção e foco sobrevivem ao polling
+porque só `itens` é reescrito.
+
+D3. Proposta, credencial e lista ficam em uma coluna lateral estreita; o
+acompanhamento (objetivo, estado, escopo, consumo contra teto, efeitos,
+decisões, histórico) ocupa a coluna principal, como na fila de casos. O
+formulário fecha sozinho quando já existe mandato e a credencial abre sozinha
+após criar, guiando a sequência criar, credenciar, aprovar.
+
+D4. Credencial de aprovador só em memória React (`useState`), input
+`type="password"`, enviada como `Authorization: Bearer` nas transições.
+Sem credencial, a página abre a área e explica; nunca finge decidir pelo
+servidor. Erros 401/409/403 viram mensagens honestas; 409 recarrega.
+
+D5. Botões sempre visíveis, desabilitados conforme a máquina de estados
+espelhada no cliente (`transicoesDisponiveis`); o servidor revalida versão e
+estado. Rótulo de envio por ação ("Aprovando…"), `aria-busy` no controle e
+no artigo, aviso de sucesso em `role="status"`.
+
+D6. Rótulos honestos por estado: "Aceito no transporte simulado" (nunca
+entregue), "Captura local", "Em espera", "Bloqueado pela regra", "Falhou sem
+efeito", "Resultado incerto". Vínculo de deduplicação aparece como "Efeito
+coberto por deduplicação". Motivos internos viram frases curtas; o código
+bruto fica nos detalhes técnicos.
+
+D7. IDs completos, hashes, payloads e recibos ficam em `<details>`
+expansíveis; o primeiro nível mostra caso linkado para `#/casos/caso/<id>`,
+nome do pedido (emitente) e nome+endereço do contato quando a agenda conhece.
+Fallback curto usa `chaveCurta`, nunca apelido inventado.
+
+D8. CSS reescrito sobre os tokens do tema (`--surface`, `--text`, `--border`,
+pílulas da casa), claro/escuro automático, sem fundo fixo escuro nem eyebrow.
+Efeitos usam borda completa tingida pelo estado (sem barra lateral). Grade de
+duas colunas até 860 px, depois empilha; campos e colunas internas colapsam
+em 420 px.
+
+D9. Animação só onde o motor suporta: chevron dos summaries (160 ms),
+`interpolate-size`/`::details-content` (220 ms) sob
+`prefers-reduced-motion: no-preference`; com reduced motion os detalhes
+abrem instantâneos e o feedback de cor continua.
+
+D10. `react-doctor` rodou em `src` (`--no-lint --no-supply-chain`): score
+91/100, um aviso de JSX duplicado em `components/BarraMandatos.tsx`, arquivo
+de outra frente, fora do escopo e mantido intacto.
