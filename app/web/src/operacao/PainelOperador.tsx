@@ -209,12 +209,34 @@ export function PainelOperador({ pulso, aoAbrirCaso, aoAnunciar, aoAbrirAssisten
       </details>
 
       {/* Personal recap: fora do <details> para ficar visivel mesmo com o
-          acordeao fechado; reabre o briefing quando o analista quiser. */}
+          acordeao fechado; cartao com a miniatura na identidade da capa,
+          kicker e o resumo do dia — reabre o briefing quando quiser. */}
       {briefingTemConteudo(resumo) && (
-        <button type="button" className="op-briefing-abrir" onClick={() => setBriefingAberto(true)}>
-          <span className="op-briefing-abrir-t">Seu briefing de hoje</span>
-          <span className="meta">{resumo.decisoes} decisão(ões) do operador</span>
-          <IconeSeta />
+        <button type="button" className="op-recap" onClick={() => setBriefingAberto(true)}>
+          <span className="op-recap-thumb" aria-hidden="true">
+            <svg viewBox="0 0 16 16" width="18" height="18" focusable="false">
+              <rect x="1.5" y="1.5" width="13" height="13" rx="3.5" fill="none" stroke="currentColor" strokeWidth="1.4" />
+              <circle cx="8" cy="8" r="2.4" fill="currentColor" />
+            </svg>
+          </span>
+          <span className="op-recap-texto">
+            <span className="op-recap-kicker">Seu briefing</span>
+            <span className="op-recap-t">O que o operador fez hoje</span>
+            <span className="meta">
+              {[
+                resumo.casosAssumidos > 0 && `${resumo.casosAssumidos} ${resumo.casosAssumidos === 1 ? 'caso' : 'casos'} em cobrança`,
+                resumo.decisoes > 0 && `${resumo.decisoes} ${resumo.decisoes === 1 ? 'decisão' : 'decisões'}`,
+                resumo.respostasLidas > 0 && `${resumo.respostasLidas} ${resumo.respostasLidas === 1 ? 'resposta lida' : 'respostas lidas'}`,
+                resumo.resolucoes > 0 && `${resumo.resolucoes} ${resumo.resolucoes === 1 ? 'resolução' : 'resoluções'}`,
+                paraVoce > 0 && `${paraVoce} para você`,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </span>
+          </span>
+          <span className="op-recap-cta" aria-hidden="true">
+            <IconeSeta />
+          </span>
         </button>
       )}
 

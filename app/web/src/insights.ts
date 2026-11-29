@@ -16,6 +16,9 @@ export interface Insight {
   id: IdInsight;
   titulo: string;
   texto: string;
+  // Ancora visual do slide: a metrica do insight em texto curto ("12",
+  // "80%", "R$ 1,5 mi"), renderizada em corpo gigante na entrada.
+  figura: string;
   // Todo insight leva a um pedido (decisao 3 da spec); o foco dentro do
   // painel so existe quando a fonte tem um alvo exato (AlvoFocoGenUI).
   pedidoId: string;
@@ -31,6 +34,17 @@ const FMT_BRL = new Intl.NumberFormat('pt-BR', {
   currency: 'BRL',
   maximumFractionDigits: 0,
 });
+
+// Figura de risco curta o bastante para o corpo gigante: cheio ate 9.999,
+// compacto acima ("R$ 1,5 mi" em vez de "R$ 1.514.400").
+const FMT_BRL_COMPACTO = new Intl.NumberFormat('pt-BR', {
+  style: 'currency',
+  currency: 'BRL',
+  notation: 'compact',
+  maximumFractionDigits: 1,
+});
+const figuraRisco = (total: number): string =>
+  total >= 10_000 ? FMT_BRL_COMPACTO.format(total) : FMT_BRL.format(total);
 
 // O pedido sobe em duplicidade quando o visitante reenvia o exemplo na
 // propria sessao: vale a copia da sessao, nao a da seed. Sem workspace o
@@ -76,6 +90,7 @@ function insightDivergencias(pedidos: PedidoResumo[], casos: readonly CasoLista[
   return {
     id: 'divergencias',
     titulo: `${total} ${total === 1 ? 'divergência' : 'divergências'} entre as fontes`,
+    figura: String(total),
     texto,
     pedidoId: alvoId,
     ...(d
@@ -100,6 +115,7 @@ function insightAtraso(pedidos: PedidoResumo[], casos: readonly CasoLista[]): In
   return {
     id: 'atraso',
     titulo: plural(com.length, 'pedido em atraso', 'pedidos em atraso'),
+    figura: String(com.length),
     texto: `Em ${nomePedido(maior, maior.pedidoId)}, a distância entre as datas declaradas chega a ${plural(dias, 'dia', 'dias')}.`,
     pedidoId: maior.pedidoId,
     ...(d
@@ -124,6 +140,7 @@ function insightTarefas(pedidos: PedidoResumo[], casos: readonly CasoLista[]): I
   return {
     id: 'tarefas',
     titulo: plural(total, 'tarefa aberta', 'tarefas abertas'),
+    figura: String(total),
     texto: lider
       ? `A maioria das decisões em aberto está com ${rotuloParte(lider)}.`
       : 'Cada divergência já gerou a tarefa do setor que decide.',
@@ -143,6 +160,7 @@ function insightRisco(casos: readonly CasoLista[]): Insight | null {
   return {
     id: 'risco',
     titulo: `${FMT_BRL.format(total)} em custo de exceção`,
+    figura: figuraRisco(total),
     texto: `Estimativa sobre ${plural(abertos.length, 'caso aberto', 'casos abertos')}: doca ociosa, remanejamento e multa por dia de atraso.`,
     pedidoId: maior.caso.pedidoId,
     simulacao: true,
@@ -167,6 +185,7 @@ function insightExcecao(
   return {
     id: 'excecao',
     titulo: `${Math.round(metricas.taxaExcecao * 100)}% dos pedidos têm exceção`,
+    figura: `${Math.round(metricas.taxaExcecao * 100)}%`,
     texto: partes.length > 0 ? `${partes.join(', ')}.` : 'Nenhum caso pede decisão agora.',
     pedidoId: alvoId,
   };

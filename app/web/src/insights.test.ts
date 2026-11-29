@@ -76,6 +76,7 @@ describe('comporInsights: inventario por fonte', () => {
     const [insight] = comporInsights(lista, casos, null);
     expect(insight?.id).toBe('divergencias');
     expect(insight?.titulo).toBe('2 divergências entre as fontes');
+    expect(insight?.figura).toBe('2');
     expect(insight?.texto).toContain('Krona Eletrônicos');
     expect(insight?.pedidoId).toBe(PED);
     expect(insight?.foco).toEqual({
@@ -102,6 +103,7 @@ describe('comporInsights: inventario por fonte', () => {
     const [insight] = comporInsights(lista, [], null);
     expect(insight?.id).toBe('atraso');
     expect(insight?.titulo).toBe('2 pedidos em atraso');
+    expect(insight?.figura).toBe('2');
     expect(insight?.texto).toContain('4 dias');
     expect(insight?.pedidoId).toBe('P2');
   });
@@ -124,6 +126,7 @@ describe('comporInsights: inventario por fonte', () => {
     const risco = insights.find((i) => i.id === 'risco');
     // 1 caso aberto, 3 dias de divergencia na previsao: 3*(400+250+150) = 2400.
     expect(risco?.titulo).toContain('2.400');
+    expect(risco?.figura).toContain('2.400');
     expect(risco?.simulacao).toBe(true);
     expect(risco?.pedidoId).toBe(PED);
   });
@@ -133,6 +136,7 @@ describe('comporInsights: inventario por fonte', () => {
     const casos = [casoDiv(`${PED}:3`, PED)];
     const excecao = comporInsights(lista, casos, metricasBase).find((i) => i.id === 'excecao');
     expect(excecao?.titulo).toBe('50% dos pedidos têm exceção');
+    expect(excecao?.figura).toBe('50%');
     expect(excecao?.texto).toContain('2 casos em aberto');
     expect(excecao?.texto).toContain('1 resolvido');
     expect(excecao?.pedidoId).toBe(PED);
