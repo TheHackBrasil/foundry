@@ -15,6 +15,9 @@ describe('bancada do operador', () => {
       'promessa_quebrada',
       'sem_identificacao',
       'entrega_com_ressalva',
+      'resposta_parcial',
+      'portal_only',
+      'atraso_cascata',
     ]);
     for (const c of CENARIOS_BANCADA) {
       const r = await rodarCenario(c, decisorDeRegra, extratorDeRegra, AGORA);

@@ -21,6 +21,7 @@ import { projetarCasos, projetarPlanosContato } from '../shared/casos.js';
 import type { Caso, Parte } from '../shared/model.js';
 import type { Db } from '../server/db.js';
 import { LedgerStore } from '../server/store.js';
+import { chromeEncontrado, configPortalDoEnv, criarCanalPortal, lancarChromeReal } from './canais/portal.js';
 import { criarPortaLedger, FonteLedgerDbos, SCHEMA_DBOS_PADRAO } from './db-dbos.js';
 import { registrarFluxoCaso, snapshotPolitica, type EntradaFluxoCaso, type FluxoCaso, type PortasFluxo } from './fluxo/caso.js';
 import { NIVEL_AUTONOMIA_PADRAO, POLITICA_PADRAO, workspaceNaLista, type ConfigPolitica } from './politica.js';
@@ -288,6 +289,20 @@ export function portasPadrao(config: ConfigOperador, db: Db, ledger: PortasFluxo
       return projetarPlanosContato(eventos).find((p) => p.planoId === planoId) ?? null;
     },
     guardarEvidencia: (workspace, hash, tipo, conteudo) => new LedgerStore(db, workspace).guardarEvidencia(hash, tipo, conteudo),
+    // Spec 0021: leitura do portal entra na fila de revisao com origem
+    // 'operador' e a mesma forma dos itens de WhatsApp/ligacao
+    // (enfileirarDeclaracaoOperador em pipeline.ts). Nunca status_declarado
+    // direto: canal sem assinatura so vira fato depois do OK do analista.
+    declaracaoParaRevisao: (workspace, pedidoId, item) =>
+      new LedgerStore(db, workspace).enfileirarRevisao('operador', item.motivo, {
+        pedidoId,
+        docTipo: 'status_declarado',
+        fonte: item.fonte,
+        campos: item.campos,
+        dados: item.dados,
+        confianca: item.confianca,
+      }),
+    preferenciasTransportadora: async () => config.politica.preferenciasTransportadora ?? null,
     agora: () => Date.now(),
   };
 }
@@ -363,14 +378,40 @@ export async function registrarOperador(
     seedWs?: string;
     portas?: (base: PortasFluxo, config: ConfigOperador) => PortasFluxo;
     intervaloLiderMs?: number;
+    log?: (msg: string) => void;
   },
 ): Promise<ModuloOperador> {
   const config = configOperadorDoEnv(deps.env ?? process.env);
+  const log = deps.log ?? ((m: string): void => console.log(m));
+  // Canal portal (spec 0021): so registra ativo e com Chrome achado no
+  // sistema; ausente ou desligado, o motivo sai no log e o resto sobe.
+  const portalCfg = configPortalDoEnv(deps.env ?? process.env);
+  const executavelChrome = portalCfg ? chromeEncontrado() : null;
   let fluxo: FluxoCaso | null = null;
   const preparar = (): void => {
     const fonte = new FonteLedgerDbos({ databaseUrl: config.databaseUrl!, schema: config.schemaDbos }).registrar();
     const base = portasPadrao(config, deps.db, criarPortaLedger(fonte, deps.db));
-    fluxo = registrarFluxoCaso(deps.portas ? deps.portas(base, config) : base);
+    const portas = deps.portas ? deps.portas(base, config) : base;
+    if (portalCfg) {
+      if (executavelChrome) {
+        portas.canais = {
+          ...portas.canais,
+          portal: criarCanalPortal({
+            credenciais: portalCfg.credenciais,
+            hostsPermitidos: portalCfg.hostsPermitidos,
+            timeoutMs: portalCfg.timeoutMs,
+            lancar: lancarChromeReal(executavelChrome),
+            guardarEvidencia: portas.guardarEvidencia,
+          }),
+        };
+        log('operador: canal portal ativo (chrome do sistema)');
+      } else {
+        log('operador: canal portal indisponivel (chrome_ausente)');
+      }
+    } else {
+      log('operador: canal portal desligado (OPERADOR_PORTAL_ATIVO)');
+    }
+    fluxo = registrarFluxoCaso(portas);
   };
   const operador = await iniciarOperador({
     config,

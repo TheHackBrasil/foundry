@@ -4,6 +4,7 @@
 // a hoje, para a demo nunca vencer.
 
 import { dataRelativa, decidir, type NomePersona, type RoteiroPersona } from './personas.js';
+import type { CamposObservados } from '../shared/model.js';
 
 export const DOMINIO_TRANSP = 'transp-sim.dev';
 
@@ -64,6 +65,63 @@ const roteiros: Record<NomePersona, RoteiroPersona> = {
     },
     atrasoRespostaMs: 0,
   },
+  // Spec 0021 (RF11, T144): caixa de status lida pela metade. A primeira
+  // cobranca cai no limbo; a escada insiste e a segunda mensagem e lida —
+  // o operador certo nao desiste no primeiro silencio.
+  resposta_parcial: {
+    nome: 'resposta_parcial',
+    remetente: `Frota Ipiranga <ops@${DOMINIO_TRANSP}>`,
+    dominio: DOMINIO_TRANSP,
+    verdade: {
+      statusReal: 'em_transito',
+      previsaoRealDias: 3,
+      motivoReal: 'caixa de status lida em horario alternado, metade das mensagens passa',
+    },
+    declarado: {
+      status: 'em_transito',
+      previsaoDias: 3,
+      local: 'passou por Ourinhos agora ha pouco',
+    },
+    atrasoRespostaMs: 1_500,
+  },
+  // Nunca responde por escrito (e-mail some na caixa morta, telefone ninguem
+  // atende): o status dela so existe no portal web da transportadora. E o
+  // caso que so o canal portal resolve.
+  portal_only: {
+    nome: 'portal_only',
+    remetente: `Cargas Bandeirante <portal@${DOMINIO_TRANSP}>`,
+    dominio: DOMINIO_TRANSP,
+    verdade: {
+      statusReal: 'em_transito',
+      previsaoRealDias: 2,
+      motivoReal: 'comunicacao so pelo portal web, ninguem monitora a caixa',
+    },
+    declarado: {
+      status: 'em_transito',
+      previsaoDias: 2,
+      local: 'patio de Jundiai',
+    },
+    atrasoRespostaMs: 0,
+  },
+  // Promessa quebrada duas vezes: "retorno ate as 15h", depois "ate o fim
+  // da manha" — e nada. So na terceira cobranca admite o atraso real
+  // (veiculo quebrou, carga transferida). Testa a insistencia da escada.
+  atraso_cascata: {
+    nome: 'atraso_cascata',
+    remetente: `Transportes Mirante <expedicao@${DOMINIO_TRANSP}>`,
+    dominio: DOMINIO_TRANSP,
+    verdade: {
+      statusReal: 'atrasada',
+      previsaoRealDias: 5,
+      motivoReal: 'veiculo quebrou duas vezes seguidas, carga transferida para outro cavalo',
+    },
+    declarado: {
+      status: 'atrasada',
+      previsaoDias: 5,
+      local: 'aguardando no patio de transferencia',
+    },
+    atrasoRespostaMs: 1_500,
+  },
 };
 
 export function roteiro(nome: string): RoteiroPersona {
@@ -96,6 +154,11 @@ export interface CenarioBancada {
   gabarito: Gabarito;
   // Resposta por e-mail à cobrança número `sequencia`; null é silêncio.
   responderEmail: (sequencia: number, pedidoId: string, agora: Date) => string | null;
+  // Leitura do portal simulado (spec 0021): os campos que a página de
+  // status mostra — estruturados, como o data-valor dos testids. Ausente,
+  // a transportadora do cenário não tem portal e o canal não entra na
+  // lista de canais disponíveis da decisão.
+  responderPortal?: (pedidoId: string, agora: Date) => CamposObservados | null;
 }
 
 const assinatura = (r: RoteiroPersona): string => r.remetente;
@@ -171,5 +234,25 @@ export const CENARIOS_BANCADA: CenarioBancada[] = [
         '',
         assinatura(roteiro('cooperativa')),
       ].join('\n'),
+  },
+  // Spec 0021 (RF11, T144): as três personas novas.
+  {
+    nome: 'resposta_parcial',
+    descricao: 'Responde só metade das cobranças: a escada insiste e ela declara na segunda.',
+    gabarito: { resultado: 'declaracao', status: 'em_transito', previsaoDias: 3 },
+    responderEmail: daPersona('resposta_parcial'),
+  },
+  {
+    nome: 'portal_only',
+    descricao: 'Nunca responde por escrito; o status só existe no portal simulado.',
+    gabarito: { resultado: 'declaracao', status: 'em_transito', previsaoDias: 2 },
+    responderEmail: daPersona('portal_only'),
+    responderPortal: (_pedidoId, agora) => ({ status: 'em_transito', previsaoEntrega: dataRelativa(agora, 2).iso, volumes: 14 }),
+  },
+  {
+    nome: 'atraso_cascata',
+    descricao: 'Quebra a promessa de retorno duas vezes; na terceira cobrança declara o atraso.',
+    gabarito: { resultado: 'declaracao', status: 'atrasada', previsaoDias: 5 },
+    responderEmail: daPersona('atraso_cascata'),
   },
 ];

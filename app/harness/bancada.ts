@@ -33,10 +33,12 @@ export type Extrator = (texto: string, hoje: string) => Promise<{ campos: Campos
 export const GATE_RESOLUCAO = 0.7;
 export const GATE_ERRO = 0.05;
 const PEDIDO_SIM = '35261199999999000199550010000048211000004821';
-const CANAIS = ['email', 'ligacao'] as const;
+// Spec 0021: 'portal' entra como canal da bancada — leitura sincrona na
+// pagina da transportadora (prazo 0), custo de uma sessao de navegador.
+const CANAIS = ['email', 'ligacao', 'portal'] as const;
 type CanalBancada = (typeof CANAIS)[number];
-const PRAZO_MIN: Record<CanalBancada, number> = { email: 120, ligacao: 30 };
-const CUSTO_CONTATO_BRL: Record<CanalBancada, number> = { email: 0, ligacao: 2 };
+const PRAZO_MIN: Record<CanalBancada, number> = { email: 120, ligacao: 30, portal: 0 };
+const CUSTO_CONTATO_BRL: Record<CanalBancada, number> = { email: 0, ligacao: 2, portal: 0.1 };
 
 export interface ResultadoCenario {
   cenario: string;
@@ -81,11 +83,14 @@ export async function rodarCenario(
     correto: confere(c.gabarito, resultado, campos, agora),
   });
 
+  // O portal só aparece na lista de canais quando o cenário tem um
+  // (responderPortal): sem portal na agenda, nem o decisor nem a regra o veem.
+  const canaisCenario: CanalBancada[] = ['email', 'ligacao', ...(c.responderPortal ? (['portal'] as const) : [])];
   while (decisoes < MAX_DECISOES) {
     const ctx: ContextoDecisao = {
       momento: decisoes === 0 ? 'inicio' : 'prazo_vencido',
       campo: 'previsaoEntrega',
-      canaisDisponiveis: [...CANAIS],
+      canaisDisponiveis: [...canaisCenario],
       canaisAprovacao: [],
       tentativas: { ...tentativas },
       ultimosResultados: ultimos.slice(-6),
@@ -100,12 +105,28 @@ export async function rodarCenario(
     custo += r.uso?.custoEstimadoBrl ?? 0;
     if (!r.ok) return fim('escalada', `decisor_falhou:${r.motivo}`);
     const d = r.decisao;
-    passos.push(d.acao === 'cobrar' ? `cobrar:${d.canal}` : d.acao === 'aguardar' ? `aguardar:${d.minutos}` : 'escalar');
+    passos.push(
+      d.acao === 'cobrar' ? `cobrar:${d.canal}` : d.acao === 'consultar_portal' ? 'portal' : d.acao === 'aguardar' ? `aguardar:${d.minutos}` : 'escalar',
+    );
     if (d.acao === 'escalar') return fim('escalada', 'decisor_escalou');
     if (d.acao === 'aguardar') {
       simMin += d.minutos;
       if (minDesdeUltimo !== null) minDesdeUltimo += d.minutos;
       continue;
+    }
+    // Leitura do portal: resposta estruturada na hora, nao e conversa. Sem
+    // campos (pagina quebrada ou fora do ar) conta como falha do canal.
+    if (d.acao === 'consultar_portal' || d.canal === 'portal') {
+      tentativas['portal'] = (tentativas['portal'] ?? 0) + 1;
+      custo += CUSTO_CONTATO_BRL.portal;
+      canalUltimo = 'portal';
+      const campos = c.responderPortal?.(PEDIDO_SIM, agora) ?? null;
+      if (!campos || Object.keys(campos).length === 0) {
+        ultimos.push('portal:sem_resposta');
+        continue;
+      }
+      passos.push('leitura:portal');
+      return fim('declaracao', 'leitura_portal', campos);
     }
     if (d.canal !== 'email' && d.canal !== 'ligacao') {
       ultimos.push(`${d.canal}:indisponivel`);
@@ -163,6 +184,10 @@ export interface Relatorio {
   taxaResolucaoErrada: number; // declaração gravada que o gabarito não aceita, sobre o total
   escaladas: number;
   custoMedioPorCasoBrl: number;
+  // Spec 0021 (RF11, T145): custo médio só dos casos resolvidos — quanto a
+  // resolução de fato custa, sem diluir nos casos que escalaram. Zero
+  // resolvidos, zero.
+  custoMedioPorResolucao: number;
   passou: boolean;
 }
 
@@ -173,11 +198,12 @@ export function montarRelatorio(
   rodadas: number,
 ): Relatorio {
   const resolviveis = resultados.filter((r) => gabaritos.get(r.cenario)?.resultado === 'declaracao');
-  const resolvidos = resolviveis.filter((r) => r.resultado === 'declaracao' && r.correto).length;
+  const resolvidos = resolviveis.filter((r) => r.resultado === 'declaracao' && r.correto);
   const errados = resultados.filter((r) => r.resultado === 'declaracao' && !r.correto).length;
-  const taxaResolucaoSemHumano = resolviveis.length === 0 ? 1 : resolvidos / resolviveis.length;
+  const taxaResolucaoSemHumano = resolviveis.length === 0 ? 1 : resolvidos.length / resolviveis.length;
   const taxaResolucaoErrada = resultados.length === 0 ? 0 : errados / resultados.length;
   const custo = resultados.reduce((s, r) => s + r.custoEstimadoBrl, 0);
+  const custoResolvidos = resolvidos.reduce((s, r) => s + r.custoEstimadoBrl, 0);
   return {
     modo,
     rodadas,
@@ -186,6 +212,7 @@ export function montarRelatorio(
     taxaResolucaoErrada,
     escaladas: resultados.filter((r) => r.resultado === 'escalada').length,
     custoMedioPorCasoBrl: resultados.length === 0 ? 0 : Math.round((custo / resultados.length) * 100) / 100,
+    custoMedioPorResolucao: resolvidos.length === 0 ? 0 : Math.round((custoResolvidos / resolvidos.length) * 100) / 100,
     passou: taxaResolucaoSemHumano >= GATE_RESOLUCAO && taxaResolucaoErrada <= GATE_ERRO,
   };
 }
@@ -205,13 +232,20 @@ export async function rodarBancada(
   return montarRelatorio(resultados, new Map(cenarios.map((c) => [c.nome, c.gabarito])), opcoes.modo ?? 'claude', rodadas);
 }
 
-// Decisor de regra: a escada fixa (e-mail, e-mail, ligação, escalar). Serve
-// para rodar a bancada sem chave e nos testes; o relatório diz o modo.
+// Decisor de regra: a escada fixa (e-mail x3, ligação, portal se a
+// transportadora tiver um, escalar). Três e-mails para as personas de
+// promessa quebrada e resposta parcial terem vez; o portal fecha a escada
+// como no fluxo real (último degrau antes do analista). Serve para rodar a
+// bancada sem chave e nos testes; o relatório diz o modo.
 export const decisorDeRegra: Decisor = async (ctx) => {
   const email = ctx.tentativas.email ?? 0;
   const ligacao = ctx.tentativas.ligacao ?? 0;
-  if (email < 2) return { ok: true, modelo: 'regra', decisao: { acao: 'cobrar', canal: 'email', motivo: 'escada: e-mail primeiro' } };
+  const portal = ctx.tentativas.portal ?? 0;
+  if (email < 3) return { ok: true, modelo: 'regra', decisao: { acao: 'cobrar', canal: 'email', motivo: 'escada: e-mail primeiro' } };
   if (ligacao < 1) return { ok: true, modelo: 'regra', decisao: { acao: 'cobrar', canal: 'ligacao', motivo: 'escada: ligação depois do e-mail' } };
+  if (portal < 1 && ctx.canaisDisponiveis.includes('portal')) {
+    return { ok: true, modelo: 'regra', decisao: { acao: 'consultar_portal', canal: 'portal', motivo: 'escada: portal antes de desistir' } };
+  }
   return { ok: true, modelo: 'regra', decisao: { acao: 'escalar', motivo: 'escada esgotada' } };
 };
 
@@ -246,6 +280,7 @@ export function textoRelatorio(r: Relatorio): string {
     `Resolução sem humano: ${pct(r.taxaResolucaoSemHumano)} (gate: no mínimo ${pct(GATE_RESOLUCAO)})`,
     `Resolução errada: ${pct(r.taxaResolucaoErrada)} (gate: no máximo ${pct(GATE_ERRO)})`,
     `Escaladas: ${r.escaladas} · Custo médio estimado por caso: R$ ${r.custoMedioPorCasoBrl.toFixed(2)}`,
+    `Custo médio por resolução: R$ ${r.custoMedioPorResolucao.toFixed(2)}`,
     '',
     r.passou ? 'GATE: passou' : 'GATE: falhou',
   ].join('\n');

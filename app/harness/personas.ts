@@ -4,7 +4,7 @@
 // que ela afirma na resposta. A divergencia controlada entre os dois, somada
 // ao que a planilha do embarcador ja declarou, e o que a plataforma detecta.
 
-export type NomePersona = 'cooperativa' | 'evasiva' | 'silenciosa';
+export type NomePersona = 'cooperativa' | 'evasiva' | 'silenciosa' | 'resposta_parcial' | 'portal_only' | 'atraso_cascata';
 
 // O que aconteceu de verdade com a carga: nunca sai na mensagem; serve para
 // o roteirista conferir que o declarado diverge (ou nao) do real.
@@ -106,8 +106,49 @@ function corpoEvasiva(roteiro: RoteiroPersona, t: PedidoDaThread): string {
   ].join('\n');
 }
 
+// Persona spec 0021 (RF11, T144): promessa quebrada em cascata. As duas
+// primeiras cobrancas ganham so a promessa de retorno (com prazo e tudo,
+// como o mercado faz); a carga quebrou de verdade e o roteiro so admite o
+// atraso na terceira cobranca.
+function corpoAtrasoCascata(roteiro: RoteiroPersona, t: PedidoDaThread): string {
+  if (t.sequencia === 1) {
+    return [
+      'Boa tarde,',
+      '',
+      `Recebi a cobranca${trechoPedido(t.pedidoId)}. Vou verificar com o`,
+      'motorista e te retorno ate as 15h com a posicao.',
+      '',
+      `${roteiro.remetente}`,
+    ].join('\n');
+  }
+  if (t.sequencia === 2) {
+    return [
+      'Bom dia,',
+      '',
+      `Ainda sobre a nota${trechoPedido(t.pedidoId)}: estou aguardando a`,
+      'central confirmar a posicao e retorno ate o fim da manha.',
+      '',
+      `${roteiro.remetente}`,
+    ].join('\n');
+  }
+  const prev = dataRelativa(t.agora, roteiro.declarado.previsaoDias);
+  const status = STATUS_TEXTO[roteiro.declarado.status] ?? roteiro.declarado.status;
+  return [
+    'Ola,',
+    '',
+    `Desculpe a demora${trechoPedido(t.pedidoId)}. A carga esta ${status}:`,
+    `o veiculo quebrou e a mercadoria foi transferida, ${roteiro.declarado.local}.`,
+    `A nova previsao de entrega e ${prev.br}.`,
+    '',
+    `${roteiro.remetente}`,
+  ].join('\n');
+}
+
 // Decisao da persona para a mensagem `sequencia` da thread. Silenciosa nunca
-// responde: serve para a escada subir na frente da plateia.
+// responde: serve para a escada subir na frente da plateia. As tres da spec
+// 0021: resposta_parcial atende metade das cobrancas; portal_only nunca fala
+// por escrito (o status dela so existe no portal web); atraso_cascata
+// promete retorno duas vezes antes de admitir o atraso.
 export function decidir(roteiro: RoteiroPersona, t: PedidoDaThread): DecisaoPersona {
   switch (roteiro.nome) {
     case 'cooperativa':
@@ -116,6 +157,12 @@ export function decidir(roteiro: RoteiroPersona, t: PedidoDaThread): DecisaoPers
       return { tipo: 'responder', corpo: corpoEvasiva(roteiro, t) };
     case 'silenciosa':
       return { tipo: 'silencio' };
+    case 'resposta_parcial':
+      return t.sequencia % 2 === 0 ? { tipo: 'responder', corpo: corpoCooperativa(roteiro, t) } : { tipo: 'silencio' };
+    case 'portal_only':
+      return { tipo: 'silencio' };
+    case 'atraso_cascata':
+      return { tipo: 'responder', corpo: corpoAtrasoCascata(roteiro, t) };
   }
 }
 
