@@ -74,7 +74,7 @@
           "name": "Como a plataforma busca dados de transportadoras sem API nem portal?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "A operação pode configurar cobranças de status por e-mail dentro de mandatos autorizados, com limites de frequência e aprovação. Ligações de voz existem em recorte controlado e passam por revisão; WhatsApp não é canal ativo. A Forseti relaciona o retorno ao pedido e registra a fonte para conferência."
+            "text": "A operação pode configurar cobranças de status por e-mail dentro de mandatos autorizados, com limites de frequência e aprovação. Ligações de voz fazem parte de um recorte controlado e passam por revisão. Há um canal de WhatsApp implementado para demonstração em sandbox com número compartilhado, dependente de opt-in, configuração e limites da plataforma; não é canal de produção com número dedicado. A Forseti relaciona o retorno ao pedido e registra a fonte para conferência."
           }
         },
         {
@@ -90,7 +90,7 @@
           "name": "O que o histórico auditável da Forseti comprova?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Comprova a cronologia da entrega dentro do recorte implementado: fonte original, canal de contato, horário e evidências associadas ao pedido. E-mail e voz dependem de autorização e revisão; WhatsApp não é canal ativo."
+            "text": "Comprova a cronologia da entrega dentro do recorte implementado: fonte original, canal de contato, horário e evidências associadas ao pedido. E-mail e voz dependem de autorização e revisão; quando configurado, o WhatsApp em sandbox usa número compartilhado, exige opt-in e segue limites da plataforma; não é canal de produção com número dedicado."
           }
         }
       ]
@@ -491,7 +491,7 @@
 
                 <article class="rec-doc rec-doc--canal">
                   <header><span class="rec-doc-tag">Busca ativa</span><span class="rec-doc-src">AGENTE FORSETI · 22/01 14:02</span></header>
-                  <p class="rec-canal-note">Cenário ilustrado; WhatsApp/voz são visão, não implementação</p>
+                  <p class="rec-canal-note">Cenário ilustrado; a conversa não é um registro operacional real.</p>
                   <p class="rec-canal-msg"><span class="rec-canal-who">WhatsApp, transportadora</span>“A carga foi reconsolidada em Jundiaí. Sai amanhã no primeiro caminhão.”</p>
                   <p class="rec-canal-msg"><span class="rec-canal-who">Voz, CD Anhanguera</span>“Doca de quinta remanejada para segunda-feira.”</p>
                 </article>
@@ -571,7 +571,7 @@
                 <span>“Reconsolidada em Jundiaí, sai no primeiro caminhão.”</span>
                 <span class="caso-evidence-verdict">nova previsão <b>25/01 · +5d</b></span>
               </div>
-              <button class="audit-note audit-note--vision" type="button" aria-pressed="false" data-audit-title="Canal mostrado como cenário." data-audit-body="O recorte técnico documentado prioriza cobrança por e-mail; WhatsApp e voz não devem ser lidos como prova de implementação.">visão operacional</button>
+              <button class="audit-note audit-note--vision" type="button" aria-pressed="false" data-audit-title="Canal mostrado como cenário." data-audit-body="A conversa é ilustrativa. Há um canal de WhatsApp implementado para demonstração em sandbox, dependente de opt-in, configuração e limites da plataforma; voz permanece em recorte controlado com revisão. A cena não comprova canal ativo no deploy público.">cenário ilustrado</button>
             </div>
           </article>
 
@@ -780,9 +780,9 @@
       </div>
       <div class="faq-list" data-sc-in data-sc-stagger="60">
         <details><summary>A Forseti substitui nosso ERP, TMS ou WMS atual?<svg class="od-icon" aria-hidden="true"><use href="#i-plus"/></svg></summary><p>Não. A Forseti opera como camada de coordenação e busca ativa ao lado dos seus sistemas existentes, consumindo NF-e e CT-e sem exigir substituição nem migrações traumáticas.</p></details>
-        <details><summary>Como a plataforma busca dados de transportadoras sem API nem portal?<svg class="od-icon" aria-hidden="true"><use href="#i-plus"/></svg></summary><p>A operação pode configurar cobranças de status por e-mail dentro de mandatos autorizados, com limites de frequência e aprovação. Ligações de voz existem em recorte controlado e passam por revisão; WhatsApp não é canal ativo. A Forseti relaciona o retorno ao pedido e registra a fonte para conferência.</p></details>
+        <details><summary>Como a plataforma busca dados de transportadoras sem API nem portal?<svg class="od-icon" aria-hidden="true"><use href="#i-plus"/></svg></summary><p>A operação pode configurar cobranças de status por e-mail dentro de mandatos autorizados, com limites de frequência e aprovação. Ligações de voz fazem parte de um recorte controlado e passam por revisão. Há um canal de WhatsApp implementado para demonstração em sandbox com número compartilhado, dependente de opt-in, configuração e limites da plataforma; não é canal de produção com número dedicado. A Forseti relaciona o retorno ao pedido e registra a fonte para conferência.</p></details>
         <details><summary>Os transportadores parceiros precisam instalar novos softwares?<svg class="od-icon" aria-hidden="true"><use href="#i-plus"/></svg></summary><p>Sem instalação para o parceiro: ele responde no canal autorizado pela operação, sem mudar o sistema que já usa.</p></details>
-        <details><summary>O que o histórico auditável da Forseti comprova?<svg class="od-icon" aria-hidden="true"><use href="#i-plus"/></svg></summary><p>Comprova a cronologia da entrega dentro do recorte implementado: fonte original, canal de contato, horário e evidências associadas ao pedido. E-mail e voz dependem de autorização e revisão; WhatsApp não é canal ativo.</p></details>
+        <details><summary>O que o histórico auditável da Forseti comprova?<svg class="od-icon" aria-hidden="true"><use href="#i-plus"/></svg></summary><p>Comprova a cronologia da entrega dentro do recorte implementado: fonte original, canal de contato, horário e evidências associadas ao pedido. E-mail e voz dependem de autorização e revisão; quando configurado, o WhatsApp em sandbox usa número compartilhado, exige opt-in e segue limites da plataforma; não é canal de produção com número dedicado.</p></details>
       </div>
     </section>
 
