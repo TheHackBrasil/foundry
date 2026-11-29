@@ -401,7 +401,7 @@ export function sugerirAlvos(
   const destinatarios = [
     ...new Set(
       contatos
-        .filter((c) => c.canal === 'email' && destinatarioDeDemonstracao(c.destino))
+        .filter((c) => c.canal === 'email' && c.naoContatarIa !== true && destinatarioDeDemonstracao(c.destino))
         .map((c) => c.destino.trim().toLowerCase()),
     ),
   ];
@@ -410,6 +410,7 @@ export function sugerirAlvos(
   const ordenados = [...casos].sort((a, b) => Number(b.daSessao === true) - Number(a.daSessao === true));
   const porPedido = new Map<string, CasoLista[]>();
   for (const c of ordenados) {
+    if (c.status === 'resolvido') continue;
     const grupo = porPedido.get(c.pedidoId) ?? [];
     grupo.push(c);
     porPedido.set(c.pedidoId, grupo);

@@ -155,3 +155,9 @@ abrem instantâneos e o feedback de cor continua.
 D10. `react-doctor` rodou em `src` (`--no-lint --no-supply-chain`): score
 91/100, um aviso de JSX duplicado em `components/BarraMandatos.tsx`, arquivo
 de outra frente, fora do escopo e mantido intacto.
+
+D11. Integração, 2026-11-29: erro de carga e erro de ação ficam separados,
+porque o polling não pode apagar a recusa de uma transição nem o conflito 409
+antes da leitura. Editar o formulário marca o painel como tocado; a seleção
+ativa ganha `aria-current`; a sugestão ignora casos resolvidos e contatos
+marcados como não contatar pela IA.

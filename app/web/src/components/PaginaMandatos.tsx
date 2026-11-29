@@ -72,7 +72,9 @@ async function api<T>(url: string, init?: RequestInit): Promise<T> {
   }
   const corpo = (await r.json().catch(() => ({}))) as Record<string, unknown>;
   if (!r.ok) {
-    throw new ErroApi(typeof corpo['erro'] === 'string' ? corpo['erro'] : `Falha HTTP ${r.status}`, r.status);
+    const base = typeof corpo['erro'] === 'string' ? corpo['erro'] : `Falha HTTP ${r.status}`;
+    const motivo = typeof corpo['motivo'] === 'string' ? rotuloMotivos(corpo['motivo']) : '';
+    throw new ErroApi(motivo ? `${base} Motivo: ${motivo}.` : base, r.status);
   }
   return corpo as T;
 }
@@ -470,7 +472,8 @@ export function PaginaMandatos() {
   const [itens, setItens] = useState<MandatoDetalhe[]>([]);
   const [selecionado, setSelecionado] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(true);
-  const [erro, setErro] = useState<string | null>(null);
+  const [erroCarga, setErroCarga] = useState<string | null>(null);
+  const [erroAcao, setErroAcao] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
   const [enviando, setEnviando] = useState<Envio | null>(null);
   const [listas, setListas] = useState<ListasOperacao | null>(null);
@@ -497,14 +500,14 @@ export function PaginaMandatos() {
     try {
       const r = await api<{ mandatos: MandatoDetalhe[] }>('/api/autonomia/mandatos');
       setItens(r.mandatos);
-      setErro(null);
+      setErroCarga(null);
       if (r.mandatos.length > 0 && !formTocado.current) setFormAberto(false);
       setSelecionado((atual) => {
         if (atual && r.mandatos.some((m) => m.mandato.mandatoId === atual)) return atual;
         return r.mandatos[0]?.mandato.mandatoId ?? null;
       });
     } catch (e) {
-      setErro(e instanceof Error ? e.message : 'Falha ao carregar mandatos');
+      setErroCarga(e instanceof Error ? e.message : 'Falha ao carregar mandatos');
     } finally {
       setCarregando(false);
     }
@@ -541,6 +544,7 @@ export function PaginaMandatos() {
   const detalhe = useMemo(() => itens.find((m) => m.mandato.mandatoId === selecionado) ?? itens[0], [itens, selecionado]);
 
   const alterarAlvo = (indice: number, campo: keyof AlvoMandato, valor: string) => {
+    formTocado.current = true;
     alvosEditados.current = true;
     setAlvos((atual) => atual.map((a, i) => (i === indice ? { ...a, [campo]: valor } : a)));
   };
@@ -548,7 +552,7 @@ export function PaginaMandatos() {
   const criar = async (evento: FormEvent) => {
     evento.preventDefault();
     if (enviando !== null) return;
-    setErro(null);
+    setErroAcao(null);
     setAviso(null);
     setEnviando('criar');
     const iniciaEm = new Date().toISOString();
@@ -577,7 +581,7 @@ export function PaginaMandatos() {
       setCredAberto(true);
       await Promise.all([carregar(), carregarNomes()]);
     } catch (e) {
-      setErro(e instanceof Error ? e.message : 'Não foi possível criar o mandato');
+      setErroAcao(e instanceof Error ? e.message : 'Não foi possível criar o mandato');
     } finally {
       setEnviando(null);
     }
@@ -587,11 +591,11 @@ export function PaginaMandatos() {
     if (!detalhe || enviando !== null) return;
     if (!credencial.trim()) {
       setCredAberto(true);
-      setErro('Informe a credencial de aprovador na área de sessão. A interface não substitui a capacidade verificada no servidor.');
+      setErroAcao('Informe a credencial de aprovador na área de sessão. A interface não substitui a capacidade verificada no servidor.');
       return;
     }
     setEnviando(acao);
-    setErro(null);
+    setErroAcao(null);
     setAviso(null);
     try {
       await api<MandatoDetalhe>(`/api/autonomia/mandatos/${detalhe.mandato.mandatoId}/${acao}`, {
@@ -602,7 +606,7 @@ export function PaginaMandatos() {
       setAviso(AVISO_OK[acao]);
       await carregar();
     } catch (e) {
-      setErro(mensagemErroAcao(e));
+      setErroAcao(mensagemErroAcao(e));
       if (e instanceof ErroApi && e.status === 409) await carregar();
     } finally {
       setEnviando(null);
@@ -622,9 +626,14 @@ export function PaginaMandatos() {
         </p>
       </header>
 
-      {erro && (
+      {erroCarga && (
         <p className="mand-aviso-erro" role="alert">
-          {erro}
+          {erroCarga}
+        </p>
+      )}
+      {erroAcao && (
+        <p className="mand-aviso-erro" role="alert">
+          {erroAcao}
         </p>
       )}
       {avisoModo && (
@@ -656,16 +665,46 @@ export function PaginaMandatos() {
             <form className="mand-form" onSubmit={criar}>
               <label className="mand-campo">
                 <span className="meta">Objetivo</span>
-                <textarea value={objetivo} onChange={(e) => setObjetivo(e.target.value)} rows={3} minLength={8} maxLength={300} required />
+                <textarea
+                  value={objetivo}
+                  onChange={(e) => {
+                    formTocado.current = true;
+                    setObjetivo(e.target.value);
+                  }}
+                  rows={3}
+                  minLength={8}
+                  maxLength={300}
+                  required
+                />
               </label>
               <div className="mand-duas-col">
                 <label className="mand-campo">
                   <span className="meta">Validade em horas</span>
-                  <input type="number" min={1} max={72} value={horasValidade} onChange={(e) => setHorasValidade(Number(e.target.value))} required />
+                  <input
+                    type="number"
+                    min={1}
+                    max={72}
+                    value={horasValidade}
+                    onChange={(e) => {
+                      formTocado.current = true;
+                      setHorasValidade(Number(e.target.value));
+                    }}
+                    required
+                  />
                 </label>
                 <label className="mand-campo">
                   <span className="meta">Teto de efeitos</span>
-                  <input type="number" min={1} max={10} value={maxEfeitos} onChange={(e) => setMaxEfeitos(Number(e.target.value))} required />
+                  <input
+                    type="number"
+                    min={1}
+                    max={10}
+                    value={maxEfeitos}
+                    onChange={(e) => {
+                      formTocado.current = true;
+                      setMaxEfeitos(Number(e.target.value));
+                    }}
+                    required
+                  />
                 </label>
               </div>
               <fieldset>
@@ -738,7 +777,12 @@ export function PaginaMandatos() {
                     key={item.mandato.mandatoId}
                     className="mand-item"
                     data-ativo={detalhe?.mandato.mandatoId === item.mandato.mandatoId || undefined}
-                    onClick={() => setSelecionado(item.mandato.mandatoId)}
+                    aria-current={detalhe?.mandato.mandatoId === item.mandato.mandatoId ? 'true' : undefined}
+                    onClick={() => {
+                      setSelecionado(item.mandato.mandatoId);
+                      setErroAcao(null);
+                      setAviso(null);
+                    }}
                   >
                     <span className="mand-item-titulo">{item.mandato.definicao.objetivo}</span>
                     <span className="meta">

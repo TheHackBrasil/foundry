@@ -373,6 +373,7 @@
 .pagina-mandatos .mand-endereco {
   font-family: var(--font-mono);
   font-size: 0.85em;
+  overflow-wrap: anywhere;
 }
 
 /* ---------- decisoes do servidor ---------- */

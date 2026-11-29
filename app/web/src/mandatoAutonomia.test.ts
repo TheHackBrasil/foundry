@@ -194,4 +194,11 @@ describe('sugerirAlvos', () => {
     expect(sugerirAlvos([caso('P:c1', 'P'), caso('P:c2', 'P')], [contato('Real', 'pessoa@provedor.com.br')])).toBeNull();
     expect(sugerirAlvos([caso('P:c1', 'P'), caso('P:c2', 'P')], [])).toBeNull();
   });
+
+  it('ignora caso resolvido e contato marcado para não contato pela IA', () => {
+    const resolvido = { ...caso('P:c1', 'P'), status: 'resolvido' as const };
+    expect(sugerirAlvos([resolvido, caso('P:c2', 'P')], [contato('Um', 'um@loopback.test')])).toBeNull();
+    const bloqueado = { ...contato('Um', 'um@loopback.test'), naoContatarIa: true };
+    expect(sugerirAlvos([caso('P:c1', 'P'), caso('P:c2', 'P')], [bloqueado])).toBeNull();
+  });
 });
