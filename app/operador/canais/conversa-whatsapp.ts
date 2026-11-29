@@ -401,9 +401,15 @@ export function criarConversasWhatsapp(d: DepsConversas): MotorConversas {
           const c = await d.conversas.ler(chave);
           if (!c) return;
           const falou = c.falas.some((f) => f.quem === 'transportadora');
-          // A regra e a ultima fala do agente; se a da transportadora ficou
-          // velha demais sem resposta (motor fora no turno), tambem encerra:
-          // senao a conversa e a espera do caso (RF9) nao teriam fim.
+          const semResposta = c.falas.at(-1)?.quem === 'transportadora';
+          // Fala da transportadora sem resposta e sem turno agendado neste
+          // processo (restart no meio da rajada, socket fora no turno):
+          // responde agora. Sempre responder vale tambem depois de deploy.
+          if (semResposta && !timers.has(chave) && ms - c.atualizadaMs >= (d.rajadaMs ?? RAJADA_MS)) {
+            if (ms - c.atualizadaMs < INATIVIDADE_MS) return turno(chave);
+          }
+          // Parada demais: encerra (com ou sem resposta pendente), senao a
+          // conversa e a espera do caso (RF9) nao teriam fim.
           if (falou && ms - c.atualizadaMs >= INATIVIDADE_MS) return encerrar(c, 'inativa');
           // Silencio total: o prazo do degrau ja tratou; so some do estado.
           if (!falou && ms - c.abertaMs >= ABANDONO_MS) await d.conversas.fechar(c);

@@ -5,6 +5,7 @@
 // abre paraWorkspace(ws) e nunca le a seed junto (A2).
 
 import { projetarCasos, projetarPlanosContato, projetarTentativas, type PlanoContatoProjetado } from '../shared/casos.js';
+import { chaveConversa } from '../operador/canais/conversa-whatsapp.js';
 import { TIPOS_DOCUMENTO, type Evento } from '../shared/model.js';
 import { projetar } from '../shared/projection.js';
 import {
@@ -268,7 +269,7 @@ export async function fimDaConversa(
     const resultado = (fim.payload as { resultado?: unknown }).resultado;
     return { fimContatoMs: Date.parse(fim.ts), ...(typeof resultado === 'string' ? { resultadoContato: resultado } : {}) };
   }
-  const v = typeof chave === 'string' ? await ler(`conversa_wa:${chave}`) : null;
+  const v = typeof chave === 'string' ? await ler(chaveConversa(chave)) : null;
   const c = v as { falas?: Array<{ quem?: unknown }> } | null;
   if (c?.falas?.some((f) => f.quem === 'transportadora')) return { fimContatoMs: null };
   return {};

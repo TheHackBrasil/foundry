@@ -80,6 +80,9 @@ revisão (canal sem assinatura, como a ligação) e o fluxo do caso acorda.
   minutos sem mensagem nova encerra sem enviar nada (a última fala foi do
   agente). Conversa sem nenhuma resposta da transportadora em 24h é
   descartada sem evento: o prazo do degrau já tratou o silêncio.
+  Fala da transportadora que ficou sem resposta (restart no meio da
+  rajada, motor do WhatsApp fora no turno) é respondida na varredura
+  seguinte, enquanto não passa dos 30 minutos.
 - RF9 (fluxo): enquanto a transportadora conversa (conversa aberta com ao
   menos uma fala dela), o degrau WhatsApp espera como a ligação espera a
   chamada (`fimContatoMs` nulo); `conversa_concluida` marca o fim e o

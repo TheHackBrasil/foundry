@@ -233,6 +233,45 @@ describe('motor', () => {
     expect(h.concluidas).toHaveLength(1); // sem evento no silencio total
   });
 
+  it('fala sem resposta (restart no meio da rajada, socket fora) e respondida na varredura', async () => {
+    const h = montar();
+    await abrir(h);
+    // Outro processo gravou a fala e caiu antes do turno: o estado tem a
+    // fala da transportadora por ultimo e este motor nao tem timer dela.
+    const c = (await h.conversas.ler('c1'))!;
+    c.falas.push({ quem: 'transportadora', texto: 'saiu hoje', ms: 1_000_000 });
+    await h.conversas.gravar(c);
+    h.andar(10_000);
+    await h.motor.varrer();
+    expect(h.enviadas).toEqual([RESPOSTA_ABERTA.resposta]);
+    expect((await h.conversas.ler('c1'))?.falas.at(-1)?.quem).toBe('agente');
+  });
+
+  it('socket fora no turno: adia e a varredura responde quando volta', async () => {
+    let fora = true;
+    const enviadas: string[] = [];
+    let ms = 1_000_000;
+    const conversas = portaConversasDoKV(kv());
+    const motor = criarConversasWhatsapp({
+      conversas,
+      cliente: clienteDe(RESPOSTA_ABERTA),
+      responder: () => (fora ? null : async (_d, t) => (enviadas.push(t), { idExterno: 'x' })),
+      podeResponder: async () => true,
+      destinosPermitidos: () => [DESTINO],
+      concluir: async () => {},
+      agora: () => ms,
+      rajadaMs: 5,
+    });
+    await motor.abrir({ chave: 'c1', workspace: 'ws', pedidoId: CHAVE_NF, casoId: 'c', roteiro: roteiro() });
+    await motor.receber({ de: DESTINO, texto: 'oi' });
+    await motor.ocioso();
+    expect(enviadas).toEqual([]);
+    fora = false;
+    ms += 60_000;
+    await motor.varrer();
+    expect(enviadas).toEqual([RESPOSTA_ABERTA.resposta]);
+  });
+
   it('transcricao rotula os lados', async () => {
     const h = montar();
     await abrir(h);
