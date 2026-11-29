@@ -1559,12 +1559,25 @@ export async function ingerir(
     // sempre atras da permissao por workspace. A identificacao do comprovante
     // e deterministica e roda mesmo com a visao desligada (visao: null): o
     // arquivo so volta ao caminho normal quando nao era comprovante
-    // identificado (sem pedido ou fora de escopo); identificado e sem leitura
-    // (visao desligada, sem permissao, nao lido) ja saiu com revisao — nunca
+    // identificado (sem pedido e sem marca no nome, ou fora de escopo);
+    // identificado e sem leitura (visao desligada, sem permissao, nao lido)
+    // ou com marca mas sem pedido resolvido ja saiu com revisao — nunca
     // cai no parsePdf nem em fetch externo.
     let tentativaComprovante: ResultadoComprovante | null = null;
     const midia = mimeDeArquivo(nomeArq, buf);
+    // Cotas antes de qualquer armazenamento ou inferencia (S1): a midia e
+    // um documento do envio e o PDF cobra a chamada externa uma unica vez.
+    // As flags impedem a segunda cobranca quando o arquivo cai no switch
+    // abaixo (sem pedido ou fora de escopo).
+    let arquivoContado = false;
+    let pdfContado = false;
     if (midia !== null) {
+      exigirCabe(1);
+      arquivoContado = true;
+      if (midia === 'application/pdf') {
+        opcoes.antesDoPdf?.();
+        pdfContado = true;
+      }
       tentativaComprovante = await conferirComprovante(store, canal, visaoDeps, { nome: nomeArq, buf, mimeType: midia });
       if (tentativaComprovante.desfecho === 'escrito' || tentativaComprovante.revisaoId !== null) {
         docs += 1;
@@ -1646,8 +1659,10 @@ export async function ingerir(
         break;
       }
       case 'pdf': {
-        exigirCabe(1);
-        opcoes.antesDoPdf?.();
+        // Midia que caiu aqui ja cobrou arquivo e PDF no bloco de cima —
+        // sem isso o mesmo envio pagaria a cota duas vezes.
+        if (!arquivoContado) exigirCabe(1);
+        if (!pdfContado) opcoes.antesDoPdf?.();
         const r = await parsePdf(buf);
         if (r.doc) await processar(r.doc);
         if (r.revisao) {
