@@ -1,23 +1,44 @@
-# Rollback - integracao exp-04 diagnostico de sinais (29/11/2026)
+# Rollback - lote landing exp-04, SEO e canais (29/11/2026)
 
 ## Conteudo do lote
-- 1 commit feat: simulador de cenarios ficticios na secao de contato
-  (lp/src/landing.tpl, lp/public/script.js, lp/public/styles.css,
-  copias geradas em app/web/public/landing/, adendo spec 0023)
+Commits da landing a publicar sobre `origin/main`:
+- `d20817a` simulador de cenarios ficticios separado do formulario de validacao
+- `1e8c65c` bloqueio de submit nativo sem JavaScript
+- `331e8e3` ajuste intermediario de FAQ de contato
+- `3a14e88` canais de contato, instalacao, retornos autorizados e reagendamento como cenario
+- `9f98bfe` sitemap publico da landing
+- `bd109ad` rotulo `Demonstracao local` no rodape
+- `b03422e` descricao honesta do WhatsApp em sandbox Twilio
 
-## Commit anterior seguro
-793f5e7 (tip da branch antes desta integracao, pos exp-03)
+O merge `af13efe` trouxe trabalho humano de produto ja existente em `origin/main`.
+Nao reverter esse merge: isso removeria codigo de produto que nao pertence ao lote da landing.
 
-## Comando de rollback
-git revert --no-commit <commit-do-lote> && git commit -m "revert: rollback exp-04 diagnostico"
+## Linha segura
+`d06d4bb` e o head humano de `origin/main` antes deste push. Nao usar reset nem `d479da8`
+como rollback: ambos apagariam ou ignorariam trabalho humano posterior de produto.
+
+## Comando de rollback recomendado
+Na branch de trabalho, sem reescrever historia:
+
+```sh
+git revert --no-commit b03422e bd109ad 9f98bfe 3a14e88 331e8e3 1e8c65c d20817a
+git commit -m "revert: rollback lote landing exp04 canais seo"
+git push origin HEAD:main
+```
+
+Se o revert acusar conflito por trabalho humano posterior, abortar com `git revert --abort`
+e restaurar apenas os caminhos da landing para o estado de `d06d4bb` em commit novo,
+preservando todos os arquivos de produto fora de `lp/` e `app/web/public/landing/`.
 
 ## Criterio de rollback
 - erro de console/rede novo em producao; ou
-- painel de sinais abrindo por submit ou lendo campo do formulario; ou
-- quebra de teclado, validacao do formulario, menu mobile, modo auditoria
-  ou inspetor de versoes; ou
-- overflow horizontal novo em 320px ou 390px.
+- painel de cenarios abrindo por submit ou lendo campo do formulario; ou
+- quebra de teclado, validacao do formulario, menu mobile, modo auditoria ou inspetor; ou
+- FAQ/JSON-LD prometendo WhatsApp de producao, canal ativo no deploy ou numero dedicado; ou
+- sitemap invalido, redirect quebrado ou HTTP diferente de 200 nas duas paginas publicas.
 
 ## Verificacao pos-rollback
-curl -s -o NUL -w "%{http_code}" https://forseti-production-fcb91f35.up.railway.app/landing/ == 200
-secao de contato volta ao formulario unico de demonstracao sem simulador.
+- `https://forseti-production-fcb91f35.up.railway.app/landing/` HTTP 200
+- `https://forseti-production-fcb91f35.up.railway.app/landing/sobre-nos/` HTTP 200
+- secao de demonstracao volta ao formulario unico sem simulador
+- FAQ/JSON-LD voltam ao estado anterior ao lote, sem remover mudancas humanas de produto
