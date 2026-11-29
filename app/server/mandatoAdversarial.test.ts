@@ -325,4 +325,69 @@ describe('rotas adversariais', () => {
     expect(corpo.intencoes.length).toBeGreaterThanOrEqual(1);
   });
 
+  it('R2: rota explicita de ordens recusa em sem_executor com zero intencao e zero efeito', async () => {
+    // Reproducao da sonda sem_executor_rota_ordens da revisao R2: sem lider
+    // duravel e sem fallback configurado, a rota POST /ordens nao pode
+    // produzir efeito. A recusa e 503 deterministico antes de qualquer
+    // intencao, e o detalhe continua reportando sem_executor.
+    await subir(false);
+    const m = await criar();
+    await app!.inject({ method: 'POST', url: `/api/autonomia/mandatos/${m.mandatoId}/aprovar`, headers: { authorization: `Bearer ${TOKEN}` }, payload: { versao: m.versao } });
+    const base = { acao: 'solicitar_status', canal: 'email_loopback', pedidoId: 'pedido-local-1', casoId: 'caso-local-1', destinatario: 'parceiro1@loopback.test' };
+    const r = await app!.inject({ method: 'POST', url: `/api/autonomia/mandatos/${m.mandatoId}/ordens`, payload: { ordem: base } });
+    expect(r.statusCode).toBe(503);
+    expect((r.json() as { motivo: string }).motivo).toBe('sem_executor');
+    const detalhe = await app!.inject({ method: 'GET', url: `/api/autonomia/mandatos/${m.mandatoId}` });
+    const corpo = detalhe.json() as { intencoes: unknown[]; efeitos: unknown[]; modoExecucao: string };
+    expect(corpo.intencoes).toHaveLength(0);
+    expect(corpo.efeitos).toHaveLength(0);
+    expect(corpo.modoExecucao).toBe('sem_executor');
+    // Mesmo payload valido repetido continua recusado: nada vaza pela repeticao.
+    const r2 = await app!.inject({ method: 'POST', url: `/api/autonomia/mandatos/${m.mandatoId}/ordens`, payload: { ordem: base } });
+    expect(r2.statusCode).toBe(503);
+    const depois = await app!.inject({ method: 'GET', url: `/api/autonomia/mandatos/${m.mandatoId}` });
+    expect((depois.json() as { intencoes: unknown[] }).intencoes).toHaveLength(0);
+  });
+
+  it('R2: em fallback permitido a rota explicita executa e reporta local_degradado', async () => {
+    await subir(true);
+    const m = await criar();
+    await app!.inject({ method: 'POST', url: `/api/autonomia/mandatos/${m.mandatoId}/aprovar`, headers: { authorization: `Bearer ${TOKEN}` }, payload: { versao: m.versao } });
+    const base = { acao: 'solicitar_status', canal: 'email_loopback', pedidoId: 'pedido-local-1', casoId: 'caso-local-1', destinatario: 'parceiro1@loopback.test' };
+    const r = await app!.inject({ method: 'POST', url: `/api/autonomia/mandatos/${m.mandatoId}/ordens`, payload: { ordem: base } });
+    expect(r.statusCode).toBe(200);
+    const corpo = r.json() as { resultado: { tipo: string }; detalhe: { modoExecucao: string; intencoes: Array<{ estado: string }> } };
+    // A aprovacao em fallback executa o primeiro efeito sincronamente, entao
+    // a mesma ordem e deterministicamente repetida: o que importa aqui e que
+    // a rota passou pelo pipeline do executor (decisao mais dedupe) em vez de
+    // recusar, e que o modo reportado e o degradado.
+    expect(corpo.resultado.tipo).toBe('repetida');
+    expect(corpo.detalhe.modoExecucao).toBe('local_degradado');
+    expect(corpo.detalhe.intencoes.some((i) => i.estado === 'aceito')).toBe(true);
+  });
+
+  it('R2: em modo duravel a rota explicita executa mesmo sem fallback local', async () => {
+    // Instancia lider com workflow duravel disponivel: duravelDisponivel
+    // verdadeiro vem de um operador injetado com lideranca e fluxo de
+    // mandatos. O fallback local segue desligado e a rota executa com a
+    // semantica atual, reportando modoExecucao duravel.
+    const db = await createLiteDb();
+    const cfg = { ...configDoEnv({}), operadorAprovadorToken: TOKEN, mandatosFallbackLocal: false };
+    const operadorFalso = {
+      fluxo: () => null,
+      habilitado: () => false,
+      entradaDoCaso: () => { throw new Error('não usado neste teste'); },
+      operador: { lider: true },
+      fluxoMandatos: () => ({ rodar: async () => {} }),
+    };
+    app = (await buildServer(db, { workspacePadrao: WS_HTTP, config: cfg, operador: operadorFalso as never })).app;
+    const m = await criar();
+    await app!.inject({ method: 'POST', url: `/api/autonomia/mandatos/${m.mandatoId}/aprovar`, headers: { authorization: `Bearer ${TOKEN}` }, payload: { versao: m.versao } });
+    const base = { acao: 'solicitar_status', canal: 'email_loopback', pedidoId: 'pedido-local-1', casoId: 'caso-local-1', destinatario: 'parceiro1@loopback.test' };
+    const r = await app!.inject({ method: 'POST', url: `/api/autonomia/mandatos/${m.mandatoId}/ordens`, payload: { ordem: base } });
+    expect(r.statusCode).toBe(200);
+    const corpo = r.json() as { resultado: { tipo: string }; detalhe: { modoExecucao: string } };
+    expect(corpo.resultado.tipo).toBe('executada');
+    expect(corpo.detalhe.modoExecucao).toBe('duravel');
+  });
 });

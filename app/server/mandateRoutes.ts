@@ -207,11 +207,18 @@ export function registrarRotasMandatos(app: FastifyInstance, o: OpcoesRotasManda
   // Ordem explicita existe para teste e auditoria do motor: o servidor decide
   // permitir, aguardar, bloquear ou propor ampliacao. Nao ha caminho que pule
   // a decisao por declaracao do cliente.
+  // A mesma fronteira de modo da aprovacao vale aqui: sem lider duravel e sem
+  // fallback local explicitamente configurado, esta instancia nao pode
+  // produzir efeito, entao a rota recusa antes de qualquer intencao. Replica
+  // sem lideranca nunca executa como se fosse lider por esta rota.
   app.post<{ Params: { id: string }; Body: { ordem?: unknown } }>(
     '/api/autonomia/mandatos/:id/ordens',
     { config: o.limiteEscrita ?? {} },
     tratar(async (req) => {
       exigirNaoSeed(req);
+      if (modoExecucao() === 'sem_executor') {
+        throw new Recusa(503, 'Esta instância não tem executor de mandatos: sem líder durável e sem fallback local configurado. Nenhuma intenção ou efeito foi criado.', 'sem_executor');
+      }
       const validada = ordemValidaHttp(req.body?.ordem);
       if (!validada) throw new Recusa(400, 'ordem inválida', 'ordem_invalida');
       if ('erro' in validada) {
