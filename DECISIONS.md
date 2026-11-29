@@ -812,3 +812,28 @@ fluxo "Try out WhatsApp" some no upgrade, então ela só serve com
 remetente próprio registrado na Meta; o motor da Twilio segue no código,
 desligado por env. `TWILIO_CONTENT_SID` passa a mandar template com o
 texto em {{1}} quando configurado.
+
+D-075: resposta no WhatsApp deixa de cair no caso errado e passa a virar
+conversa. Antes, o caminho genérico (`efeitoRespostaFone`) prendia a
+mensagem ao caso aberto mais recente do pedido, não ao caso que contatou
+o número, e o leitor determinístico só entendia status de transporte.
+Agora o `contato_aceito` de canal whatsapp abre uma conversa do contato
+(chave, caso, pedido, workspace e destino lidos do roteiro aprovado,
+estado em operador_config); enquanto ela existe, toda mensagem daquele
+número entra nela antes do caminho genérico, nos três motores (Meta,
+Twilio e Baileys respondem com texto livre na janela do inbound). Cada
+mensagem recebida gera exatamente uma resposta do agente, como na
+ligação: rajada vira um turno, turnos vão em série, o prompt
+`PROMPT_CONVERSA_WHATSAPP` é fixo e espelha o roteiro da ligação, e a
+aprovacao do analista cobre a conversa inteira. A saída passa por
+`filtrarCompromisso`, tamanho e forma; qualquer falha sai na frase
+padrão de encerramento e fecha. Teto de 6 respostas, kill switch e
+lista de destinos seguem valendo. Ao encerrar grava
+`conversa_concluida` sem texto nem telefone, a transcrição vira
+evidência whatsapp, a declaração extraída vai à revisão com fonte
+whatsapp_transportadora, opt-out vira `contato_optout` e o fluxo
+acorda. Enquanto a transportadora conversa, o degrau espera como na
+ligação (`fimContatoMs` nulo via `fimDaConversa`); sem fala dela o
+prazo corre como antes. Varredura de 60s fecha conversa parada há 30
+minutos e descarta sem evento a que nunca teve resposta em 24h.
+Registrado em [spec 0027](specs/0027-conversa-whatsapp/spec.md).

@@ -60,6 +60,29 @@ interface ErroTwilio {
   status?: unknown;
 }
 
+// Resposta livre da conversa (spec 0027): sempre dentro da janela aberta
+// pela mensagem recebida, entao vai em Body mesmo com ContentSid na env.
+export function criarResponderWhatsappTwilio(o: { config: ConfigWhatsappTwilio; fetch?: FetchTwilio }): (destino: string, texto: string) => Promise<{ idExterno: string }> {
+  const fetcher = o.fetch ?? ((url, init) => fetch(url, init));
+  const url = `${URL_API_TWILIO}/2010-04-01/Accounts/${o.config.sid}/Messages.json`;
+  const autorizacao = `Basic ${Buffer.from(`${o.config.sid}:${o.config.token}`).toString('base64')}`;
+  return async (destino, texto) => {
+    const r = await fetcher(url, {
+      method: 'POST',
+      headers: { authorization: autorizacao, 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ From: o.config.de, To: `whatsapp:${destino}`, Body: texto }).toString(),
+    });
+    const corpo: unknown = await r.json().catch(() => null);
+    if (!r.ok) {
+      const c = Number((corpo as ErroTwilio | null)?.code);
+      throw new Error(`twilio_${Number.isFinite(c) && c > 0 ? c : r.status}`);
+    }
+    const sid = (corpo as { sid?: unknown } | null)?.sid;
+    if (typeof sid !== 'string' || !sid) throw new Error('twilio: sid da mensagem ausente');
+    return { idExterno: sid };
+  };
+}
+
 export function criarCanalWhatsappTwilio(o: OpcoesCanalWhatsappTwilio): AdaptadorCanal {
   const fetcher = o.fetch ?? ((url, init) => fetch(url, init));
   const url = `${URL_API_TWILIO}/2010-04-01/Accounts/${o.config.sid}/Messages.json`;

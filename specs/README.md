@@ -33,8 +33,9 @@ imutável (A9).
 | [0024](0024-whatsapp-cloud-api/spec.md) | Canal WhatsApp pela Cloud API da Meta: adaptador com janela honesta (texto na janela, template fora) e webhook assinado que entra como o SMS | aprovada | 2026-11-29 |
 | [0025](0025-whatsapp-baileys/spec.md) | Canal WhatsApp por sessão pareada (Baileys): mesmo degrau e mesmo roteiro, sessão no banco, pareamento por código ou QR, inbound sem webhook | aprovada | 2026-11-29 |
 | [0026](0026-whatsapp-twilio/spec.md) | Canal WhatsApp pelo sandbox da Twilio: número compartilhado verificado, opt-in por join, webhook assinado X-Twilio-Signature, mesmo efeito e mesmo texto | aprovada | 2026-11-29 |
+| [0027](0027-conversa-whatsapp/spec.md) | Conversa no WhatsApp: contato aceito abre conversa, resposta vai para o caso certo, toda mensagem recebida ganha resposta do agente com prompt fixo e filtro de compromisso, fim com transcrição e declaração na revisão | aprovada | 2026-11-29 |
 
-**Próximo número livre:** `0027`
+**Próximo número livre:** `0028`
 
 ## Lacunas conhecidas
 

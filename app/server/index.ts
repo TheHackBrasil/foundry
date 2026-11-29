@@ -73,7 +73,7 @@ import {
   TIPOS_RESUMO,
 } from './resumo.js';
 import { criarRemetente, smtpConfigDoEnv } from './smtp.js';
-import { efeitoImediatoOperador, portaDedupeWebhookDoStore, portaEvidenciasDoStore, portasDoServidor, portasWebhookDoStore, programarRetornoOperador } from './portas-operador.js';
+import { efeitoBloqueado, efeitoImediatoOperador, portaDedupeWebhookDoStore, portaEvidenciasDoStore, portasDoServidor, portasWebhookDoStore, programarRetornoOperador } from './portas-operador.js';
 import { registrarWebhooksEntrada } from './rotas-webhooks.js';
 import {
   aoFimDaLigacaoRetell,
@@ -83,8 +83,9 @@ import {
   criarCanalLigacaoRetell,
   sincronizarWebhookRetell,
 } from '../operador/canais/voz/retell.js';
-import { configWhatsappDoEnv, criarCanalWhatsappCloud } from '../operador/canais/whatsapp.js';
-import { configWhatsappTwilioDoEnv, criarCanalWhatsappTwilio } from '../operador/canais/whatsapp-twilio.js';
+import { configWhatsappDoEnv, criarCanalWhatsappCloud, criarResponderWhatsappMeta } from '../operador/canais/whatsapp.js';
+import { configWhatsappTwilioDoEnv, criarCanalWhatsappTwilio, criarResponderWhatsappTwilio } from '../operador/canais/whatsapp-twilio.js';
+import { criarConversasWhatsapp, concluirConversaNoStore, portaConversasDoKV, type ResponderWhatsapp } from '../operador/canais/conversa-whatsapp.js';
 import {
   CHAVE_SESSAO_WA_BAILEYS,
   configWhatsappBaileysDoEnv,
@@ -894,6 +895,38 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
   const whatsapp = opts.operador || whatsappTwilio || whatsappBaileys ? null : configWhatsappDoEnv();
   // O socket sobe depois do mapa de canais; o adaptador o le por getter.
   let socketWhatsappBaileys: SocketBaileys | null = null;
+  // Spec 0027: a conversa do WhatsApp sobe junto de qualquer motor. O
+  // responder sai por getter: o socket do Baileys so abre depois; Twilio
+  // e Meta respondem com texto livre na janela aberta pelo inbound.
+  const responderWhatsappFixo: ResponderWhatsapp | null = whatsappTwilio
+    ? criarResponderWhatsappTwilio({ config: whatsappTwilio })
+    : whatsapp
+      ? criarResponderWhatsappMeta({ config: whatsapp })
+      : null;
+  const conversaWhatsapp =
+    opts.operador || !(whatsapp || whatsappTwilio || whatsappBaileys)
+      ? null
+      : criarConversasWhatsapp({
+          conversas: portaConversasDoKV({
+            ler: (k) => store.lerConfigOperador(k),
+            gravar: (k, v) => store.gravarConfigOperador(k, v),
+          }),
+          cliente: clienteLLMDoEnv(process.env, 'agente'),
+          responder: () =>
+            socketWhatsappBaileys?.pronto()
+              ? async (destino, texto) => ({ idExterno: (await socketWhatsappBaileys!.mensageria.enviarTexto(destino.replace(/^\+/, ''), texto)).id })
+              : responderWhatsappFixo,
+          podeResponder: async (ws) => !(await efeitoBloqueado(store, ws)),
+          destinosPermitidos: () => backoffice.destinos(),
+          concluir: concluirConversaNoStore({
+            raiz: store,
+            evidencias: portaEvidenciasDoStore(store),
+            extracao: clienteLLMDoEnv(process.env, 'extracao'),
+            aoEvento: (ev, ws) => canal.evento(ev, ws),
+            acordarPedido: (ws, pedidoId) => operador.fluxo()?.acordarPedido(ws, pedidoId) ?? Promise.resolve(0),
+          }),
+          log: (msg, extra) => app.log.info({ extra }, msg),
+        });
   // Portas do fluxo guardadas para as tools do Assistente (spec 0021, RF8):
   // o efeito imediato usa exatamente as mesmas portas que o caso usa.
   let portasFluxoOperador: PortasFluxo | null = null;
@@ -1017,6 +1050,20 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
               const casoId = (ev.payload as { casoId?: unknown }).casoId;
               emitirExcecao({ workspaceId: ws, pedidoId: ev.pedidoId, motivo, ...(typeof casoId === 'string' ? { casoId } : {}) });
             }
+            // Spec 0027 (RF1): contato aceito no WhatsApp abre a conversa
+            // daquele numero. O roteiro sai do contato_iniciado da mesma
+            // chave (a aprovacao ja cobriu ele).
+            const p = ev.payload as { canal?: unknown; chave?: unknown; casoId?: unknown };
+            if (conversaWhatsapp && ev.tipo === 'contato_aceito' && p.canal === 'whatsapp' && typeof p.chave === 'string' && typeof p.casoId === 'string') {
+              void (async () => {
+                const eventos = await store.paraWorkspace(ws).eventosDoPedido(ev.pedidoId);
+                const iniciado = eventos.find((e) => e.tipo === 'contato_iniciado' && (e.payload as { chave?: unknown }).chave === p.chave);
+                const hash = (iniciado?.payload as { hashRoteiro?: unknown } | undefined)?.hashRoteiro;
+                const bruto = typeof hash === 'string' ? await store.paraWorkspace(ws).evidencia(hash) : null;
+                const roteiro = bruto ? lerRoteiroGuardado(bruto) : null;
+                if (roteiro) await conversaWhatsapp.abrir({ chave: p.chave as string, workspace: ws, pedidoId: ev.pedidoId, casoId: p.casoId as string, roteiro });
+              })().catch((e) => app.log.error({ err: e }, 'conversa whatsapp: falha ao abrir'));
+            }
           },
         });
         // O objeto retornado e o que o registrarOperador muta (merge do
@@ -1095,6 +1142,7 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
       verifyToken: cfgWebhookWa.verifyToken,
       workspaces: cfgWebhookWa.workspaces,
       ...(extratorEntrada ? { extrator: extratorEntrada } : {}),
+      ...(conversaWhatsapp ? { conversa: (m) => conversaWhatsapp.receber(m) } : {}),
       limiteEscrita,
     });
   }
@@ -1111,6 +1159,7 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
       urlPublica: cfgWebhookTwilio.urlPublica,
       workspaces: workspacesWhatsappDoEnv(process.env),
       ...(extratorEntrada ? { extrator: extratorEntrada } : {}),
+      ...(conversaWhatsapp ? { conversa: (m) => conversaWhatsapp.receber(m) } : {}),
     });
   }
 
@@ -1145,6 +1194,7 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
               canal,
               workspaces: workspacesWhatsappDoEnv(process.env),
               ...(extratorEntrada ? { extrator: extratorEntrada } : {}),
+              ...(conversaWhatsapp ? { conversa: (m2) => conversaWhatsapp.receber(m2) } : {}),
             },
             { de: m.de, texto: m.texto, wamid: m.id },
           );
@@ -1158,6 +1208,20 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
     });
     app.addHook('onClose', async () => {
       socketWhatsappBaileys?.fechar();
+    });
+  }
+
+  // Spec 0027 (RF8): varredura de inatividade das conversas abertas, na
+  // mesma frequencia do fecho de ligacao.
+  if (conversaWhatsapp) {
+    const varredura = setInterval(() => {
+      void conversaWhatsapp.varrer().catch((e) => app.log.error({ err: e }, 'conversa whatsapp: varredura falhou'));
+    }, 60_000);
+    varredura.unref();
+    app.addHook('onClose', async () => {
+      clearInterval(varredura);
+      conversaWhatsapp.parar();
+      await conversaWhatsapp.ocioso();
     });
   }
 

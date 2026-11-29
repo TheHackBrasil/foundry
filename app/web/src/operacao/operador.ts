@@ -241,6 +241,7 @@ const ROTULO_TIPO: Partial<Record<Evento['tipo'], string>> = {
   contato_incerto: 'Resultado do contato incerto',
   contato_falhou: 'Contato falhou',
   ligacao_concluida: 'Ligação concluída',
+  conversa_concluida: 'Conversa no WhatsApp concluída',
   status_declarado: 'Declaração extraída',
   documento_lido: 'Comprovante lido pela visão',
   entrega_conferida: 'Entrega conferida contra a declaração',

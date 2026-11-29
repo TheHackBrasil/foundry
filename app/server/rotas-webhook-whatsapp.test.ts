@@ -165,6 +165,30 @@ describe('POST assinado', () => {
     await app.close();
   });
 
+  it('numero em conversa entra na conversa e nao passa pelo caminho generico (spec 0027)', async () => {
+    const store = await storeNova();
+    await contatoFone(store);
+    const recebidas: Array<{ de: string; texto: string }> = [];
+    const app = await appCom(store, {
+      conversa: async (m) => (recebidas.push(m), true),
+    });
+    const r = await post(app, payloadWa());
+    expect(r.statusCode).toBe(200);
+    expect(recebidas).toEqual([{ de: FONE, texto: 'saiu para entrega, previsao amanha' }]);
+    expect(await eventosDo(store, 'resposta_classificada')).toHaveLength(0);
+    await app.close();
+  });
+
+  it('conversa que nao aceita (numero sem conversa aberta) cai no caminho generico', async () => {
+    const store = await storeNova();
+    await contatoFone(store);
+    const app = await appCom(store, { conversa: async () => false });
+    const r = await post(app, payloadWa());
+    expect(r.statusCode).toBe(200);
+    expect(await eventosDo(store, 'resposta_classificada')).toHaveLength(1);
+    await app.close();
+  });
+
   it('remetente fora da agenda responde 202 sem efeito; so statuses responde 200', async () => {
     const store = await storeNova();
     const app = await appCom(store); // agenda vazia

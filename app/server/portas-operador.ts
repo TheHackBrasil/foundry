@@ -190,7 +190,14 @@ export async function estadoCasoDoStore(raiz: LedgerStore, workspace: string, pe
     if (sinais.some((sinal) => sinal.seqDeclaracao === null || sinal.seqDeclaracao > desde)) declaracao = 'aceita';
   }
   const promessa = promessaDoCaso(eventos, casoId);
-  return { casoFechado, optout, declaracao, ...fimDaLigacao(eventos, casoId), ...(promessa ? { promessaAteMs: promessa } : {}) };
+  return {
+    casoFechado,
+    optout,
+    declaracao,
+    ...fimDaLigacao(eventos, casoId),
+    ...(await fimDaConversa(eventos, casoId, (k) => raiz.lerConfigOperador(k))),
+    ...(promessa ? { promessaAteMs: promessa } : {}),
+  };
 }
 
 // Prazo da promessa mais recente da transportadora depois que o operador
@@ -240,6 +247,31 @@ export function fimDaLigacao(
   }
   const aceitoMs = Date.parse(ultimo.ts);
   return { fimContatoMs: agoraMs - aceitoMs >= ESPERA_MAX_LIGACAO_MS ? aceitoMs + ESPERA_MAX_LIGACAO_MS : null };
+}
+
+// Conversa no WhatsApp (spec 0027, RF9): enquanto a transportadora
+// conversa (conversa aberta com ao menos uma fala dela), o degrau espera
+// como a ligacao espera a chamada. conversa_concluida marca o fim e o
+// resultado do contato. Sem fala dela (ou sem conversa aberta) o prazo
+// corre como hoje: a resposta avulsa ainda chega pelo caminho generico.
+export async function fimDaConversa(
+  eventos: readonly Evento[],
+  casoId: string,
+  ler: (chave: string) => Promise<unknown>,
+): Promise<{ fimContatoMs?: number | null; resultadoContato?: string }> {
+  const aceites = eventos.filter((e) => e.tipo === 'contato_aceito' && (e.payload as { casoId?: unknown }).casoId === casoId);
+  const ultimo = aceites.at(-1);
+  if (!ultimo || (ultimo.payload as { canal?: unknown }).canal !== 'whatsapp') return {};
+  const chave = (ultimo.payload as { chave?: unknown }).chave;
+  const fim = eventos.find((e) => e.tipo === 'conversa_concluida' && (e.payload as { chave?: unknown }).chave === chave);
+  if (fim) {
+    const resultado = (fim.payload as { resultado?: unknown }).resultado;
+    return { fimContatoMs: Date.parse(fim.ts), ...(typeof resultado === 'string' ? { resultadoContato: resultado } : {}) };
+  }
+  const v = typeof chave === 'string' ? await ler(`conversa_wa:${chave}`) : null;
+  const c = v as { falas?: Array<{ quem?: unknown }> } | null;
+  if (c?.falas?.some((f) => f.quem === 'transportadora')) return { fimContatoMs: null };
+  return {};
 }
 
 export async function planoDoStore(raiz: LedgerStore, workspace: string, pedidoId: string, planoId: string): Promise<PlanoContatoProjetado | null> {

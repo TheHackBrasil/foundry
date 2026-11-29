@@ -13,7 +13,7 @@
 
 import type { Evento } from '../shared/model.js';
 
-export const TIPOS_MEMORIA = ['contato_aceito', 'resposta_classificada', 'ligacao_concluida'] as const;
+export const TIPOS_MEMORIA = ['contato_aceito', 'resposta_classificada', 'ligacao_concluida', 'conversa_concluida'] as const;
 
 // A projeção semântica precisa também do contato_iniciado: é ele quem liga a
 // chave do contato ao contatoId da agenda.
@@ -79,7 +79,9 @@ function canalDe(c: unknown): CanalMemoria | null {
 function eventoRespondeu(ev: Evento, p: Record<string, unknown>): boolean {
   return (
     (ev.tipo === 'resposta_classificada' && CLASSES_COM_RESPOSTA.has(String(p['classe']))) ||
-    (ev.tipo === 'ligacao_concluida' && LIGACAO_ATENDIDA.has(String(p['resultado'])) && Number(p['duracaoS'] ?? 0) >= 10)
+    (ev.tipo === 'ligacao_concluida' && LIGACAO_ATENDIDA.has(String(p['resultado'])) && Number(p['duracaoS'] ?? 0) >= 10) ||
+    // Spec 0027: conversa no WhatsApp em que a transportadora escreveu.
+    (ev.tipo === 'conversa_concluida' && Number(p['mensagensTransportadora'] ?? 0) > 0)
   );
 }
 
