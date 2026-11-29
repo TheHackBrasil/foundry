@@ -3,10 +3,10 @@
 // fechada e devolve uma decisao tipada: cobrar por um canal, aguardar ou
 // escalar, com o motivo em uma frase. O codigo valida a proposta contra
 // os canais que o fluxo pode usar; proposta fora disso nao executa. O
-// agente nunca chama canal nem banco: quem executa e quem decide de novo
-// o mandato e a fronteira de autorizacao vigente, pela mesma politica e
-// pelo mesmo passo de efeito. A decisao proposta nao e fonte de
-// autorizacao (invariante 3 da spec).
+// agente nunca chama canal nem banco: quem executa rele o plano aprovado
+// e a fronteira de autorizacao vigente, pela mesma politica e pelo mesmo
+// passo de efeito. A decisao proposta nao e fonte de autorizacao
+// (invariante 3 da spec).
 
 import type { ClienteClaude, UsoClaude } from './claude.js';
 import { filtrarCompromisso } from './filtro-compromisso.js';
@@ -63,7 +63,7 @@ export const SISTEMA_DECISOR =
   'depois de duas tentativas sem resposta no mesmo canal, troque de canal; ligação é o canal mais caro e invasivo, use quando os escritos falharam ou o caso está aberto há muito tempo; ' +
   'o prazo de resposta de cada canal é definido pela empresa (prazoRespostaMin) e vale mais que a sua intuição de tempo: quando minutosDesdeUltimoContato passou desse prazo, a transportadora não respondeu no tempo combinado, então não aguarde de novo sem motivo forte; ' +
   'aguarde só quando o prazo configurado ainda não venceu ou quando não houver outro canal útil; ' +
-  'em ultimosResultados, "ligacao:invalid_destination", "ligacao:dial_failed" e parecidos são falhas da rede telefônica, não recusa da transportadora: vale tentar de novo depois de alguns minutos antes de escalar; ' +
+  'em ultimosResultados, "ligacao:dial_failed", "ligacao:dial_no_answer" e parecidos são falhas da rede telefônica, não recusa da transportadora: vale tentar de novo depois de alguns minutos antes de escalar; destino inválido é dado errado, não falha de rede — siga a escada; ' +
   'quando "portal" estiver em canaisDisponiveis, a transportadora tem portal web: a ação "consultar_portal" lê o status da nota direto no portal dela — não é conversa e não espera resposta; use quando os canais escritos falharam ou antes de gastar a ligação; ' +
   'use historicoTransportadora quando houver: prefira o canal em que essa transportadora costuma responder (mais respostas por tentativa) e cite isso no motivo; ' +
   'escale quando não houver canal útil ou quando já houve muitas decisões sem progresso. ' +
