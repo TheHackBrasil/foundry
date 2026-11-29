@@ -303,7 +303,7 @@
           <button class="dispatch-pause" type="button" aria-label="Pausar conversa"><span class="dispatch-play-icon" aria-hidden="true"></span><span data-pause-label>Pausar conversa</span></button>
         </div>
         <div class="dispatch-copy">
-          <p class="lead">Para atender diferentes regiões, prazos e tipos de frete, sua operação depende de <mark>múltiplos parceiros</mark>. Mas a maioria é arcaica: não tem API, não tem portal atualizado e <mark>só responde por telefone</mark>. Quando o cliente cobra a entrega ou a fábrica precisa do insumo, começa a <mark>caça manual por informação</mark>.</p>
+          <p class="lead">Para atender diferentes regiões, prazos e tipos de frete, sua operação depende de <mark>múltiplos parceiros</mark>. Nas conversas de campo, ouvimos que, quando os sistemas dos parceiros não se integram, as equipes <mark>recorrem a telefone e planilha</mark> para resolver divergências. Quando o cliente cobra a entrega ou a fábrica precisa do insumo, começa a <mark>caça manual por informação</mark>.</p>
           <a class="text-link" href="#como-funciona">Ver como a Forseti resolve <svg class="od-icon" aria-hidden="true"><use href="#i-down"/></svg></a>
         </div>
       </div>
