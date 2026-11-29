@@ -837,3 +837,10 @@ ligação (`fimContatoMs` nulo via `fimDaConversa`); sem fala dela o
 prazo corre como antes. Varredura de 60s fecha conversa parada há 30
 minutos e descarta sem evento a que nunca teve resposta em 24h.
 Registrado em [spec 0027](specs/0027-conversa-whatsapp/spec.md).
+
+D-076: o teto do ajuste "contatos por número por dia" (`tentativasDia`,
+backoffice) sobe de 10 para 100, a pedido do dono do produto: com várias
+divergências abertas da mesma transportadora no dia, 10 tentativas somando
+todos os casos travavam o operador cedo demais. O padrão do env segue 2
+(`OPERADOR_TENTATIVAS_DIA`); o valor alto é escolha explícita no
+backoffice, e a política continua barrando ao chegar nele.

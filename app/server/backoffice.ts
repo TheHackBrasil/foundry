@@ -130,7 +130,7 @@ export const LIMITES_AJUSTES: Record<
   prazoEmailMin: [1, 4320],
   prazoWhatsappMin: [1, 2880],
   validadeAprovacaoMin: [1, 1440],
-  tentativasDia: [1, 10],
+  tentativasDia: [1, 100],
   tetoCasoBrl: [0, 1000],
   tetoDiaBrl: [0, 10000],
   janelaInicio: [0, 23],
