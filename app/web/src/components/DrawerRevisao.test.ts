@@ -80,6 +80,23 @@ describe('consequenciaRevisao', () => {
     const c = consequenciaRevisao(item(3, 'P1', 'nfe'));
     expect(c.aprovar).toContain('registro do pedido');
   });
+  it('comprovante grava veredito, nunca promove leitura; sem pedido resolve a fila', () => {
+    const vinculado = consequenciaRevisao({
+      ...item(4, 'P1'),
+      origem: 'comprovante',
+      motivo: 'documento_diverge',
+    });
+    expect(vinculado.aprovar).toContain('veredito');
+    expect(vinculado.aprovar).toContain('leitura não muda');
+    expect(vinculado.descartar).toContain('veredito');
+    const semPedido = consequenciaRevisao({
+      ...item(5),
+      origem: 'comprovante',
+      motivo: 'comprovante_sem_pedido',
+    });
+    expect(semPedido.aprovar).toContain('não é gravado');
+    expect(semPedido.descartar).toContain('nenhum veredito');
+  });
 });
 
 describe('linhasContraAtual', () => {
@@ -105,5 +122,23 @@ describe('rotuloMotivo', () => {
     expect(rotuloMotivo('extracao_indisponivel')).toBe('Extração da declaração indisponível');
     expect(rotuloMotivo('resposta_baixa_confianca')).toBe('Resposta lida com confiança baixa');
     expect(rotuloMotivo('desconhecido_qualquer')).toBe('desconhecido qualquer');
+  });
+  it('motivos da leitura de comprovante ganham rótulo humano, nunca código cru', () => {
+    expect(rotuloMotivo('comprovante_visao_desligada')).toBe('Comprovante sem leitura por visão nesta instalação');
+    expect(rotuloMotivo('comprovante_sem_permissao')).toBe('Leitura do comprovante não autorizada pela política');
+    expect(rotuloMotivo('comprovante_nao_lido')).toBe('Comprovante recebido sem leitura concluída');
+    expect(rotuloMotivo('comprovante_sem_pedido')).toBe('Comprovante sem pedido correspondente no registro');
+    expect(rotuloMotivo('documento_diverge')).toBe('Comprovante diverge da declaração da transportadora');
+    expect(rotuloMotivo('leitura_inconclusiva')).toBe('Leitura do comprovante inconclusiva');
+    for (const m of [
+      'comprovante_visao_desligada',
+      'comprovante_sem_permissao',
+      'comprovante_nao_lido',
+      'comprovante_sem_pedido',
+      'documento_diverge',
+      'leitura_inconclusiva',
+    ]) {
+      expect(rotuloMotivo(m)).not.toContain('_');
+    }
   });
 });

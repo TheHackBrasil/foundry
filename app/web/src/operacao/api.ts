@@ -133,10 +133,10 @@ export interface EvidenciaBaixada {
   blob: Blob;
 }
 
-export async function obterEvidencia(casoId: string, hash: string): Promise<EvidenciaBaixada> {
+async function baixarEvidencia(url: string): Promise<EvidenciaBaixada> {
   let resposta: Response;
   try {
-    resposta = await fetch(urlEvidencia(casoId, hash));
+    resposta = await fetch(url);
   } catch {
     throw new ErroApi('Sem conexão com o servidor.', 0);
   }
@@ -151,6 +151,18 @@ export async function obterEvidencia(casoId: string, hash: string): Promise<Evid
   const tipoConteudo = (resposta.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase();
   return { tipoConteudo, blob: await resposta.blob() };
 }
+
+export const obterEvidencia = (casoId: string, hash: string): Promise<EvidenciaBaixada> =>
+  baixarEvidencia(urlEvidencia(casoId, hash));
+
+// Evidência do item de comprovante na fila de revisão (contrato 0032): a
+// rota serve o arquivo guardado do PRÓPRIO item, isolado por workspace —
+// fora do dono responde 404. Preferida quando só o item está disponível
+// (sem casoId navegável); o docId na linha do tempo abre pela rota do caso.
+export const urlEvidenciaRevisao = (itemId: number): string => `/api/revisao/${itemId}/evidencia`;
+
+export const obterEvidenciaRevisao = (itemId: number): Promise<EvidenciaBaixada> =>
+  baixarEvidencia(urlEvidenciaRevisao(itemId));
 
 function postAprovador<T>(caminho: string, token: string, corpo: unknown): Promise<T> {
   return pedirJson<T>(caminho, {

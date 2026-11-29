@@ -634,6 +634,29 @@
 
 .op-audio { width: 100%; max-width: 28rem; }
 
+/* Documento do comprovante (spec 0032): viewer embutido com escape para
+   nova aba — imagem na largura útil, PDF na moldura do navegador. */
+.op-evidencia-doc {
+  display: grid;
+  gap: 0.375rem;
+  justify-items: start;
+  width: 100%;
+}
+.op-evidencia-img {
+  max-width: 100%;
+  max-height: 24rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+.op-evidencia-pdf {
+  width: 100%;
+  height: 24rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
 .op-evidencia-texto,
 .op-transcricao {
   margin: 0;

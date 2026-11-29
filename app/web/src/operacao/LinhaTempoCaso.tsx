@@ -7,7 +7,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { ItemLinhaTempo } from '../../../shared/casos.ts';
 import type { CampoVigiado } from '../../../shared/model.ts';
 import { formatarConfianca, formatarMomento, formatarValor, rotuloCampo, rotuloFonte } from '../format.ts';
-import { obterEvidencia } from './api.ts';
+import { obterEvidencia, type EvidenciaBaixada } from './api.ts';
 import {
   formatarBrl,
   rotuloCanalOperador,
@@ -42,6 +42,8 @@ type EstadoEvidencia =
   | { estado: 'carregando' }
   | { estado: 'erro'; mensagem: string }
   | { estado: 'audio'; url: string }
+  | { estado: 'imagem'; url: string }
+  | { estado: 'pdf'; url: string }
   | { estado: 'texto'; texto: string; falas: Fala[] | null };
 
 interface Fala {
@@ -77,7 +79,20 @@ function rotuloEvidencia(item: ItemLinhaTempo, indice: number, total: number): s
   return total > 1 ? `evidência ${indice + 1}` : 'evidência';
 }
 
-export function EvidenciaHash({ casoId, hash, rotulo }: { casoId: string; hash: string; rotulo: string }) {
+// Botão de evidência generalizado (spec 0032): a mesma coreografia de
+// abrir/mostrar serve a linha do tempo (casoId + hash) e a evidência do
+// item de comprovante na fila de revisão, que sai pela rota do item.
+// Áudio vira player, imagem e PDF abrem em viewer próprio com link para
+// nova aba; texto e JSON seguem na leitura emprestada.
+export function EvidenciaBotao({
+  obter,
+  rotulo,
+  hash,
+}: {
+  obter: () => Promise<EvidenciaBaixada>;
+  rotulo: string;
+  hash?: string;
+}) {
   const [ev, setEv] = useState<EstadoEvidencia>({ estado: 'fechada' });
   const urlRef = useRef<string | null>(null);
   const regiaoId = useId();
@@ -91,16 +106,32 @@ export function EvidenciaHash({ casoId, hash, rotulo }: { casoId: string; hash: 
 
   async function abrir() {
     if (ev.estado !== 'fechada' && ev.estado !== 'erro') {
+      if (urlRef.current) {
+        URL.revokeObjectURL(urlRef.current);
+        urlRef.current = null;
+      }
       setEv({ estado: 'fechada' });
       return;
     }
     setEv({ estado: 'carregando' });
     try {
-      const { tipoConteudo, blob } = await obterEvidencia(casoId, hash);
+      const { tipoConteudo, blob } = await obter();
       if (tipoConteudo.startsWith('audio/')) {
         if (urlRef.current) URL.revokeObjectURL(urlRef.current);
         urlRef.current = URL.createObjectURL(blob);
         setEv({ estado: 'audio', url: urlRef.current });
+        return;
+      }
+      if (tipoConteudo.startsWith('image/')) {
+        if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+        urlRef.current = URL.createObjectURL(blob);
+        setEv({ estado: 'imagem', url: urlRef.current });
+        return;
+      }
+      if (tipoConteudo === 'application/pdf') {
+        if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+        urlRef.current = URL.createObjectURL(blob);
+        setEv({ estado: 'pdf', url: urlRef.current });
         return;
       }
       const texto = await blob.text();
@@ -121,7 +152,7 @@ export function EvidenciaHash({ casoId, hash, rotulo }: { casoId: string; hash: 
     }
   }
 
-  const aberta = ev.estado === 'audio' || ev.estado === 'texto';
+  const aberta = ev.estado === 'audio' || ev.estado === 'texto' || ev.estado === 'imagem' || ev.estado === 'pdf';
   return (
     <div className="op-evidencia">
       <button
@@ -133,9 +164,11 @@ export function EvidenciaHash({ casoId, hash, rotulo }: { casoId: string; hash: 
         onClick={() => void abrir()}
       >
         {aberta ? 'Fechar' : 'Abrir'} {rotulo}{' '}
-        <span className="mono meta" aria-label={`hash ${hash}`}>
-          {hash.slice(0, 10)}
-        </span>
+        {hash && (
+          <span className="mono meta" aria-label={`hash ${hash}`}>
+            {hash.slice(0, 10)}
+          </span>
+        )}
       </button>
       <div id={regiaoId}>
         {ev.estado === 'carregando' && (
@@ -155,6 +188,26 @@ export function EvidenciaHash({ casoId, hash, rotulo }: { casoId: string; hash: 
             <p className="meta">A transcrição desta ligação aparece no mesmo registro, quando o fornecedor a entrega.</p>
           </>
         )}
+        {(ev.estado === 'imagem' || ev.estado === 'pdf') && (
+          <div className="op-evidencia-doc">
+            <a className="meta" href={ev.url} target="_blank" rel="noreferrer">
+              abrir em nova aba
+            </a>
+            {ev.estado === 'imagem' ? (
+              <img className="op-evidencia-img" src={ev.url} alt={`Documento: ${rotulo}`} />
+            ) : (
+              // PDF renderiza dentro de sandbox: allow-same-origin deixa o
+              // viewer ler o blob same-origin, mas scripts, navegação de
+              // topo e formulários do documento ficam bloqueados.
+              <iframe
+                className="op-evidencia-pdf"
+                src={ev.url}
+                title={`Documento: ${rotulo}`}
+                sandbox="allow-same-origin"
+              />
+            )}
+          </div>
+        )}
         {ev.estado === 'texto' &&
           (ev.falas ? (
             <ol className="op-transcricao" aria-label={`Conteúdo: ${rotulo}`}>
@@ -172,6 +225,10 @@ export function EvidenciaHash({ casoId, hash, rotulo }: { casoId: string; hash: 
       </div>
     </div>
   );
+}
+
+export function EvidenciaHash({ casoId, hash, rotulo }: { casoId: string; hash: string; rotulo: string }) {
+  return <EvidenciaBotao obter={() => obterEvidencia(casoId, hash)} rotulo={rotulo} hash={hash} />;
 }
 
 function CamposDeclarados({ item }: { item: ItemLinhaTempo }) {

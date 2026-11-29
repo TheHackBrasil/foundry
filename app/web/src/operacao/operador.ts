@@ -3,7 +3,7 @@
 // tolerante do roteiro guardado em evidência. Funções puras, testáveis sem DOM.
 
 import type { CategoriaLinhaTempo, ItemLinhaTempo, PlanoContatoProjetado } from '../../../shared/casos.ts';
-import type { EstadoPlanoContato, Evento } from '../../../shared/model.ts';
+import type { EstadoPlanoContato } from '../../../shared/model.ts';
 import type { CamposRoteiro } from './api.ts';
 
 const ROTULO_ESTADO_PLANO: Record<EstadoPlanoContato, string> = {
@@ -265,7 +265,11 @@ const ROTULO_CATEGORIA: Record<CategoriaLinhaTempo, string> = {
 
 export const rotuloCategoria = (c: CategoriaLinhaTempo): string => ROTULO_CATEGORIA[c] ?? c;
 
-const ROTULO_TIPO: Partial<Record<Evento['tipo'], string>> = {
+// Record<string> de propósito: os tipos novos do contrato 0032
+// (documento_lido, entrega_conferida, comprovante_revisado) chegam na
+// integração antes de entrar na união TipoEvento da base — o rótulo já
+// espera por eles em vez de cair no fallback de código cru.
+const ROTULO_TIPO: Record<string, string> = {
   divergencia: 'Caso aberto por divergência',
   pendencia_aberta: 'Caso aberto por pendência',
   caso_atribuido: 'Caso assumido',
@@ -293,6 +297,10 @@ const ROTULO_TIPO: Partial<Record<Evento['tipo'], string>> = {
   contato_falhou: 'Contato falhou',
   ligacao_concluida: 'Ligação concluída',
   status_declarado: 'Declaração extraída',
+  // Veredito humano e leitura de comprovante (contrato 0032, RF3/RF8).
+  documento_lido: 'Documento lido por visão',
+  entrega_conferida: 'Entrega conferida no comprovante',
+  comprovante_revisado: 'Comprovante revisado pelo analista',
 };
 
 export const rotuloItemLinha = (item: ItemLinhaTempo): string => ROTULO_TIPO[item.tipo] ?? rotuloCodigo(item.tipo);
