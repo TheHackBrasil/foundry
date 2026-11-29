@@ -291,6 +291,11 @@ export function useTorre() {
     if (atual.current) void carregarPedido(atual.current);
   }, [recarregarLista, carregarPedido]);
 
+  // Acoes locais que nao geram evento SSE (decisao da revisao descartada ou
+  // doc ja gravado) ainda mudam a tela: o pulso forca os refetches de quem
+  // escuta pulsoEventoSeq.
+  const pulsar = useCallback(() => setPulsoEventoSeq((s) => s + 1), []);
+
   const estadoStream = useStream(aoEvento, aoConectar, primeiraRespostaDaApi, aoAncora);
 
   const streamAnterior = useRef(estadoStream);
@@ -387,6 +392,7 @@ export function useTorre() {
     contatos,
     revisaoPendentes,
     pulsoEventoSeq,
+    pulsar,
     anuncio,
     novas,
     estadoStream,
