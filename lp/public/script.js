@@ -280,7 +280,7 @@
         sectors: {
           fiscal: {
             status: 'SEM ALERTA',
-            title: 'NF-e marca 510 kg isolados',
+            title: 'NF-e registra 510 kg sem comparação',
             body: 'O faturamento segue com 510 kg e 10 volumes na NF-e 3526 enquanto o CT-e 5211 declara 520 kg e 12 volumes.'
           },
           transporte: {
