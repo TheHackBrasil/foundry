@@ -1,9 +1,172 @@
 /* Mesa de trabalho da entrada (spec 0019/0020; recorte na spec 0033,
-   RF3): a apresentacao temporizada de insights foi removida com todo o seu
-   CSS. Ficam a fila priorizada, os avisos, as secoes recolhiveis, a lista
-   de pedidos e os blocos de primeiro uso, demo e resultados auditaveis.
+   RF3) e sequencia editorial de insights (spec 0016): a apresentacao
+   temporizada foi aposentada — o bloco .insights-* fica para a
+   apresentacao manual, que so abre pelo botao. Ficam a fila priorizada,
+   os avisos, as secoes recolhiveis, a lista de pedidos e os blocos de
+   primeiro uso, demo e resultados auditaveis.
    So tokens medidos em evidencias/contraste-v4.md (A6): texto em --text,
    metadados em --text2, CTA em --primary/--on-primary. */
+
+.insights {
+  max-width: 52rem;
+  display: grid;
+  justify-items: stretch;
+  gap: 1.25rem;
+  padding-block: 4vh 1rem;
+}
+
+.insights-carga { padding-top: 1.5rem; }
+
+.insights-topo {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+}
+
+.insights-progresso {
+  display: flex;
+  flex: 1;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
+.insights-progresso li { flex: 1; min-width: 0; }
+
+.insights-seg {
+  display: block;
+  width: 100%;
+  /* area util de 24px+: barra de 3px dentro de um polegar generoso */
+  padding: 0.75rem 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.insights-seg-trilho {
+  display: block;
+  height: 3px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--text) 18%, transparent);
+  overflow: hidden;
+}
+
+.insights-seg-barra {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--primary);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+
+.insights-seg[data-feita='true'] .insights-seg-barra { transform: scaleX(1); }
+.insights-seg[data-ativa='true'] .insights-seg-barra {
+  animation: insights-preencher var(--avanco, 7s) linear forwards;
+}
+.insights-seg[data-pausada='true'] .insights-seg-barra {
+  animation-play-state: paused;
+}
+
+@keyframes insights-preencher {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+/* Masthead editorial: kicker a esquerda, data a direita, regua em fio de
+   cabelo separando a manchete do resto — a "primeira pagina" da operacao. */
+.insights-masthead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-bottom: 0.625rem;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.insights-data { flex-shrink: 0; }
+
+.insights-corpo {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(1.25rem, 4vw, 2.5rem);
+  animation: insights-entra 240ms var(--ease-enter) backwards;
+}
+
+/* A metrica do insight em corpo de manchete: e o que ancora o olhar antes
+   da leitura — mesmo papel do numero gigante do recap da Origin. */
+.insights-figura {
+  font: 700 clamp(3.5rem, 9vw, 6.5rem)/0.95 var(--font-title);
+  letter-spacing: -0.035em;
+  color: var(--primary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  padding-top: 0.25rem;
+}
+
+.insights-textual {
+  display: grid;
+  justify-items: start;
+  gap: 0.625rem;
+  min-width: 0;
+}
+
+@keyframes insights-entra {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+.insights-kicker {
+  font-size: var(--fs-meta);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text2);
+}
+
+.insights-titulo {
+  font: 700 var(--fs-h1)/1.12 var(--font-title);
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+.insights-texto {
+  font-size: var(--fs-card-t);
+  line-height: 1.5;
+  color: var(--text2);
+  text-wrap: pretty;
+}
+
+.insights-sim { font-size: var(--fs-meta); }
+
+.insights-acoes {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.625rem;
+}
+
+.insights-cta {
+  background: var(--primary);
+  color: var(--on-primary);
+  box-shadow: none;
+}
+
+.insights-nav {
+  display: flex;
+  gap: 0.25rem;
+  margin-inline-start: auto;
+}
+
+.insights-avanco {
+  min-width: var(--ctl-md);
+  padding-inline: 0.5rem;
+}
+
+.insights-flip { display: inline-flex; transform: scaleX(-1); }
+
+.insights-teclas { font-size: var(--fs-meta); }
 
 /* Fallback: classes extraidas dos estilos inline do bloco original de
    App.tsx (mesma aparencia, mesmos tokens). */
@@ -57,6 +220,20 @@
   display: grid;
   gap: 1.25rem;
   padding-block: 2vh 1rem;
+}
+
+.vazio-acoes {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+@media (max-width: 640px) {
+  .insights { gap: 1.125rem; padding-block: 2vh 1rem; }
+  .insights-corpo { grid-template-columns: 1fr; }
+  .insights-figura { font-size: clamp(3rem, 16vw, 4.5rem); padding-top: 0; }
+  .insights-nav { margin-inline-start: 0; width: 100%; justify-content: flex-end; }
 }
 
 

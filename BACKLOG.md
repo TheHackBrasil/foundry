@@ -80,6 +80,7 @@ em execução só via spec (`speckit/specify.md`). Status: `todo` /
 | 50 | Harness: livro-verdade da carga como maquina de estados de ciclo de vida (coletado, transito, excecao, entrega) que evolui entre cobrancas, no lugar do snapshot estatico de hoje | spec (→ 0019) | lacuna de produto da frente harness-transp, registrada na integracao 27/11; adendo da spec 0018 secao 4 |
 | 51 | Harness: variedade semeada nas respostas (PRNG com seed explicita, imperfeicao de texto operacional, ruido de canal) para o parser e a extracao trabalharem de verdade; resposta limpa demais nao prova nada | spec (→ 0019) | mesma lacuna; principio "produto, nao hardcode pra demo" do usuario em 27/11 |
 | 52 | Costuras operacionais da demo 27/11: semântica de resposta, exceções consolidadas, entrada permanente, caso investigativo, harness reproduzível e documentação fiel | spec (→ 0019) | pedido explícito do usuário em 27/11; execução autorizada sem push nem efeitos externos |
+
 | 49 | Confirmar no regulamento se commits apos 30/11 23h59 sao permitidos (resultados saem 02/12) | todo | call 26/11 [1:14:19]; acao externa do usuario, nao e codigo |
 | 39 | Toolbar da torre enxuta (recorte minimo entregue 26/11 na spec 0017: menu Layout; resta mover IA p/ topbar + superficie de configuracoes): condensar TorreVistas num unico menu "Layout" (visiveis so presets+densidade; salvar/restaurar/pin/excluir/cards vao para dentro); recorte completo move a barra da IA para a topbar no modo leve (campo captura e navega via `abrirAssistente(comando)`, `App.tsx:169-175`) e o toggle de tema para superficie de configuracoes nova | spec 0017 | call 26/11 [40:04]: "muita coisa, ate o cara descer ja desistiu". Recon: 6 faixas antes do primeiro card, ~15-25 controles; so o TorreVistas soma 5 presets+3 densidades+2 acoes+dropdown (`TorreVistas.tsx:284-504`). Preservar a11y APG (`teclaRadio` :173-184, roving tabindex :377-381, toast com Desfazer :276-280). `comandoInicialIA` ja executa na pagina IA; prop `aoAbrirAssistente` morta em `BarraMandatos.tsx:95`. Esforco M (menu) a L (recorte completo) |
 | 47 | Contestacao em um clique com retry: fluxo canal oficial, WhatsApp, ligacao, transcricao, interpretacao com retry automatico; amarrar com os itens 36 (log de e-mail como evidencia) e 27/34 (sem e-mail transacional a perna "canal oficial" nao entrega) | spec (→ 0018) | call 26/11: diferencial central do pitch; divisao fechada: Gui no harness/bot de chamadas (entrega quinta de manha). Spec 0018: escada e-mail, WhatsApp e ligação com aprovação |
@@ -208,6 +209,8 @@ de observabilidade externa para executar os critérios acima.
 | 1 | Site público na identidade Foundry (specs 0002 + 0003) | 2026-11-19 |
 | 3 | README definitivo com SVG animado + OG/Twitter | 2026-11-19 |
 | 5 | Site no ar e verificado em the-foundry-alpha.vercel.app | 2026-11-19 |
+
+| 52 | Operador autônomo por política + "openbot": specs 0019 (autonomia por níveis, laço decide/age, bancada) e 0021 (portal via navegador, visão em comprovantes, memória semântica, sugestões, webhooks SMS/portal, voz conversada) entregues na sessão 27; WhatsApp segue bloqueado no app da Meta | 2026-11-28 |
 
 ## Regras da fila
 

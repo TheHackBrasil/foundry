@@ -26,7 +26,7 @@ import { mimeDocumentoEvidencia } from './evidencia-mime.js';
 import { buildServer } from './index.js';
 import type { ContatoDaAgenda } from './store.js';
 import { lerComprovante, validarLeitura, parteMidia } from '../operador/agente/visao-comprovante.js';
-import type { ClienteClaude } from '../operador/agente/claude.js';
+import type { ClienteClaude, RespostaClaude } from '../operador/agente/claude.js';
 import type { Evento } from '../shared/model.js';
 
 const CHAVE = '35260123456789000123550010000000011000000019';
@@ -36,6 +36,16 @@ const HOJE = '2026-02-01';
 
 const ev = (pedidoId: string, seq: number, tipo: Evento['tipo'], payload: Record<string, unknown>, ts = '2026-02-01T10:00:00.000Z'): Evento =>
   ({ pedidoId, seq, tipo, payload, ts, prevHash: '', hash: 'x'.repeat(64) }) as Evento;
+
+// RespostaClaude minima dos fakes de visao (PortaMensagensClaude): o texto
+// e o JSON que a API devolveria; null simula o envelope sem bloco de texto.
+const respVisao = (texto: string | null, modelo = 'visao-fake'): RespostaClaude =>
+  ({
+    model: modelo,
+    content: texto === null ? [] : [{ type: 'text', text: texto, citations: null }],
+    stop_reason: 'end_turn',
+    stop_details: null,
+  }) as RespostaClaude;
 
 describe('parser-resposta: corroboracao por campo', () => {
   it('promove so o campo corroborado; divergente e nao lido ficam fora', () => {
@@ -371,7 +381,7 @@ describe('conferencia de comprovante no pipeline (PGlite)', () => {
     chamadas: 0,
     create: async function (this: { chamadas: number }) {
       this.chamadas += 1;
-      return { model: 'visao-fake', choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(leituraOk) } }] };
+      return respVisao(JSON.stringify(leituraOk));
     },
   };
 
@@ -624,7 +634,7 @@ describe('comprovante identificado sem leitura (PGlite)', () => {
     };
     try {
       const r = await ingerir(store, new CanalSSE(), nome, pdfComprovante, {
-        visao: { porta: { create: async () => ({}) }, permitir: async () => false },
+        visao: { porta: { create: async () => respVisao(null) }, permitir: async () => false },
       });
       expect(chamadas.n).toBe(0); // nenhuma chamada externa: nem visao nem parsePdf
       expect(r.revisaoId).not.toBeNull();
@@ -640,7 +650,7 @@ describe('comprovante identificado sem leitura (PGlite)', () => {
     const store = await storeComPedido(`${WS}-naolido`);
     await store.gravarConfigWorkspace('permissao_visao', { visaoComprovante: true });
     const deps = {
-      porta: { create: async () => ({ model: 'x', choices: [{ message: { content: '{quebrado' } }] }) },
+      porta: { create: async () => respVisao('{quebrado', 'x') },
       modelo: 'x',
       permitir: async () => true,
     };
@@ -655,13 +665,7 @@ describe('comprovante identificado sem leitura (PGlite)', () => {
   it('leitura sem dado comparavel vira inconclusiva e abre revisao', async () => {
     const store = await storeComPedido(`${WS}-inconc`);
     const deps = {
-      porta: {
-        create: async () => ({
-          model: 'x',
-          choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(leituraVazia) } }],
-          usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-        }),
-      },
+      porta: { create: async () => respVisao(JSON.stringify(leituraVazia), 'x') },
       modelo: 'x',
       permitir: async () => true,
     };
@@ -675,7 +679,7 @@ describe('comprovante identificado sem leitura (PGlite)', () => {
   });
 
   it('marca no nome sem pedido vira revisao propria; sem marca ou fora de escopo segue o caminho normal', async () => {
-    const deps = { porta: { create: async () => ({}) }, permitir: async () => false };
+    const deps = { porta: { create: async () => respVisao(null) }, permitir: async () => false };
     // Chave de 44 digitos que nao existe no workspace + marca no nome:
     // falta de vinculo nao e falta de permissao — degrade com motivo
     // proprio e a evidencia guardada para o humano conferir na fila.
@@ -988,7 +992,7 @@ describe('decisao humana sobre revisao de comprovante (PGlite)', () => {
   const WS_A = '00000000-0000-4000-8000-0000000000dd';
   const WS_B = '00000000-0000-4000-8000-0000000000ee';
   const pdfBuf = Buffer.from('%PDF-1.4\ncanhoto sintetico');
-  const portaNegada = { create: async () => ({ model: 'x', choices: [] }) };
+  const portaNegada = { create: async () => respVisao(null, 'x') };
 
   async function appComItem(workspace: string, nome = `comprovante-${CHAVE}.pdf`) {
     const { app, store } = await buildServer(await createLiteDb(), { workspacePadrao: workspace });
@@ -1059,15 +1063,8 @@ describe('decisao humana sobre revisao de comprovante (PGlite)', () => {
         modelo: 'modelo-sintetico',
         permitir: async () => true,
         porta: {
-          create: async () => ({
-            model: 'modelo-sintetico',
-            choices: [
-              {
-                finish_reason: 'stop',
-                message: { content: JSON.stringify({ ehComprovante: true, assinatura: true, dataEntrega: '2026-02-05', recebedor: null, ressalva: null }) },
-              },
-            ],
-          }),
+          create: async () =>
+            respVisao(JSON.stringify({ ehComprovante: true, assinatura: true, dataEntrega: '2026-02-05', recebedor: null, ressalva: null }), 'modelo-sintetico'),
         },
       };
       const casos = [
@@ -1182,7 +1179,7 @@ describe('cotas de midia no ingerir (PGlite)', () => {
       chamadas: 0,
       create: async () => {
         porta.chamadas += 1;
-        return { model: 'x', choices: [] };
+        return respVisao(null, 'x');
       },
     };
     await expect(
@@ -1204,7 +1201,7 @@ describe('cotas de midia no ingerir (PGlite)', () => {
       // Sem marca e sem pedido: fora da visao, cai no case 'pdf' — a cota
       // do PDF ja foi cobrada no bloco da midia e nao pode repetir.
       await ingerir(store, new CanalSSE(), 'anexo-sem-marca.pdf', pdfBuf, {
-        visao: { porta: { create: async () => ({}) }, permitir: async () => false },
+        visao: { porta: { create: async () => respVisao(null) }, permitir: async () => false },
         antesDoPdf: () => {
           cobrancas += 1;
         },
@@ -1226,17 +1223,10 @@ describe('cotas de midia no ingerir (PGlite)', () => {
       porta: {
         create: async () => {
           chamadas += 1;
-          return {
-            model: 'modelo-sintetico',
-            choices: [
-              {
-                finish_reason: 'stop',
-                message: {
-                  content: JSON.stringify({ ehComprovante: true, assinatura: true, dataEntrega: '2026-11-29', recebedor: null, ressalva: null }),
-                },
-              },
-            ],
-          };
+          return respVisao(
+            JSON.stringify({ ehComprovante: true, assinatura: true, dataEntrega: '2026-11-29', recebedor: null, ressalva: null }),
+            'modelo-sintetico',
+          );
         },
       },
     };

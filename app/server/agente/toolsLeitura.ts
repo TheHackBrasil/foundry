@@ -3,6 +3,7 @@
 // Cada uma sinaliza em blocosSugeridos quais blocos GenUI a resposta pede —
 // o compositorGenUI transforma a trilha na visao composta ao fim do loop.
 
+import { linhaDoTempoCaso, projetarCasos, type ItemLinhaTempo } from '../../shared/casos.js';
 import { simularHipotese } from '../../shared/divergence.js';
 import { raizMerkle } from '../../shared/merkle.js';
 import {
@@ -10,6 +11,7 @@ import {
   CANAIS_CONTATO,
   type CamposObservados,
   type CampoVigiado,
+  type Caso,
   type Parte,
 } from '../../shared/model.js';
 import { camposPorFonte, projetar } from '../../shared/projection.js';
@@ -293,4 +295,216 @@ export const TOOLS_LEITURA: ToolAgente[] = [
       };
     },
   }),
+
+  // Spec 0020 (RF6): o que o operador fez nos casos do pedido, com o motivo
+  // curto de cada decisão. Sem hash de evidência, telefone ou e-mail.
+  definirTool<{ pedido?: string }>({
+    nome: 'consultar_operador',
+    descricao:
+      'Conta o que o operador autonomo fez nos casos de um pedido: decisoes com o motivo, contatos por canal, respostas lidas e como o caso terminou.',
+    schema: { type: 'object', properties: { ...PROP_PEDIDO } },
+    validar: (args) => ({ pedido: textoOpcional(exigirObjeto(args), 'pedido') }),
+    executar: async (ctx, args) => {
+      const r = await pedidoDaTool(ctx, args.pedido);
+      if ('falha' in r) return r.falha;
+      const { pedidoId, workspaceId } = r.resolvido;
+      const eventos = await ctx.sessao.paraWorkspace(workspaceId).eventosDoPedido(pedidoId);
+      const casos = [];
+      for (const caso of projetarCasos(eventos)) {
+        const itens = linhaDoTempoCaso(eventos, caso.id).filter((i) => i.categoria !== 'caso');
+        if (itens.length === 0) continue;
+        casos.push({
+          casoId: caso.id,
+          origem: caso.origem,
+          status: caso.status,
+          ...(caso.pendencia?.motivo ? { motivoPendencia: caso.pendencia.motivo } : {}),
+          passos: itens.slice(-15).map((i) => ({
+            ts: i.ts,
+            tipo: i.tipo,
+            ...(i.canal ? { canal: i.canal } : {}),
+            ...(i.acao ? { acao: i.acao } : {}),
+            ...(i.racional ? { motivo: i.racional } : i.motivo ? { motivo: i.motivo } : {}),
+            ...(i.resultado ? { resultado: i.resultado } : {}),
+            ...(i.classe ? { classe: i.classe } : {}),
+          })),
+        });
+      }
+      return {
+        ok: true,
+        dados: { pedidoId, casos },
+        resumo:
+          casos.length === 0
+            ? `O operador ainda não trabalhou no pedido ${pedidoId.slice(-6)}`
+            : `Operador em ${casos.length} caso(s) do pedido ${pedidoId.slice(-6)}`,
+        pedidoIdResolvido: pedidoId,
+        blocosSugeridos: ['linha_tempo_causal'],
+      };
+    },
+  }),
+
+  // Spec 0021 (RF8): a narração do operador em texto corrido. Nada de LLM:
+  // a frase é determinística por decisão (verbo em primeira pessoa + o
+  // motivo gravado no operador_decidiu), e a mesma composição sai no painel
+  // (web/operacao/operador.ts, narrarDecisao — espelhadas de propósito).
+  definirTool<{ pedido?: string; caso?: string }>({
+    nome: 'narrar_operador',
+    descricao:
+      'Conta em texto corrido o que o operador fez no caso do pedido: assumiu, decidiu com o motivo gravado, contatos e como terminou. Determinística por decisão, sem LLM.',
+    schema: {
+      type: 'object',
+      properties: {
+        ...PROP_PEDIDO,
+        caso: { type: 'string', description: 'Id do caso (pedido:seq); opcional quando um so caso tem operador' },
+      },
+    },
+    validar: (args) => {
+      const obj = exigirObjeto(args);
+      return { pedido: textoOpcional(obj, 'pedido'), caso: textoOpcional(obj, 'caso') };
+    },
+    executar: async (ctx, args) => {
+      const r = await pedidoDaTool(ctx, args.pedido);
+      if ('falha' in r) return r.falha;
+      const { pedidoId, workspaceId } = r.resolvido;
+      const falha = (codigo: string, mensagem: string, resumo: string) => ({
+        ok: false,
+        dados: { erro: codigo, mensagem },
+        resumo,
+        pedidoIdResolvido: pedidoId,
+      });
+      const eventos = await ctx.sessao.paraWorkspace(workspaceId).eventosDoPedido(pedidoId);
+      const casos = projetarCasos(eventos);
+      let caso: Caso | undefined;
+      if (args.caso) {
+        caso = casos.find((c) => c.id === args.caso);
+        if (!caso) return falha('caso_nao_encontrado', `Não encontrei o caso ${args.caso} neste pedido.`, 'Caso não encontrado');
+      } else {
+        const comOperador = casos.filter((c) => linhaDoTempoCaso(eventos, c.id).some((i) => i.categoria !== 'caso'));
+        if (comOperador.length === 0) {
+          return falha('sem_operador', 'O operador ainda nao trabalhou em nenhum caso deste pedido.', 'Sem operador no pedido');
+        }
+        if (comOperador.length > 1) {
+          return falha(
+            'caso_ambiguo',
+            `O pedido tem ${comOperador.length} casos com operador: diga qual (${comOperador.map((c) => c.id).join(', ')}).`,
+            'Mais de um caso com operador',
+          );
+        }
+        caso = comOperador[0]!;
+      }
+      const itens = linhaDoTempoCaso(eventos, caso.id).filter((i) => i.categoria !== 'caso' || i.tipo === 'caso_resolvido');
+      const passos = itens.map(narrarPassoOperador).filter((s): s is string => s !== null);
+      return {
+        ok: true,
+        dados: { pedidoId, casoId: caso.id, passos, narracao: passos.join(' ') },
+        resumo: `Narração do operador no caso ${caso.id.split(':').pop()} (${passos.length} passo(s))`,
+        pedidoIdResolvido: pedidoId,
+        blocosSugeridos: ['linha_tempo_causal'],
+      };
+    },
+  }),
 ];
+
+// --- Narração determinística do operador (spec 0021) ----------------------
+
+// Verbo em primeira pessoa por ação e canal da decisão. Código novo cai no
+// default legível (snake_case vira palavras) em vez de sumir da narração.
+function verboDaAcao(acao: string | undefined, canal: string | undefined): string {
+  switch (acao) {
+    case 'cobrar':
+      switch (canal) {
+        case 'ligacao':
+          return 'liguei';
+        case 'whatsapp':
+          return 'mandei WhatsApp';
+        case 'portal':
+          return 'consultei o portal';
+        case 'email':
+          return 'mandei e-mail';
+        default:
+          return 'cobrei';
+      }
+    case 'aguardar':
+      return 'esperei';
+    case 'escalar':
+      return 'devolvi o caso para o analista';
+    case 'responder':
+      return 'respondi';
+    case 'consultar_portal':
+      return 'consultei o portal';
+    case 'escada':
+      return 'segui a escada padrão';
+    case undefined:
+      return 'agi';
+    default:
+      return acao.replaceAll('_', ' ');
+  }
+}
+
+// Frase da decisão do operador (spec 0021, RF8): "mandei e-mail porque o
+// caso estava recém-aberto". O motivo sai como foi gravado — a frase nunca
+// inventa um. Motivo omitido por citar contato fica fora do "porque".
+export function narrarDecisaoOperador(decisao: { acao?: string; canal?: string; racional?: string }): string {
+  const verbo = verboDaAcao(decisao.acao, decisao.canal);
+  const r = decisao.racional?.trim();
+  if (!r) return verbo;
+  if (r.startsWith('Motivo omitido')) return `${verbo}. ${r}`;
+  return `${verbo} porque ${r.charAt(0).toLowerCase()}${r.slice(1)}`;
+}
+
+const FMT_HORA = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' });
+
+const rotuloCodigoNarracao = (codigo: string): string => codigo.replaceAll('_', ' ');
+
+// Um passo da linha do tempo vira uma frase com hora. O que não diz nada
+// sobre a decisão (checkpoint de plano, evidência) sai da narração.
+function narrarPassoOperador(item: ItemLinhaTempo): string | null {
+  let frase: string;
+  switch (item.tipo) {
+    case 'operador_assumiu':
+      frase = 'assumi o caso';
+      break;
+    case 'operador_decidiu':
+      frase = narrarDecisaoOperador({ acao: item.acao, canal: item.canal, racional: item.racional });
+      break;
+    case 'operador_escalou':
+      frase = `subi um degrau${item.motivo ? ` porque ${rotuloCodigoNarracao(item.motivo)}` : ''}`;
+      break;
+    case 'operador_encerrou':
+      frase = `encerrei o caso${item.motivo ? ` porque ${rotuloCodigoNarracao(item.motivo)}` : ''}`;
+      break;
+    case 'contato_iniciado':
+      frase = `marquei a intenção de contato${item.canal ? ` por ${rotuloCodigoNarracao(item.canal)}` : ''}`;
+      break;
+    case 'contato_aceito':
+      frase = `o contato${item.canal ? ` por ${rotuloCodigoNarracao(item.canal)}` : ''} foi aceito`;
+      break;
+    case 'contato_incerto':
+      frase = 'o contato ficou incerto';
+      break;
+    case 'contato_falhou':
+      frase = 'o contato falhou';
+      break;
+    case 'contato_planejado':
+      frase = 'propus um plano de contato';
+      break;
+    case 'contato_aprovado':
+      frase = 'o analista aprovou o plano';
+      break;
+    case 'contato_recusado':
+      frase = 'o analista recusou o plano';
+      break;
+    case 'resposta_classificada':
+      frase = `li a resposta da transportadora${item.classe ? ` como ${rotuloCodigoNarracao(item.classe)}` : ''}`;
+      break;
+    case 'status_declarado':
+      frase = 'entrou uma declaração da transportadora';
+      break;
+    case 'caso_resolvido':
+      frase = 'o caso foi marcado resolvido';
+      break;
+    default:
+      return null;
+  }
+  const pontuada = /[.!?]$/.test(frase) ? frase : `${frase}.`;
+  return `Às ${FMT_HORA.format(new Date(item.ts))}, ${pontuada}`;
+}

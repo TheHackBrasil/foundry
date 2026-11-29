@@ -1,10 +1,10 @@
 // Filtro de compromisso (spec 0032, RF4; origem Gui
-// operador/agente/filtro-compromisso.ts). Antes de qualquer texto do
-// agente sair ou de uma decisao proposta valer, a regra procura promessa
-// de prazo, valor, pagamento, desconto, multa ou retorno. Achou, barra: o
-// agente so coleta e reconcilia, quem promete e o analista. Regra e nao
-// IA, porque a trava nao pode depender do mesmo modelo que escreveu o
-// texto.
+// operador/agente/filtro-compromisso.ts, RF9 da spec 0019 dela). Antes de
+// qualquer texto do agente sair (e-mail, WhatsApp ou roteiro de voz) ou de
+// uma decisao proposta valer, a regra procura promessa de prazo, valor,
+// pagamento, desconto, multa ou retorno. Achou, barra: o agente so coleta
+// e reconcilia, quem promete e o analista. Regra e nao IA, porque a trava
+// nao pode depender do mesmo modelo que escreveu o texto.
 
 import { normalizarTexto } from './parser-resposta.js';
 

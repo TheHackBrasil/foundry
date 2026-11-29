@@ -8,13 +8,23 @@ import { projetarCasos, projetarPlanosContato, projetarTentativas, type PlanoCon
 import { TIPOS_DOCUMENTO, type Evento } from '../shared/model.js';
 import { projetar } from '../shared/projection.js';
 import {
+  avaliarPolitica,
   CANAIS_COM_APROVACAO,
   normalizarTelefoneE164,
   type ContadoresPolitica,
   type EstadoKillSwitch,
+  type PreferenciasTransportadora,
 } from '../operador/politica.js';
-import type { EstadoCasoFluxo, PortasFluxo } from '../operador/fluxo/caso.js';
+import {
+  chaveEfeito,
+  hashDestinos,
+  type ResultadoEfeito,
+  type RespostaEnvio,
+  type EstadoCasoFluxo,
+  type PortasFluxo,
+} from '../operador/fluxo/caso.js';
 import { chaveTransportadoraDoPedido } from '../operador/memoria.js';
+import type { PedidoEfeitoImediato, PedidoRetorno } from './agente/tipos.js';
 import type { CasoLidoMcp, EscopoTokenMcp, PortaMcp } from '../operador/mcp.js';
 import type { PortaDedupeWebhook, PortaTentativasWebhook, PortasWebhook, WebhookAceito } from '../operador/webhooks.js';
 import type { PortaEvidencias, RegistroEvidencia } from '../operador/evidencia.js';
@@ -180,10 +190,22 @@ export async function estadoCasoDoStore(
   else {
     const sinais = await s.sinaisOperadorPendentes(pedidoId);
     for (const sinal of sinais) await s.marcarSinalLido(sinal.id);
-    if (sinais.length > 0) declaracao = 'aceita';
+    // Só conta declaração feita depois que o operador assumiu este caso: um
+    // aviso antigo do mesmo pedido (outro caso, outro fluxo) não encerra a
+    // coleta de agora.
+    const desde = seqAssumido(eventos, casoId);
+    if (sinais.some((sinal) => sinal.seqDeclaracao === null || sinal.seqDeclaracao > desde)) declaracao = 'aceita';
   }
   const compromisso = await estadoDosCompromissos(s, pedidoId, casoId, eventos, casoFechado, opcoes);
-  return { casoFechado, optout, declaracao, ...compromisso, ...fimDaLigacao(eventos, casoId) };
+  const promessa = promessaDoCaso(eventos, casoId);
+  return {
+    casoFechado,
+    optout,
+    declaracao,
+    ...compromisso,
+    ...fimDaLigacao(eventos, casoId),
+    ...(promessa ? { promessaAteMs: promessa } : {}),
+  };
 }
 
 // Compromissos de retorno (spec 0019, RF4-RF5): do caso ou do pedido sem
@@ -247,6 +269,30 @@ export async function consumirRetornosVencidosDoStore(
   await s.consumirCompromissosVencidos(abertos.map((c) => c.id));
 }
 
+// Prazo da promessa mais recente da transportadora depois que o operador
+// assumiu o caso (spec 0019, T030); undefined sem promessa.
+export function promessaDoCaso(eventos: readonly Evento[], casoId: string): number | undefined {
+  const desde = seqAssumido(eventos, casoId);
+  let ate: number | undefined;
+  for (const e of eventos) {
+    if (e.tipo !== 'resposta_classificada' || (e.seq ?? 0) <= desde) continue;
+    const p = e.payload as { classe?: unknown; prometidoAte?: unknown };
+    if (p.classe !== 'promessa_com_prazo' || typeof p.prometidoAte !== 'string') continue;
+    const ms = Date.parse(p.prometidoAte);
+    if (Number.isFinite(ms)) ate = ms;
+  }
+  return ate;
+}
+
+// Seq do operador_assumiu mais recente do caso; 0 sem fluxo.
+export function seqAssumido(eventos: readonly Evento[], casoId: string): number {
+  let seq = 0;
+  for (const e of eventos) {
+    if (e.tipo === 'operador_assumiu' && (e.payload as { casoId?: unknown }).casoId === casoId) seq = Math.max(seq, e.seq ?? 0);
+  }
+  return seq;
+}
+
 // Ligacao (RF17): o contato so termina quando a ligacao_concluida chega pelo
 // webhook. Enquanto isso o fluxo espera (fimContatoMs null) em vez de
 // encerrar a escada no aceite. Se o aviso nunca chegar, o fluxo segue depois
@@ -254,13 +300,20 @@ export async function consumirRetornosVencidosDoStore(
 // instante do aceite, como antes).
 export const ESPERA_MAX_LIGACAO_MS = 30 * 60_000;
 
-export function fimDaLigacao(eventos: readonly Evento[], casoId: string, agoraMs: number = Date.now()): { fimContatoMs?: number | null } {
+export function fimDaLigacao(
+  eventos: readonly Evento[],
+  casoId: string,
+  agoraMs: number = Date.now(),
+): { fimContatoMs?: number | null; resultadoContato?: string } {
   const aceites = eventos.filter((e) => e.tipo === 'contato_aceito' && (e.payload as { casoId?: unknown }).casoId === casoId);
   const ultimo = aceites.at(-1);
   if (!ultimo || (ultimo.payload as { canal?: unknown }).canal !== 'ligacao') return {};
   const chave = (ultimo.payload as { chave?: unknown }).chave;
   const fim = eventos.find((e) => e.tipo === 'ligacao_concluida' && (e.payload as { chave?: unknown }).chave === chave);
-  if (fim) return { fimContatoMs: Date.parse(fim.ts) };
+  if (fim) {
+    const resultado = (fim.payload as { resultado?: unknown }).resultado;
+    return { fimContatoMs: Date.parse(fim.ts), ...(typeof resultado === 'string' ? { resultadoContato: resultado } : {}) };
+  }
   const aceitoMs = Date.parse(ultimo.ts);
   return { fimContatoMs: agoraMs - aceitoMs >= ESPERA_MAX_LIGACAO_MS ? aceitoMs + ESPERA_MAX_LIGACAO_MS : null };
 }
@@ -270,11 +323,126 @@ export async function planoDoStore(raiz: LedgerStore, workspace: string, pedidoI
   return projetarPlanosContato(eventos).find((p) => p.planoId === planoId) ?? null;
 }
 
+// --- Efeito imediato e retorno agendado (spec 0021, RF8) ------------------
+
+// E-mail imediato do operador no caso: o mesmo passo de efeito do fluxo,
+// rodado fora do workflow (a tool do Assistente o dispara). Ordem igual à
+// do caso.ts: chave do fluxo que assumiu, intenção já gravada, kill switch,
+// contato, hash dos destinos, contadores, política, marca de intenção e só
+// então o envio — nunca direto no adaptador. E-mail não pede plano de
+// aprovação (CANAIS_COM_APROVACAO cobre só WhatsApp e ligação).
+export async function efeitoImediatoOperador(portas: PortasFluxo, pedido: PedidoEfeitoImediato): Promise<ResultadoEfeito> {
+  const canal = 'email' as const;
+  const chave = chaveEfeito(pedido.fluxoId, canal, pedido.tentativa);
+  const adaptador = portas.canais[canal];
+  if (!adaptador) return { tipo: 'bloqueado', motivos: ['canal_sem_adaptador'] };
+
+  const consultar = async (motivo: string): Promise<ResultadoEfeito> => {
+    try {
+      const r = await adaptador.consultar(chave);
+      if (r.status === 'aceito') {
+        return { tipo: 'aceito', chave, idExterno: r.idExterno, instanteMs: portas.agora(), consultado: true };
+      }
+    } catch {
+      // Consulta sem resposta tambem devolve ao analista.
+    }
+    return { tipo: 'incerto', chave, motivo };
+  };
+
+  if (await portas.ledger.intencaoExiste(pedido.workspace, pedido.pedidoId, chave)) {
+    return consultar('intencao_sem_aceite');
+  }
+
+  const killSwitch = await portas.killSwitch();
+  const contato = await portas.contato(pedido.workspace, pedido.parte, canal);
+  if (!contato) return { tipo: 'bloqueado', motivos: ['sem_contato'] };
+  const destinos = await portas.destinosPermitidos();
+  const motivos: string[] = [];
+  if (hashDestinos(destinos) !== pedido.politica.destinosHash) motivos.push('destinos_mudaram');
+  const agoraMs = portas.agora();
+  const contadores = await portas.contadores({ workspace: pedido.workspace, casoId: pedido.casoId, destinoE164: null, agoraMs });
+  const p = pedido.politica;
+  const decisao = avaliarPolitica({
+    config: {
+      workspacesHabilitados: p.workspaceHabilitado ? [pedido.workspace] : [],
+      destinosPermitidos: motivos.length ? [] : destinos,
+      janela: p.janela,
+      tentativasPorDestinoDia: p.tentativasPorDestinoDia,
+      tetoCasoBrl: p.tetoCasoBrl,
+      tetoDiaBrl: p.tetoDiaBrl,
+    },
+    acao: { canal, workspace: pedido.workspace, contato, custoEstimadoBrl: adaptador.custoEstimadoBrl },
+    contadores,
+    agoraMs,
+    killSwitch,
+  });
+  motivos.push(...decisao.motivos);
+  if (motivos.length) return { tipo: 'bloqueado', motivos };
+
+  const gravou = await portas.ledger.registrarIntencao(pedido.workspace, pedido.pedidoId, {
+    fluxoId: pedido.fluxoId,
+    casoId: pedido.casoId,
+    chave,
+    canal,
+    fornecedor: adaptador.fornecedor,
+    contatoId: contato.id,
+    tentativa: pedido.tentativa,
+    custoEstimadoBrl: adaptador.custoEstimadoBrl,
+  });
+  if (gravou === 'ja_existia') return consultar('intencao_sem_aceite');
+  if (typeof gravou === 'object') return { tipo: 'bloqueado', motivos: [gravou.bloqueado] };
+
+  let resposta: RespostaEnvio;
+  try {
+    resposta = await adaptador.enviar({
+      chave,
+      canal,
+      workspace: pedido.workspace,
+      pedidoId: pedido.pedidoId,
+      casoId: pedido.casoId,
+      contatoId: contato.id,
+      destino: contato.destino,
+    });
+  } catch {
+    return consultar('falha_ambigua');
+  }
+  if (resposta.status === 'recusado') return { tipo: 'falhou', chave, motivo: resposta.motivo };
+  return { tipo: 'aceito', chave, idExterno: resposta.idExterno, instanteMs: portas.agora(), consultado: false };
+}
+
+// Retorno agendado (spec 0021, RF8): marca um timer para acordar os fluxos
+// do pedido na hora pedida. Em memória — um restart perde o agendamento e o
+// fluxo segue pela agenda própria; o mandato gravado pela tool deixa a hora
+// visível na linha do tempo. `agendar` entra por injeção para o teste
+// disparar na hora sem relógio real.
+export function programarRetornoOperador(
+  acordarPedido: (workspace: string, pedidoId: string) => Promise<number>,
+  pedido: PedidoRetorno,
+  agoraMs: number = Date.now(),
+  agendar: (fn: () => void, atrasoMs: number) => void = (fn, ms) => {
+    setTimeout(fn, ms).unref();
+  },
+): { ok: true } | { ok: false; erro: string } {
+  if (!Number.isFinite(pedido.emMs)) return { ok: false, erro: 'instante_invalido' };
+  const atrasoMs = Math.max(0, pedido.emMs - agoraMs);
+  // Timer do Node estoura acima de ~24,8 dias: recusa declarada em vez de
+  // estourar em silêncio (a tool já limita o pedido a uma semana).
+  if (atrasoMs > 2_000_000_000) return { ok: false, erro: 'muito_distante' };
+  agendar(() => {
+    void acordarPedido(pedido.workspace, pedido.pedidoId).catch(() => undefined);
+  }, atrasoMs);
+  return { ok: true };
+}
+
 export interface OpcoesPortasServidor {
   raiz: LedgerStore; // store raiz, com o seed certo
   base: PortasFluxo; // portas padrao do modulo (ledger do DBOS)
   // Lista fixa ou lida a cada efeito (backoffice no banco).
   destinosPermitidos: readonly string[] | (() => readonly string[]);
+  // Preferências aprovadas por transportadora (spec 0021, RF6/T143): lidas
+  // ao vivo do backoffice como os destinos. Ausente, vale o snapshot da
+  // base (o mapa da politica do env).
+  preferenciasTransportadora?: () => PreferenciasTransportadora | null;
   canais: PortasFluxo['canais'];
   aoEvento?: (evento: Evento, workspace: string) => void; // repasse ao SSE
   agora?: () => number;
@@ -304,18 +472,26 @@ export function portasDoServidor(o: OpcoesPortasServidor): PortasFluxo {
     estadoCaso: (workspace, pedidoId, casoId, opcoes) => estadoCasoDoStore(o.raiz, workspace, pedidoId, casoId, opcoes),
     consumirRetornosVencidos: (workspace, pedidoId, casoId, ids) =>
       consumirRetornosVencidosDoStore(o.raiz, workspace, pedidoId, casoId, ids),
+    // Preferencia aprovada vale para o proximo caso, sem restart: lida de
+    // novo a cada lerCanais do fluxo. Fontes do mais geral ao mais
+    // especifico: o callback do backoffice (ou o snapshot da base), e a
+    // preferencia decidida na sessao em operador_workspace_config
+    // ('preferencias_transportadora', spec 0032) que sobrepoe as duas.
+    async preferenciasTransportadora(workspace) {
+      const base = o.preferenciasTransportadora
+        ? o.preferenciasTransportadora()
+        : await o.base.preferenciasTransportadora?.(workspace);
+      const v = await o.raiz.paraWorkspace(workspace).lerConfigWorkspace('preferencias_transportadora');
+      const ws = v && typeof v === 'object' ? (v as PreferenciasTransportadora) : null;
+      if (!base && !ws) return null;
+      return { ...(base ?? {}), ...(ws ?? {}) };
+    },
     planoContato: (workspace, pedidoId, planoId) => planoDoStore(o.raiz, workspace, pedidoId, planoId),
     guardarEvidencia: (workspace, hash, tipo, conteudo) =>
       o.raiz.paraWorkspace(workspace).guardarEvidencia(hash, tipo, conteudo, new Date(agora() + retencaoMs)),
     async nomeEmpresa(workspace, pedidoId) {
       const proj = projetar(await o.raiz.paraWorkspace(workspace).eventosDoPedido(pedidoId));
       return proj.pedido?.emitente.nome ?? null;
-    },
-    // Preferencias aprovadas do proprio workspace (spec 0032): a sugestao
-    // decidida em operador_workspace_config. Sem linha, nenhum bonus.
-    async preferenciasTransportadora(workspace) {
-      const v = await o.raiz.paraWorkspace(workspace).lerConfigWorkspace('preferencias_transportadora');
-      return v && typeof v === 'object' ? (v as Record<string, { canalInicial?: string; janelaPreferida?: string }>) : null;
     },
     async chaveTransportadora(workspace, pedidoId) {
       const eventos = await o.raiz.paraWorkspace(workspace).eventosDoPedido(pedidoId);

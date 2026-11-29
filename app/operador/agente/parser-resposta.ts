@@ -1,20 +1,28 @@
 // Parser deterministico da resposta da transportadora (spec 0032, RF6;
-// origem Gui operador/agente/parser-resposta.ts). Le por regra o que da
-// para ler sem IA: status, data prevista (absoluta e relativa), peso e
-// volumes. Serve de segunda opiniao para a extracao da LLM: no caminho de
-// satisfacao, cada campo promovido precisa ser corroborado aqui. Funcao
-// pura, sem relogio proprio: a data de referencia vem do chamador. Texto
-// citado da mensagem original (linhas com ">" ou depois de "Em ...
-// escreveu:") fica fora, para nao ler a pergunta como resposta.
+// origem Gui operador/agente/parser-resposta.ts, RF7 da spec 0019 dela).
+// Le por regra o que da para ler sem IA: status, data prevista (absoluta
+// e relativa), peso e volumes. Serve de segunda opiniao para a extracao
+// da LLM: no caminho de satisfacao, cada campo promovido precisa ser
+// corroborado aqui. Funcao pura, sem relogio proprio: a data de
+// referencia vem do chamador. Texto citado da mensagem original (linhas
+// com ">" ou depois de "Em ... escreveu:") fica fora, para nao ler a
+// pergunta como resposta.
 
 import type { CamposObservados, CampoVigiado } from '../../shared/model.js';
 import { CAMPOS_VIGIADOS } from '../../shared/model.js';
 
 export interface LeituraRespostaParser {
   campos: CamposObservados; // status, previsaoEntrega, pesoTotal e volumes no formato do pedido
+  // Espelho do que a spec 0019 lia fora de `campos`: pesoKg e volumes no
+  // topo, para os consumidores que nao conhecem CamposObservados.
+  pesoKg?: number;
+  volumes?: number;
   // Hora prometida ("retorno ate as 15h"), HH:MM, quando houver.
   horaPrometida?: string;
 }
+
+// Nome da spec 0019 da mesma leitura (alias do merge).
+export type LeituraResposta = LeituraRespostaParser;
 
 const DIAS_SEMANA = ['domingo', 'segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado'];
 
@@ -130,6 +138,8 @@ export function lerStatus(textoNorm: string): string | undefined {
 
 // No Gui peso e volumes saiam fora de campos; na base CamposObservados ja
 // tem pesoTotal e volumes, entao a corroboracao cobre os quatro vigiados.
+// Os dois formatos saem na leitura: campos (formato do pedido) e os
+// espelhos pesoKg/volumes no topo (contrato da spec 0019).
 export function lerRespostaTransportadora(texto: string, hoje: string): LeituraRespostaParser {
   const n = normalizarTexto(semCitacao(texto));
   const campos: CamposObservados = {};
@@ -137,11 +147,17 @@ export function lerRespostaTransportadora(texto: string, hoje: string): LeituraR
   if (status) campos.status = status;
   const data = lerData(n, hoje);
   if (data) campos.previsaoEntrega = data;
-  const peso = /\b(\d{1,6}(?:[.,]\d{1,3})?)\s*(kg|quilos?|kilos?)\b/.exec(n);
-  if (peso) campos.pesoTotal = Number(peso[1]!.replace(',', '.'));
-  const vol = /\b(\d{1,5})\s*(volumes?|vol\.?|caixas?|pacotes?)\b/.exec(n);
-  if (vol) campos.volumes = Number(vol[1]);
   const leitura: LeituraRespostaParser = { campos };
+  const peso = /\b(\d{1,6}(?:[.,]\d{1,3})?)\s*(kg|quilos?|kilos?)\b/.exec(n);
+  if (peso) {
+    campos.pesoTotal = Number(peso[1]!.replace(',', '.'));
+    leitura.pesoKg = campos.pesoTotal;
+  }
+  const vol = /\b(\d{1,5})\s*(volumes?|vol\.?|caixas?|pacotes?)\b/.exec(n);
+  if (vol) {
+    campos.volumes = Number(vol[1]);
+    leitura.volumes = campos.volumes;
+  }
   const hora = /\b(?:ate|as|a partir das?)\s*(?:as\s*)?(\d{1,2})(?::|h)(\d{2})?\s*(?:h|hs|horas)?\b/.exec(n);
   if (hora && Number(hora[1]) <= 23) leitura.horaPrometida = `${hora[1]!.padStart(2, '0')}:${hora[2] ?? '00'}`;
   return leitura;
@@ -206,7 +222,8 @@ export function concordam(parser: CamposObservados, extraido: CamposObservados):
 
 // Notas citadas no texto, fora da citacao: chaves de 44 digitos e numeros
 // de nota ("NF 4821", "NF-e no 000004821", "nota fiscal 4821"), sem zeros
-// a esquerda. Serve a conferencia de que a resposta fala do pedido certo.
+// a esquerda. Serve ao e-mail espontaneo (spec 0020, RF3) e a conferencia
+// de que a resposta fala do pedido certo (bancada da 0019).
 const RE_CHAVE_44 = /\b\d{44}\b/g;
 const RE_NUMERO_NOTA = /\b(?:nf-?e?|nota(?:\s+fiscal)?)\s*(?:n[º°o.]*\s*)?(\d{1,9})\b/gi;
 

@@ -1,11 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   avaliarPolitica,
+  CANAIS_OPERADOR,
   dentroDaJanela,
   horarioLocal,
   MOTIVOS_POLITICA,
   normalizarTelefoneE164,
   POLITICA_PADRAO,
+  preferenciaDeTransportadora,
+  saiSozinho,
   type AcaoExterna,
   type CanalOperador,
   type ConfigPolitica,
@@ -14,6 +17,7 @@ import {
   type DecisaoPolitica,
   type EntradaPolitica,
   type EstadoKillSwitch,
+  type PreferenciasTransportadora,
   workspaceNaLista,
 } from './politica.js';
 
@@ -415,5 +419,45 @@ describe('janela todos os dias (demo)', () => {
     expect(dentroDaJanela(sabadoMeioDia, { inicioHora: 8, fimHora: 18 })).toBe(false);
     expect(dentroDaJanela(sabadoMeioDia, { inicioHora: 8, fimHora: 18, todosOsDias: true })).toBe(true);
     expect(dentroDaJanela(Date.parse('2026-11-28T03:30:00Z'), { inicioHora: 0, fimHora: 24, todosOsDias: true })).toBe(true);
+  });
+});
+
+// Spec 0021 (RF1/RF6, T142 e T143): o canal portal na política e a
+// preferência por transportadora que escolhe o primeiro degrau da escada.
+describe('canal portal na politica', () => {
+  it('portal e canal do operador e sai sozinho em qualquer nivel (leitura, nao conversa)', () => {
+    expect(CANAIS_OPERADOR).toContain('portal');
+    for (const nivel of [undefined, 0, 1, 2]) expect(saiSozinho(nivel, 'portal')).toBe(true);
+    expect(saiSozinho(0, 'whatsapp')).toBe(false);
+    expect(saiSozinho(1, 'whatsapp')).toBe(true);
+  });
+});
+
+describe('preferencia por transportadora', () => {
+  // 'sms' proposital no '9': entrada invalida chega via operador_config e a
+  // regra precisa ignora-la, nao propagar para a escada.
+  const mapa = {
+    '7': { canalInicial: 'portal', janelaPreferida: 'tarde' },
+    transp_x: { canalInicial: 'whatsapp' },
+    '*': { canalInicial: 'email' },
+    '9': { canalInicial: 'sms' },
+  } as unknown as PreferenciasTransportadora;
+
+  it('sem mapa, sem preferencia; chave por id de contato vence as demais', () => {
+    expect(preferenciaDeTransportadora(undefined, ['7'])).toBeNull();
+    expect(preferenciaDeTransportadora({}, ['7'])).toBeNull();
+    expect(preferenciaDeTransportadora(mapa, ['7', 'transp_x', '*'])).toEqual({ canalInicial: 'portal', janelaPreferida: 'tarde' });
+  });
+
+  it('cai para o nome da parte e depois para o curinga', () => {
+    expect(preferenciaDeTransportadora(mapa, ['transp_x', '*'])).toEqual({ canalInicial: 'whatsapp' });
+    expect(preferenciaDeTransportadora(mapa, ['outra', '*'])).toEqual({ canalInicial: 'email' });
+    expect(preferenciaDeTransportadora(mapa, ['outra'])).toBeNull();
+  });
+
+  it('canal fora de CANAIS_OPERADOR nao vira preferencia', () => {
+    expect(preferenciaDeTransportadora(mapa, ['9'])).toBeNull();
+    const soJanela = { '9': { janelaPreferida: 'noite', canalInicial: 'sms' } } as unknown as PreferenciasTransportadora;
+    expect(preferenciaDeTransportadora(soJanela, ['9'])).toEqual({ janelaPreferida: 'noite' });
   });
 });

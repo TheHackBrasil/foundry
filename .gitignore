@@ -10,3 +10,6 @@ out/
 app/dist/
 app/contracts/artifacts/
 app/contracts/cache/
+
+# Relatórios da bancada do operador (spec 0019): locais, fora do repo.
+app/harness/relatorios/

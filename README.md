@@ -2,6 +2,7 @@
 
 <p align="center">
   <a href="https://the-foundry-alpha.vercel.app"><b>Site</b></a> ·
+  <a href="https://forseti-production-fcb91f35.up.railway.app/landing/"><b>Landing da Forseti</b></a> ·
   <a href="https://forseti-production-fcb91f35.up.railway.app"><b>Demo</b></a> ·
   <a href="https://github.com/TheHackBrasil/foundry/releases/tag/pitch-v10"><b>Pitch em vídeo (v10)</b></a> ·
   <a href="./docs/escopo.md">Escopo</a> ·
@@ -138,8 +139,8 @@ da call em [`docs/`](docs/).
   (D-014); o vídeo do produto (regulamento 7.3) segue na fila para 30/11.
 - **Site:** no ar na identidade da marca
   ([the-foundry-alpha.vercel.app](https://the-foundry-alpha.vercel.app),
-  specs 0002 e 0003; LP do produto em
-  [forseti-br.vercel.app](https://forseti-br.vercel.app), D-036).
+  specs 0002 e 0003). A [landing da Forseti](https://forseti-production-fcb91f35.up.railway.app/landing/)
+  abre a demonstração no mesmo domínio (D-070).
 - Decisões, achados e pendências datados em [`DECISIONS.md`](DECISIONS.md);
   specs em [`specs/`](specs/).
 

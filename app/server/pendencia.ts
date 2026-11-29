@@ -14,11 +14,18 @@ import type { CanalSSE } from './sse.js';
 
 export interface ConfigPendencia {
   horasSemAtualizacao: number; // PENDENCIA_HORAS, default 24
+  // Spec 0020, RF1: janela da varredura proativa (OPERADOR_VARREDURA_HORAS,
+  // default 24). 0 desliga.
+  horasVarredura?: number;
 }
 
-export function configPendenciaDoEnv(): ConfigPendencia {
-  const h = Number(process.env['PENDENCIA_HORAS']);
-  return { horasSemAtualizacao: Number.isFinite(h) && h > 0 ? h : 24 };
+export function configPendenciaDoEnv(env: Record<string, string | undefined> = process.env): ConfigPendencia {
+  const h = Number(env['PENDENCIA_HORAS']);
+  const v = Number(env['OPERADOR_VARREDURA_HORAS'] ?? 24);
+  return {
+    horasSemAtualizacao: Number.isFinite(h) && h > 0 ? h : 24,
+    horasVarredura: Number.isFinite(v) && v >= 0 ? v : 24,
+  };
 }
 
 // Spec 0017, RF20: com OPERADOR_ATIVO=1 e o workspace em OPERADOR_WORKSPACES
@@ -64,6 +71,7 @@ export function detectarPendencias(
   eventos: Evento[],
   agora: Date,
   limiteHoras: number,
+  horasVarredura = 0,
 ): PendenciaDetectada[] {
   const docs = eventosDeDocumento(eventos);
   if (docs.length === 0) return [];
@@ -93,6 +101,23 @@ export function detectarPendencias(
     out.push({
       motivo: 'entrega_sem_confirmacao',
       detalhe: `previsao ${campos.previsaoEntrega} passou sem status de entrega`,
+    });
+  }
+  // Spec 0020, RF1: previsão chegando sem confirmação. Só quando nada mais
+  // foi detectado, para o pedido ter uma pendência por vez.
+  const janelaMs = horasVarredura * 3_600_000;
+  if (
+    out.length === 0 &&
+    janelaMs > 0 &&
+    !encerrado &&
+    campos.status !== 'entregue' &&
+    !Number.isNaN(prev) &&
+    prev >= agora.getTime() &&
+    prev - agora.getTime() <= janelaMs
+  ) {
+    out.push({
+      motivo: 'previsao_proxima_sem_confirmacao',
+      detalhe: `previsao ${campos.previsaoEntrega} nas proximas ${horasVarredura}h sem confirmacao`,
     });
   }
   return out;
@@ -181,6 +206,42 @@ export async function cancelarPendentesDeCasosFechados(
   return out;
 }
 
+// Spec 0021, RF7 (T125): a fila da varredura não segue a ordem do banco,
+// vai por risco:
+//  (a) pedido com a previsão de entrega já vencida primeiro;
+//  (b) depois, menos horas até a previsão (negativo = mais atrasado, pior);
+//  (c) pedido que o operador já escalou antes (operador_escalou) sobe;
+//  empate mantém a ordem em que listarPedidos devolveu.
+export interface SinaisRisco {
+  previsaoVencida: boolean;
+  horasParaPrevisao: number; // Infinity quando não há previsão válida
+  escaladoAntes: boolean;
+}
+
+export function sinaisDeRiscoPedido(eventos: Evento[], agora: Date): SinaisRisco {
+  const campos = consolidarCampos(camposPorFonte(eventosDeDocumento(eventos)));
+  const prev = campos.previsaoEntrega ? Date.parse(campos.previsaoEntrega) : NaN;
+  const temPrevisao = !Number.isNaN(prev);
+  return {
+    previsaoVencida: temPrevisao && prev < agora.getTime(),
+    horasParaPrevisao: temPrevisao ? (prev - agora.getTime()) / 3_600_000 : Number.POSITIVE_INFINITY,
+    escaladoAntes: eventos.some((e) => e.tipo === 'operador_escalou'),
+  };
+}
+
+export function compararRisco(a: SinaisRisco, b: SinaisRisco): number {
+  if (a.previsaoVencida !== b.previsaoVencida) return a.previsaoVencida ? -1 : 1;
+  if (a.horasParaPrevisao !== b.horasParaPrevisao) return a.horasParaPrevisao - b.horasParaPrevisao;
+  if (a.escaladoAntes !== b.escaladoAntes) return a.escaladoAntes ? -1 : 1;
+  return 0;
+}
+
+// Cópia ordenada: Array.prototype.sort é estável, então sinais iguais
+// preservam a ordem de entrada.
+export function ordenarPorRisco<T>(itens: readonly T[], sinaisDe: (item: T) => SinaisRisco): T[] {
+  return [...itens].sort((a, b) => compararRisco(sinaisDe(a), sinaisDe(b)));
+}
+
 // Uma rodada num workspace: abre pendencia so onde ainda nao existe.
 // Gatilho do operador (spec 0017, RF4; T740): recebe o store do workspace
 // depois das pendencias abertas e abre o fluxo de cada caso ainda nao
@@ -198,13 +259,27 @@ export async function verificarWorkspace(
   const pedidos = await store.listarPedidos();
   const cobCfg = configCobrancaDoEnv();
   const enviarSozinho = cobCfg.auto && !operadorAtivoNoWorkspace(store.workspace);
-  let abertas = 0;
+  // Eventos de cada pedido do workspace, lidos uma vez por rodada: servem à
+  // ordenação por risco e à varredura, na mesma leitura.
+  const eventosPorPedido = new Map<string, Evento[]>();
   for (const p of pedidos) {
     if (p.workspaceId !== store.workspace) continue;
-    const eventos = await store.eventosDoPedido(p.pedidoId);
+    eventosPorPedido.set(p.pedidoId, await store.eventosDoPedido(p.pedidoId));
+  }
+  const ordenados = ordenarPorRisco(
+    pedidos.filter((p) => p.workspaceId === store.workspace),
+    (p) => sinaisDeRiscoPedido(eventosPorPedido.get(p.pedidoId) ?? [], agora),
+  );
+  let abertas = 0;
+  for (const p of ordenados) {
+    const eventos = eventosPorPedido.get(p.pedidoId) ?? [];
     const novos: Evento[] = [];
     const casosDoPedido = projetarCasos(eventos);
-    for (const pend of detectarPendencias(eventos, agora, config.horasSemAtualizacao)) {
+    // Spec 0020: a varredura não abre um segundo caso em pedido que já tem
+    // pendência aberta.
+    const comPendenciaAberta = casosDoPedido.some((c) => c.origem === 'pendencia' && c.status !== 'resolvido');
+    for (const pend of detectarPendencias(eventos, agora, config.horasSemAtualizacao, config.horasVarredura ?? 0)) {
+      if (pend.motivo === 'previsao_proxima_sem_confirmacao' && comPendenciaAberta) continue;
       // Spec 0019, RF12: a identidade canonica da pendencia e o motivo.
       // Caso ativo com ela silencia a duplicata; resolvido, a mesma
       // excecao voltou e caso_recorrencia reabre o caso principal.

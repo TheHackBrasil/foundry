@@ -1,12 +1,16 @@
 // Classe da resposta da transportadora (spec 0032, RF6; origem Gui
-// operador/agente/classificador.ts). Regra antes de tudo: alerta, pedido
-// de compromisso e resposta automatica nao podem depender do modelo.
-// Depois a leitura do parser e da extracao decide entre status, promessa
-// com prazo, pergunta e sem conteudo. Funcao pura; a extracao chega
-// pronta do chamador. A taxonomia aqui convive com a de
-// shared/resposta.ts: os nomes Gui so aparecem no payload de deteccao e
-// no motivo da revisao, nunca no campo `classe` do evento
-// resposta_cobranca, que continua na taxonomia da base.
+// operador/agente/classificador.ts, RF5 e RF8 da spec 0019 dela). Regra
+// antes de tudo: alerta, pedido de compromisso e resposta automatica nao
+// podem depender do modelo. Depois a leitura do parser e da extracao
+// decide entre status, promessa com prazo, pergunta e sem conteudo.
+// Funcao pura; a extracao chega pronta do chamador. A taxonomia aqui
+// convive com a de shared/resposta.ts: os nomes Gui so aparecem no
+// payload de deteccao e no motivo da revisao, nunca no campo `classe`
+// do evento resposta_cobranca, que continua na taxonomia da base.
+//
+// Os nomes da origem (classificarResposta, ClasseResposta e amigos)
+// seguem exportados como aliases no fim do arquivo: os consumidores da
+// spec 0019 usam eles; os do Gui usam os nomes com sufixo.
 
 import type { CamposObservados } from '../../shared/model.js';
 import { normalizarTexto, semCitacao, type LeituraRespostaParser } from './parser-resposta.js';
@@ -57,3 +61,11 @@ export function classificarRespostaGui(e: EntradaClassificacaoGui): Classificaca
   if (/\?/.test(n)) return { classe: 'pergunta', motivo: 'pergunta_da_transportadora' };
   return { classe: 'sem_conteudo', motivo: 'sem_campo_declarado' };
 }
+
+// Aliases dos nomes da spec 0019 (consumidores: rotas-webhooks, pipeline e
+// a bancada autonoma). Os nomes Gui sao os canonicos do merge.
+export const CLASSES_RESPOSTA = CLASSES_RESPOSTA_GUI;
+export type ClasseResposta = ClasseRespostaGui;
+export type EntradaClassificacao = EntradaClassificacaoGui;
+export type Classificacao = ClassificacaoGui;
+export const classificarResposta = classificarRespostaGui;

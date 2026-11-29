@@ -1,22 +1,22 @@
 // Sugestao de politica do operador (spec 0032, RF2; origem Gui
-// operador/sugestao.ts). Projecao pura: dado o mapa de memorias por
-// transportadora e as decisoes ja tomadas, emite as sugestoes pendentes.
-// Nada aqui se aplica sozinho (invariante 3): aprovar ou recusar e sempre
-// do analista, e a preferencia aprovada so reordena a escada dentro dos
-// canais autorizados — nunca cria canal, destino nem efeito.
+// operador/sugestao.ts, spec 0021/RF6 dela). Projecao pura: dado o mapa de
+// memorias por transportadora e as decisoes ja tomadas, emite as sugestoes
+// pendentes. Nada aqui se aplica sozinho (invariante 3): aprovar ou recusar
+// e sempre do analista, e a preferencia aprovada so reordena a escada
+// dentro dos canais autorizados — nunca cria canal, destino nem efeito.
 //
 // Regras:
 // - canal com 3+ tentativas e nenhuma resposta, havendo outro canal que
 //   responde -> sugerir `canalInicial` nesse canal;
 // - uma faixa do dia com 80%+ das respostas da transportadora -> sugerir
 //   `janelaPreferida` nessa faixa.
-// O id e deterministico ("<chave da transportadora>:<tipo>"): decidida uma
-// vez, a sugestao nao volta a aparecer como pendente.
+// O id e deterministico ("<slug da chave da transportadora>:<tipo>"):
+// decidida uma vez, a sugestao nao volta a aparecer como pendente.
 
-import { CANAIS_MEMORIA, canalMelhorDoHistorico, FAIXAS_HORARIO, type CanalMemoria, type FaixaHorario, type MemoriaSemantica } from './memoria.js';
+import { CANAIS_MEMORIA, canalMelhorDoHistorico, CHAVE_SEM_VINCULO, FAIXAS_HORARIO, type CanalMemoria, type FaixaHorario, type MemoriaSemantica } from './memoria.js';
 
-export type CanalInicialSugerido = CanalMemoria;
-export type JanelaPreferidaSugerida = FaixaHorario;
+export type CanalInicialSugerido = CanalMemoria; // 'email' | 'whatsapp' | 'ligacao' | 'portal'
+export type JanelaPreferidaSugerida = FaixaHorario; // 'manha' | 'tarde' | 'noite'
 
 export interface AjustePolitica {
   canalInicial?: CanalInicialSugerido;
@@ -27,15 +27,17 @@ export type TipoSugestaoPolitica = keyof AjustePolitica; // 'canalInicial' | 'ja
 
 export interface SugestaoPolitica {
   id: string;
-  transportadora: string; // chave estavel do mapa de memorias (transp:<id> | contato:<id>)
+  transportadora: string; // chave do mapa de memorias (transp:<id>, contato:<id> ou o nome do workspace)
   tipo: TipoSugestaoPolitica;
   ajuste: AjustePolitica;
   texto: string; // pt-BR, cita a evidencia que gerou a sugestao
   geradaEm: string; // ISO recebido na chamada
 }
 
-// Decisao gravada por workspace em operador_workspace_config
-// (chave 'sugestoes_decididas'): status, motivo opcional e o instante.
+// Decisao gravada por workspace: a rota do operador le a chave
+// 'sugestoes_decididas' de operador_workspace_config; o backoffice le
+// operador_config.ajustes.sugestoesDecididas. Status, motivo opcional e o
+// instante.
 export interface DecisaoSugestao {
   status: 'aprovada' | 'recusada';
   motivo?: string;
@@ -63,9 +65,10 @@ const ROTULO_JANELA: Record<JanelaPreferidaSugerida, { nome: string; periodo: st
   noite: { nome: 'noite', periodo: 'à noite' },
 };
 
-// Slug estavel para o id da sugestao: minusculo, sem acento, so [a-z0-9-].
-// A chave estavel ja vem segura (transp:<id>, contato:<id>); o slug cobre
-// qualquer outro texto. Vazio vira 'transportadora'.
+// Slug estavel da chave da transportadora para o id da sugestao:
+// minusculo, sem acento, so [a-z0-9-]. A chave estavel ja vem segura
+// (transp:<id>, contato:<id>); o slug cobre tambem nome de workspace.
+// Vazio vira 'transportadora'.
 export function slugTransportadora(nome: string): string {
   const s = nome
     .normalize('NFD')
@@ -152,12 +155,14 @@ function textoJanela(transportadora: string, faixa: FaixaHorario, respostas: num
   return `${transportadora}: ${respostas} de ${total} ${total === 1 ? 'resposta chegou' : 'respostas chegaram'} ${j.periodo}. Sugerida a janela "${j.nome}".`;
 }
 
-// So identidade comprovada gera sugestao: transp:<id> e contato:<id> ligam a
-// preferencia a uma transportadora ou a um contato da agenda. pedido:<id> e
-// o antigo sem_vinculo ficam so como memoria — o grupo nao identifica uma
-// contraparte, entao nenhum ajuste compartilhado sai dele.
+// So identidade comprovada gera sugestao. transp:<id> e contato:<id> ligam
+// a preferencia a uma transportadora ou a um contato da agenda; o mapa do
+// backoffice vem chaveado pelo nome do workspace. pedido:<id> e o antigo
+// sem_vinculo ficam so como memoria — o grupo nao identifica uma
+// contraparte, entao nenhum ajuste compartilhado sai dele. O filtro e de
+// exclusao: qualquer outra chave (nome da transportadora incluso) entra.
 function ehIdentidadeSugerida(chave: string): boolean {
-  return chave.startsWith('transp:') || chave.startsWith('contato:');
+  return !chave.startsWith('pedido:') && chave !== CHAVE_SEM_VINCULO;
 }
 
 function entradas(memorias: MemoriasPorTransportadora): Array<[string, MemoriaSemantica]> {

@@ -1,7 +1,8 @@
 // Item da mesa: todo acionável é um <a> com deep link específico — abre,
 // recarrega e compartilha como link de verdade (spec 0019, RF16/RF19).
 // A apresentação temporizada foi aposentada (spec 0033, RF3): os testes
-// aqui também garantem a remoção real do gatilho e o CTA de Mandatos.
+// aqui garantem que nada abre sozinho — o que ficou é o gatilho manual
+// "Ver a apresentação" — e o CTA de Mandatos.
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -55,11 +56,13 @@ describe('EntradaInsights (spec 0033, RF3)', () => {
     }),
   );
 
-  it('a apresentação não existe mais: sem gatilho, trilho nem autoplay', () => {
-    expect(html).not.toContain('apresentação');
+  it('a apresentação não abre sozinha: sem trilho nem autoplay na entrada', () => {
     expect(html).not.toContain('insights-seg');
     expect(html).not.toContain('insights-progresso');
+    // O CTA dos slides só existe dentro do overlay — fechado, não renderiza.
     expect(html).not.toContain('Ver no pedido');
+    // O gatilho manual fica no cabeçalho da mesa: abertura só por clique.
+    expect(html).toContain('Ver a apresentação');
   });
 
   it('a fila de trabalho segue montando e o CTA de Mandatos fica visível', () => {

@@ -30,6 +30,7 @@ import {
   portasWebhookDoStore,
   ESPERA_MAX_LIGACAO_MS,
   fimDaLigacao,
+  seqAssumido,
 } from './portas-operador.js';
 import { configDoEnv } from './config.js';
 import { CAMINHO_CONTROLE } from './controle.js';
@@ -344,3 +345,27 @@ describe('fim da ligacao no estado do caso', () => {
     expect(fimDaLigacao([aceito], 'outro:1')).toEqual({});
   });
 });
+
+describe('aviso de declaração antigo não encerra o fluxo novo (0019)', () => {
+  it('seqAssumido devolve o operador_assumiu mais recente do caso', () => {
+    const ev = (seq: number, casoId: string) => ({ seq, pedidoId: 'p', tipo: 'operador_assumiu', payload: { casoId }, ts: '' }) as never;
+    expect(seqAssumido([ev(10, 'p:1'), ev(50, 'p:2'), ev(80, 'p:1')], 'p:1')).toBe(80);
+    expect(seqAssumido([ev(10, 'p:1')], 'p:9')).toBe(0);
+  });
+});
+
+describe('resultado da ligação e falha de rede (0019)', () => {
+  it('fimDaLigacao devolve o motivo do fim e falhaDeRede so cobre falha transitoria', async () => {
+    const { falhaDeRede } = await import('../operador/fluxo/caso.js');
+    const ev = (seq: number, tipo: string, payload: Record<string, unknown>) =>
+      ({ seq, pedidoId: 'p', tipo, payload, ts: '2026-11-28T03:31:55.000Z' }) as never;
+    const r = fimDaLigacao([ev(1, 'contato_aceito', { casoId: 'p:1', canal: 'ligacao', chave: 'k' }), ev(2, 'ligacao_concluida', { chave: 'k', resultado: 'invalid_destination' })], 'p:1');
+    expect(r.resultadoContato).toBe('invalid_destination');
+    // Spec 0032 (RF6): invalid_destination e dado errado, nao falha de rede.
+    expect(falhaDeRede('invalid_destination')).toBe(false);
+    expect(falhaDeRede('dial_no_answer')).toBe(true);
+    expect(falhaDeRede('user_hangup')).toBe(false);
+    expect(falhaDeRede(undefined)).toBe(false);
+  });
+});
+

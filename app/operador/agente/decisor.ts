@@ -1,12 +1,17 @@
 // Decisor como gerador de proposta (spec 0032, RF4; origem Gui
-// operador/agente/decisor.ts). O modelo recebe o estado do caso em lista
-// fechada e devolve uma decisao tipada: cobrar por um canal, aguardar ou
-// escalar, com o motivo em uma frase. O codigo valida a proposta contra
-// os canais que o fluxo pode usar; proposta fora disso nao executa. O
+// operador/agente/decisor.ts, RF1/RF2/RF12 da spec 0019 dela). A cada
+// ponto de decisao do fluxo (inicio, prazo vencido, contato que falhou),
+// o modelo recebe o estado do caso em lista fechada e devolve uma decisao
+// tipada: cobrar por um canal, aguardar ou escalar, com o motivo em uma
+// frase. O codigo valida a proposta contra os canais que o fluxo pode
+// usar; proposta fora disso nao executa e o fluxo segue a escada. O
 // agente nunca chama canal nem banco: quem executa rele o plano aprovado
 // e a fronteira de autorizacao vigente, pela mesma politica e pelo mesmo
 // passo de efeito. A decisao proposta nao e fonte de autorizacao
 // (invariante 3 da spec).
+//
+// O nome da spec 0019 (decidirProximaAcao) segue exportado como alias no
+// fim do arquivo: e ele que a porta `decidir` do fluxo consome.
 
 import type { ClienteClaude, UsoClaude } from './claude.js';
 import { filtrarCompromisso } from './filtro-compromisso.js';
@@ -15,8 +20,8 @@ import type { Caso, Evento } from '../../shared/model.js';
 export const ACOES_DECISAO = ['cobrar', 'aguardar', 'escalar', 'consultar_portal'] as const;
 export type AcaoDecisao = (typeof ACOES_DECISAO)[number];
 
-// 'portal' esta no tipo porque a decisao pode existir, mas a integracao
-// nao tem transporte de portal: sem 'portal' em canaisDisponiveis, uma
+// 'portal' esta no tipo porque a decisao pode existir, mas so sai quando
+// o canal estiver autorizado: sem 'portal' em canaisDisponiveis, uma
 // proposta consultar_portal falha em canal_indisponivel e vira nada.
 export const CANAIS_DECISAO = ['email', 'whatsapp', 'ligacao', 'portal'] as const;
 export type CanalDecisao = (typeof CANAIS_DECISAO)[number];
@@ -37,18 +42,18 @@ export interface ContextoDecisao {
   momento: 'inicio' | 'prazo_vencido' | 'contato_falhou';
   campo: string | null; // campo divergente, quando houver
   canaisDisponiveis: CanalDecisao[];
-  canaisAprovacao: CanalDecisao[]; // canais que esperam o analista
+  canaisAprovacao: CanalDecisao[]; // canais que, neste nivel, esperam o analista
   tentativas: Partial<Record<CanalDecisao, number>>;
   ultimosResultados: string[]; // ex.: 'email:sem_resposta', 'ligacao:falhou'
   horasDesdeAbertura: number;
   decisoesAnteriores: number;
   // Prazo de resposta configurado para o canal do ultimo contato e o
   // tempo que ja passou desde ele: sem isso o agente julgava "cedo
-  // demais" um prazo curto configurado (correcao Gui de 27/11).
+  // demais" um prazo curto configurado (ajuste de 27/11).
   canalUltimoContato?: CanalDecisao | null;
   prazoRespostaMin?: number | null;
   minutosDesdeUltimoContato?: number | null;
-  // Como essa transportadora costuma responder, por canal (memoria).
+  // Spec 0020 (RF2): como essa transportadora costuma responder, por canal.
   historicoTransportadora?: Partial<Record<CanalDecisao, { tentativas: number; respostas: number; minutosMedioResposta: number | null }>>;
 }
 
@@ -213,3 +218,8 @@ export async function proporProximaAcao(cliente: ClienteClaude, ctx: ContextoDec
   if (!v.ok) return { ok: false, motivo: v.motivo, ...uso };
   return { ok: true, decisao: v.decisao, modelo: r.modelo, ...uso };
 }
+
+// Alias com o nome da spec 0019: a porta `decidir` do fluxo e a bancada
+// `autonomo` importam `decidirProximaAcao`; a proposta canonica e
+// `proporProximaAcao` (decisao proposta nao e fonte de autorizacao).
+export const decidirProximaAcao = proporProximaAcao;

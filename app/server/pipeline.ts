@@ -4,7 +4,20 @@
 // da tarefa propagada (T141), mapeamento de layout desconhecido (T124) e
 // bootstrap da agenda por fone fiscal (T142). Todos degradam: sem LLM,
 // sem provedora ou sem env, o fluxo fica igual ao da spec 0004.
+// Spec 0021 (Frente C): o comprovante de entrega (imagem ou PDF) passa pela
+// visao quando a heuristica deterministica o marca como canhoto; a
+// conferencia contra a declaracao fica na secao "comprovante" mais abaixo.
 
+// A deteccao Gui (classificarRespostaGui) cobre a classificacao da 0019 no
+// mesmo codigo — a taxonomia Gui so aparece no payload de deteccao e no
+// motivo da revisao; `classe` dos eventos fica na taxonomia de
+// shared/resposta.ts.
+import { classificarRespostaGui, CLASSES_QUE_ESCALAM } from '../operador/agente/classificador.js';
+import { emitirExcecao } from './resumo.js';
+import { criarRemetente, smtpConfigDoEnv, type Remetente } from './smtp.js';
+import { filtrarCompromisso } from '../operador/agente/filtro-compromisso.js';
+import { avaliarConfianca, enderecoDe, NOMES_SINAIS } from '../operador/agente/confianca.js';
+import { citaOutraNota, concordam, corroborarCampos, lerRespostaTransportadora, notasCitadas } from '../operador/agente/parser-resposta.js';
 import { createHash, randomUUID } from 'node:crypto';
 import Papa from 'papaparse';
 import { fechamentosDoMotor, projetarCasos } from '../shared/casos.js';
@@ -56,6 +69,10 @@ import { ErroRequisicao, mensagens } from './protecao.js';
 import { extrairSinais } from './sinal.js';
 import type { LedgerStore } from './store.js';
 import type { ResultadoExtracao } from '../operador/agente/extracao.js';
+import { MODELO_EXTRACAO_PADRAO, portaComFallback, type PortaMensagensClaude } from '../operador/agente/claude.js';
+import { entradasLLMDoEnv } from '../operador/agente/provedores.js';
+import { lerComprovante, type LeituraComprovante, type MimeComprovante } from '../operador/agente/visao.js';
+import { calcularApagarEm, sha256Hex } from '../operador/evidencia.js';
 import type { CanalSSE } from './sse.js';
 import { detectarTipo } from './ingest/detect.js';
 import { ErroParser, parseNFe } from './ingest/nfe.js';
@@ -66,15 +83,9 @@ import { parsePdf } from './ingest/pdf.js';
 import { parseXlsx } from './ingest/xlsx.js';
 import { extrairEml, type EmlLido } from './ingest/eml.js';
 import { verificarDkim, type ResolverDns } from './ingest/dkim.js';
-import { chatJson, llmConfigDoEnv } from './llm.js';
+import { chatJson } from './llm.js';
 import { nomeAnexoSeguro } from './ingest/imap.js';
 import { decidirIdentidadeTransportadora } from '../shared/transportadoras.js';
-import { lerComprovante, type LeituraComprovante, type MimeComprovante } from '../operador/agente/visao-comprovante.js';
-import { portaOpenAI, type PortaMensagensOpenAI } from '../operador/agente/claude.js';
-import { calcularApagarEm, sha256Hex } from '../operador/evidencia.js';
-import { citaOutraNota, corroborarCampos, lerRespostaTransportadora } from '../operador/agente/parser-resposta.js';
-import { classificarRespostaGui, CLASSES_QUE_ESCALAM } from '../operador/agente/classificador.js';
-import { avaliarConfianca, enderecoDe } from '../operador/agente/confianca.js';
 import { ValorStore } from './valor-store.js';
 
 // Resultado interno do pipeline (eventos gravados, nao o numero). O contrato
@@ -310,6 +321,10 @@ async function processarDoc(
   }
 
   for (const ev of eventos) canal.evento(ev, store.workspace);
+  // Spec 0019 (T031): documento novo no pedido acorda o operador dele.
+  if (eventos.length > 0 && !FONTES_OPERADOR.has(doc.fonte) && doc.fonte !== 'email_transportadora') {
+    avisarOperador({ workspaceId: store.workspace, pedidoId: doc.pedidoId, revisaoId: 0, fonte: doc.fonte });
+  }
   return { eventos, revisaoId: null };
 }
 
@@ -401,11 +416,14 @@ function leituraDaExtracao(o: Record<string, unknown>): LeituraResposta | undefi
 const TIPOS_LEITURA_SET: ReadonlySet<string> = new Set(['declaracao', 'promessa', 'pergunta', 'sem_relacao']);
 
 export interface DepsResposta {
-  extrator?: (corpo: string) => Promise<ExtracaoDeclarada | null>;
-  resolverDkim?: ResolverDns;
   // Data de referencia do parser deterministico (YYYY-MM-DD no fuso do
   // operador; teste injeta). Sem ela, hoje em America/Sao_Paulo.
   hoje?: () => string;
+  agora?: () => number; // relógio (teste injeta)
+  // Spec 0019 (T024): quem envia a resposta na conversa; ausente, o SMTP do env.
+  remetente?: Remetente | null;
+  extrator?: (corpo: string) => Promise<ExtracaoDeclarada | null>;
+  resolverDkim?: ResolverDns;
   // Caixa IMAP do sistema (spec 0017, RF27): casa cobranca de qualquer
   // workspace, so pelo Message-ID, e grava no workspace dono da cobranca.
   // Ausente: upload da sessao, que so casa as proprias cobrancas.
@@ -480,7 +498,7 @@ async function cobrancaDaResposta(
   store: LedgerStore,
   lido: EmlLido,
   global: boolean,
-): Promise<{ alvo: LedgerStore; cobranca: Cobranca | null; pedidoId: string } | { ambiguo: true } | null> {
+): Promise<RespostaAchada | { ambiguo: true } | null> {
   const cab = lido.cabecalho;
   const achadas = new Map<string, Cobranca>();
   const valorEntrada = new ValorStore(store.banco, store.workspace);
@@ -507,11 +525,11 @@ async function cobrancaDaResposta(
     if (cobrancaRef) {
       if (cobrancaRef.workspaceId !== solRef.workspaceId) return { ambiguo: true };
       if (!ligadas.some((l) => l.cobrancaId === cobrancaRef.id)) return { ambiguo: true };
-      return { alvo, cobranca: cobrancaRef, pedidoId: cobrancaRef.pedidoId };
+      return { alvo, cobranca: cobrancaRef, pedidoId: cobrancaRef.pedidoId, porReferencia: true };
     }
     const forte = await cargaForteNaSolicitacao(alvo, solRef, texto, ligadas);
     if (forte.destino === 'aplicar') {
-      return { alvo, cobranca: forte.cobranca, pedidoId: forte.pedidoId };
+      return { alvo, cobranca: forte.cobranca, pedidoId: forte.pedidoId, porReferencia: false };
     }
     // So a referencia da viagem, chave fora do recorte, multiplas chaves ou
     // cobranca divergente: ambiguidade por desenho (RF35), revisao decide.
@@ -519,29 +537,72 @@ async function cobrancaDaResposta(
   }
   if (cobrancaRef) {
     const alvo = cobrancaRef.workspaceId === store.workspace ? store : store.paraWorkspace(cobrancaRef.workspaceId);
-    return { alvo, cobranca: cobrancaRef, pedidoId: cobrancaRef.pedidoId };
+    return { alvo, cobranca: cobrancaRef, pedidoId: cobrancaRef.pedidoId, porReferencia: true };
   }
-  if (global) return null;
-
-  // Referencia textual da viagem sem thread: codigo so casa quando existe
-  // exatamente uma solicitacao aberta com ele no workspace. Mesmo assim a
-  // aplicacao exige a referencia forte por carga; sem ela, revisao.
-  const codigoViagem = RE_VIAGEM_REF.exec(texto)?.[1];
-  if (codigoViagem) {
-    const abertas = await valorEntrada.solicitacoesAbertasPorCodigoViagem(codigoViagem);
-    if (abertas.length > 1) return { ambiguo: true };
-    if (abertas.length === 1) {
-      const forte = await cargaForteNaSolicitacao(store, abertas[0]!, texto);
-      if (forte.destino === 'aplicar') {
-        return { alvo: store, cobranca: forte.cobranca, pedidoId: forte.pedidoId };
+  if (!global) {
+    // Referencia textual da viagem sem thread: codigo so casa quando existe
+    // exatamente uma solicitacao aberta com ele no workspace. Mesmo assim a
+    // aplicacao exige a referencia forte por carga; sem ela, revisao.
+    const codigoViagem = RE_VIAGEM_REF.exec(texto)?.[1];
+    if (codigoViagem) {
+      const abertas = await valorEntrada.solicitacoesAbertasPorCodigoViagem(codigoViagem);
+      if (abertas.length > 1) return { ambiguo: true };
+      if (abertas.length === 1) {
+        const forte = await cargaForteNaSolicitacao(store, abertas[0]!, texto);
+        if (forte.destino === 'aplicar') {
+          return { alvo: store, cobranca: forte.cobranca, pedidoId: forte.pedidoId, porReferencia: false };
+        }
+        return { ambiguo: true };
       }
-      return { ambiguo: true };
+    }
+    const chave = RE_CHAVE_44.exec(texto)?.[0];
+    if (chave && (await store.pedidoExiste(chave))) {
+      const cobranca = await store.cobrancaAbertaDoPedido(chave);
+      if (cobranca) return { alvo: store, cobranca, pedidoId: chave, porReferencia: false };
     }
   }
-  const chave = RE_CHAVE_44.exec(texto)?.[0];
-  if (!chave || !(await store.pedidoExiste(chave))) return null;
-  const cobranca = await store.cobrancaAbertaDoPedido(chave);
-  return cobranca ? { alvo: store, cobranca, pedidoId: chave } : null;
+  // Spec 0020, RF3: sem thread nem referencia forte, o espontaneo decide —
+  // vale na caixa global e na do workspace (a agenda confere o remetente).
+  return pedidoEspontaneo(store, lido, global);
+}
+
+interface RespostaAchada {
+  alvo: LedgerStore;
+  cobranca: Cobranca | null;
+  pedidoId: string;
+  porReferencia: boolean;
+  espontaneo?: true;
+}
+
+// Spec 0020, RF3: e-mail espontâneo, sem cobrança casada, de um endereço que
+// está na agenda da transportadora e que cita a chave ou o número da nota de
+// um pedido do mesmo workspace. Só vale quando aponta para um único pedido;
+// ambíguo volta ao fluxo genérico.
+async function pedidoEspontaneo(store: LedgerStore, lido: EmlLido, global: boolean): Promise<RespostaAchada | null> {
+  const email = enderecoDe(lido.cabecalho.remetente);
+  if (!email) return null;
+  const { chaves, numeros: notas } = notasCitadas(`${lido.cabecalho.assunto ?? ''}\n${lido.corpo}`);
+  if (chaves.size === 0 && notas.size === 0) return null;
+  let workspaces: string[];
+  if (global) {
+    workspaces = await store.workspacesComEmailDaTransportadora(email);
+  } else {
+    const contato = await store.contatoDaParte('transportadora', 'email');
+    workspaces = contato && enderecoDe(contato.destino) === email ? [store.workspace] : [];
+  }
+  const achados: Array<{ ws: string; pedidoId: string }> = [];
+  for (const ws of workspaces) {
+    const s = ws === store.workspace ? store : store.paraWorkspace(ws);
+    for (const p of await s.listarPedidos()) {
+      if (p.workspaceId !== ws) continue;
+      const nota = notaDaChave(p.pedidoId);
+      if (chaves.has(p.pedidoId) || (nota && notas.has(nota.numero))) achados.push({ ws, pedidoId: p.pedidoId });
+    }
+  }
+  if (achados.length !== 1) return null;
+  const { ws, pedidoId } = achados[0]!;
+  const alvo = ws === store.workspace ? store : store.paraWorkspace(ws);
+  return { alvo, cobranca: null, pedidoId, porReferencia: false, espontaneo: true };
 }
 
 // Devolve true quando o .eml e resposta de cobranca nossa (claim gravado ou
@@ -565,13 +626,21 @@ export async function processarRespostaEml(
     });
     return true;
   }
+  // Espontânea automática não é nossa: volta ao fluxo genérico.
+  if (cab.automatica && achada.espontaneo === true) return false;
   // Daqui em diante tudo grava no workspace dono da cobranca.
-  const { alvo: store, cobranca, pedidoId } = achada;
+  const { alvo: store, cobranca, pedidoId, porReferencia } = achada;
+  const espontaneo = achada.espontaneo === true;
 
   // RF2: recebimento, satisfacao da coleta e resolucao da excecao sao tres
   // registros separados. Toda resposta casada grava resposta_cobranca — a
   // chegada dos bytes nao fecha a cobranca nem infere nada dela.
   const emlHash = createHash('sha256').update(raw).digest('hex');
+  // Idempotencia por conteudo: os mesmos bytes ja processados para este
+  // pedido nao gravam nada de novo — o recebimento ja esta no ledger. Sem
+  // isso a segunda passagem do mesmo .eml casaria pela chave citada mesmo
+  // depois da cobranca fechada e criaria um segundo claim.
+  if (await store.respostaEmlProcessada(pedidoId, emlHash)) return true;
   await store.guardarEvidencia(emlHash, 'eml', raw);
   const resposta = async (classe: ClasseResposta, extra: Record<string, unknown> = {}): Promise<void> => {
     const ev = await store.append(pedidoId, 'resposta_cobranca', {
@@ -601,10 +670,11 @@ export async function processarRespostaEml(
 
   // Spec 0032, RF6: a resposta que cita outra nota (chave de 44 digitos
   // diferente ou numero de NF diverso) fala de outra carga — registra e
-  // vai para revisao sem tocar em cobranca, compromisso nem campo.
+  // vai para revisao sem tocar em cobranca, compromisso nem campo (mesmo
+  // motivo da 0019: cita_outra_nota).
   if (citaOutraNota(lido.corpo, pedidoId)) {
-    await resposta('pergunta_sem_informacao', { deteccao: 'referencia_ambigua' });
-    await store.enfileirarRevisao('imap', 'referencia_ambigua', {
+    await resposta('pergunta_sem_informacao', { deteccao: 'cita_outra_nota' });
+    await store.enfileirarRevisao('imap', 'cita_outra_nota', {
       pedidoId,
       docTipo: 'status_declarado',
       fonte: 'email_transportadora',
@@ -630,26 +700,67 @@ export async function processarRespostaEml(
     ...(cobranca ? { cobrancaId: cobranca.id } : {}),
     ...(extraido?.leitura ? { leitura: extraido.leitura } : {}),
   };
+  const doc: DocData = {
+    fonte: 'email_transportadora',
+    docTipo: 'status_declarado',
+    pedidoId,
+    campos: extraido?.campos ?? {},
+    dados,
+    confianca,
+  };
 
   // Spec 0032, RF6 (origem Gui): deteccao deterministica de alerta
   // (avaria, sinistro, recusa) e de pedido de compromisso (multa,
-  // reembolso, prazo). Escalam na hora, em qualquer caminho — inclusive
-  // quando a extracao nao leu: registra o recebimento com a deteccao e
-  // abre revisao, sem destino automatico.
+  // reembolso, prazo) — a mesma funcao que a spec 0019 usava como
+  // classificarResposta, hoje exportada com o nome Gui.
   const deteccao = classificarRespostaGui({
     texto: lido.corpo,
     automatica: cab.automatica,
     leitura: leituraParser,
     extraido: extraido?.campos,
   });
+
+  // Spec 0019 (RF5, RF7, RF8): confianca composta pelos cinco sinais, antes
+  // de decidir entre gravar e revisar. O evento resposta_classificada leva
+  // a taxonomia Gui (a escada e a promessa do caso leem daqui); o
+  // resposta_cobranca do recebimento segue na taxonomia compartilhada.
+  const conf = avaliarConfianca({
+    dkim: dkim.resultado === 'pass',
+    conversa: porReferencia,
+    // No espontâneo o remetente já foi conferido contra a agenda.
+    remetente: espontaneo || (!!cobranca?.destinatario && enderecoDe(cab.remetente) === enderecoDe(cobranca.destinatario)),
+    schema: !!extraido && Object.keys(doc.campos).length > 0,
+    concordancia: concordam(leituraParser.campos, doc.campos),
+  });
+  const agoraMs = deps.agora?.() ?? Date.now();
+  const prometidoAte = deteccao.classe === 'promessa_com_prazo' ? prazoPrometido(leituraParser.horaPrometida, agoraMs) : undefined;
+  const lida = await store.append(pedidoId, 'resposta_classificada', {
+    ...(cobranca?.casoId ? { casoId: cobranca.casoId } : {}),
+    ...(cobranca ? { cobrancaId: cobranca.id } : {}),
+    canal: 'email',
+    classe: deteccao.classe,
+    motivo: deteccao.motivo,
+    emlHash,
+    sinais: NOMES_SINAIS.filter((s) => conf.sinais[s]),
+    forte: conf.forte,
+    ...(prometidoAte ? { prometidoAte } : {}),
+    ...(espontaneo ? { espontaneo: true } : {}),
+  });
+  canal.evento(lida, store.workspace);
+  const acordar = () => avisarOperador({ workspaceId: store.workspace, pedidoId, revisaoId: 0, fonte: 'email_transportadora' });
+
+  // Escalada na hora, em qualquer caminho — inclusive quando a extracao
+  // nao leu: registra o recebimento com a deteccao e abre revisao, sem
+  // destino automatico (spec 0032, RF6; motivo escalado_<classe> da 0019).
   if (CLASSES_QUE_ESCALAM.has(deteccao.classe)) {
     await resposta('pergunta_sem_informacao', { deteccao: deteccao.classe });
-    const revisaoId = await store.enfileirarRevisao('imap', deteccao.classe === 'alerta' ? 'alerta_transportadora' : 'pedido_compromisso_transportadora', {
+    emitirExcecao({ workspaceId: store.workspace, pedidoId, motivo: deteccao.classe, ...(cobranca?.casoId ? { casoId: cobranca.casoId } : {}) });
+    const revisaoId = await store.enfileirarRevisao('imap', `escalado_${deteccao.classe}`, {
       pedidoId,
       docTipo: 'status_declarado',
       fonte: 'email_transportadora',
-      campos: extraido?.campos ?? {},
-      dados: { ...dados, deteccao: deteccao.classe },
+      campos: doc.campos,
+      dados: { ...doc.dados, deteccao: deteccao.classe },
       confianca,
     });
     avisarOperador({ workspaceId: store.workspace, pedidoId, revisaoId, fonte: 'email_transportadora' });
@@ -659,6 +770,8 @@ export async function processarRespostaEml(
   // Sem leitura da extracao nao ha classe confiavel: e diferente de
   // resposta inutil, que a extracao conseguiu ler e nao achou nada. O
   // recebimento fica registrado e o analista decide pelo .eml guardado.
+  // Fica antes dos exits de classe (sem_conteudo/pergunta): sem a leitura
+  // da extracao essas classes nao sao confiaveis — a revisao decide.
   if (extraido === null) {
     await resposta('pergunta_sem_informacao', { dkim: dkim.resultado });
     await store.enfileirarRevisao('imap', dkim.resultado !== 'pass' ? 'dkim_nao_verificado' : 'extracao_indisponivel', {
@@ -669,6 +782,21 @@ export async function processarRespostaEml(
       dados,
       confianca,
     });
+    return true;
+  }
+
+  // Spec 0019 (T030): resposta sem conteúdo não tem o que revisar; o
+  // operador acorda e decide. Pergunta da transportadora (T024): resposta
+  // na mesma conversa. Promessa com prazo segue para o destino da
+  // classificacao compartilhada, que cria o compromisso (RF4 da 0019) —
+  // e o prometidoAte do evento ja alimenta a promessa do fluxo (T030).
+  if (deteccao.classe === 'sem_conteudo') {
+    acordar();
+    return true;
+  }
+  if (deteccao.classe === 'pergunta') {
+    await responderNaConversa(store, canal, deps, { pedidoId, cobranca, lido }).catch(() => undefined);
+    acordar();
     return true;
   }
 
@@ -692,7 +820,10 @@ export async function processarRespostaEml(
     case 'registrar':
       // Inutil para a coleta (pergunta, fora do assunto, promessa sem
       // prazo valido): recebimento fica, cobranca e escada nao mudam (RF3).
+      // Quando a deteccao Gui viu promessa, o operador ainda acorda para
+      // decidir esperar ou cobrar de novo (spec 0019, T030).
       await resposta(classe, { dkim: dkim.resultado });
+      if (deteccao.classe === 'promessa_com_prazo') acordar();
       return true;
     case 'compromisso': {
       // RF4: promessa com prazo valido e canal autenticado vira compromisso
@@ -758,27 +889,29 @@ export async function processarRespostaEml(
         });
         return true;
       }
-      // Confianca composta (spec 0032, origem Gui): calculada fora da IA —
-      // forte so quando os cinco sinais estao presentes. Vai para dados da
-      // declaracao e alimenta o resumo do operador.
-      const confiancaComposta = avaliarConfianca({
-        dkim: dkim.resultado === 'pass',
-        conversa: cobranca !== null,
-        remetente: cobranca?.destinatario !== undefined && enderecoDe(cab.remetente) !== null && enderecoDe(cab.remetente) === enderecoDe(cobranca?.destinatario),
-        schema: true, // o destino satisfacao ja exige extracao com campo
-        concordancia: true, // corroboracao acima barrou divergencia e vazio
-      });
       // Declaracao aceita direto: claim no pipeline e a satisfacao fecha a
       // cobranca; sem cobranca casada (chave-44 sem aberta) so o doc vale.
+      // A confianca composta ja foi calculada acima (conf) com os cinco
+      // sinais — forte, ela tambem vira sinal para o fluxo do caso, como a
+      // aprovacao humana faria (spec 0019, RF8).
       await resposta(classe, { dkim: dkim.resultado });
-      await processarDoc(store, canal, {
+      const gravados = await processarDoc(store, canal, {
         fonte: 'email_transportadora',
         docTipo: 'status_declarado',
         pedidoId,
         campos: corroboracao.promovidos,
-        dados: { ...dados, confiancaComposta: confiancaComposta.forte ? 'forte' : 'fraca', corroboracao: corroboracao.porCampo },
-        confianca,
+        dados: { ...dados, confiancaComposta: conf.forte ? 'forte' : 'fraca', corroboracao: corroboracao.porCampo, deteccao: deteccao.classe },
+        confianca: conf.forte ? Math.max(confianca, 0.95) : confianca,
       });
+      if (conf.forte) {
+        const declarada = gravados.eventos.find((e) => e.tipo === 'status_declarado');
+        if (declarada?.seq !== undefined) {
+          // Sem item de revisão: o sinal usa o seq da declaração, negativo,
+          // para não colidir com id de revisão no índice único.
+          await store.registrarSinalOperador(pedidoId, -declarada.seq, 'email_transportadora', declarada.seq);
+          avisarOperador({ workspaceId: store.workspace, pedidoId, revisaoId: -declarada.seq, fonte: 'email_transportadora' });
+        }
+      }
       if (cobranca) await satisfazerCobranca(store, canal, cobranca);
       return true;
     }
@@ -1028,7 +1161,12 @@ function cobrancaIdDoDados(dados: Record<string, unknown> | undefined): number |
 // --- Operador (spec 0017, RF18; T727) ---
 
 // Fontes do operador: canal sem assinatura, sempre pela revisao.
-const FONTES_OPERADOR: ReadonlySet<string> = new Set(['whatsapp_transportadora', 'ligacao_transportadora']);
+const FONTES_OPERADOR: ReadonlySet<string> = new Set([
+  'whatsapp_transportadora',
+  'ligacao_transportadora',
+  'portal_transportadora',
+  'sms_transportadora',
+]);
 
 export const ORIGEM_REVISAO_OPERADOR = 'operador';
 
@@ -1080,8 +1218,15 @@ export type { AvisoOperador } from './sinais-operador.js';
 // declaracao do caso e decide conferida/diverge — a divergencia nunca
 // fica so no evento: abre revisao e sinaliza o operador.
 
-// Fontes que declaram status da transportadora nesta base.
-const FONTES_DECLARADORA: ReadonlySet<string> = new Set(['email_transportadora', 'whatsapp_transportadora', 'ligacao_transportadora']);
+// Fontes que declaram status da transportadora nesta base (a coleta do
+// portal, frente D, tambem e declaracao do entregador).
+const FONTES_DECLARADORA: ReadonlySet<string> = new Set([
+  'email_transportadora',
+  'whatsapp_transportadora',
+  'ligacao_transportadora',
+  'portal_transportadora',
+  'sms_transportadora',
+]);
 
 const RE_MARCA_COMPROVANTE = /comprovante|canhoto|recebimento|recebid|\bpod\b|entrega/i;
 const RE_CHAVE_NO_NOME = /(?<!\d)(\d{44})(?!\d)/;
@@ -1107,12 +1252,6 @@ export function mimeDeArquivo(nome: string, buf: Buffer): MimeComprovante | null
   if (ext === 'gif' || (cab[0] === 0x47 && cab[1] === 0x49 && cab[2] === 0x46)) return 'image/gif';
   if (ext === 'webp' || (cab.toString('latin1', 0, 4) === 'RIFF' && cab.toString('latin1', 8, 12) === 'WEBP')) return 'image/webp';
   return null;
-}
-
-// Serie e numero da nota pela chave de 44 digitos.
-function notaDaChave(chave: string): { serie: string; numero: string } | null {
-  if (!/^\d{44}$/.test(chave)) return null;
-  return { serie: String(Number(chave.slice(22, 25))), numero: String(Number(chave.slice(25, 34))) };
 }
 
 // O pedido do comprovante vem do nome do arquivo: a chave de 44 digitos de
@@ -1209,11 +1348,11 @@ export function conferirEntrega(
   return { resultado: divergencias.length > 0 ? 'diverge' : 'conferida', divergencias };
 }
 
-// Deps da visao: a porta OpenAI (falsa do teste ou real do env), o modelo e
-// a permissao executavel por workspace. Sem porta a leitura nem tenta;
+// Deps da visao: a porta composta (falsa do teste ou real do env), o modelo
+// e a permissao executavel por workspace. Sem porta a leitura nem tenta;
 // sem permitir verdadeiro, idem. agora alimenta o apagar_em da evidencia.
 export interface DepsVisao {
-  porta?: PortaMensagensOpenAI | null;
+  porta?: PortaMensagensClaude | null;
   modelo?: string;
   agora?: () => number;
   // Politica executavel por workspace so para esta finalidade: relida a
@@ -1228,15 +1367,16 @@ export async function permissaoVisaoNoWorkspace(store: LedgerStore): Promise<boo
   return !!v && typeof v === 'object' && (v as { visaoComprovante?: unknown }).visaoComprovante === true;
 }
 
-// Default do env: a porta e a OpenAI central (LLM_*); sem chave a visao
-// fica desligada e tudo segue o caminho atual. Sem fallback entre
-// provedores (RF7). A permissao continua vindo do store por workspace —
-// o env nunca a concede.
+// Default do env: a porta e a composicao dos provedores com chave (spec
+// 0022; ANTHROPIC_API_KEY e OPENAI_API_KEY entram na ordem
+// OPERADOR_LLM_ORDEM). Sem nenhuma a visao fica desligada e tudo segue o
+// caminho atual. O modelo reportado e o do provedor primario. A permissao
+// continua vindo do store por workspace — o env nunca a concede.
 export function visaoDoEnv(env: Record<string, string | undefined> = process.env): DepsVisao {
-  const cfg = llmConfigDoEnv(env);
+  const entradas = entradasLLMDoEnv(env, 'extracao');
   return {
-    porta: cfg ? portaOpenAI(cfg) : null,
-    modelo: cfg?.modelo,
+    porta: entradas.length ? portaComFallback(entradas) : null,
+    modelo: entradas[0]?.modelo ?? env['OPERADOR_MODELO_EXTRACAO']?.trim() ?? MODELO_EXTRACAO_PADRAO,
   };
 }
 
@@ -1371,14 +1511,16 @@ export async function conferirComprovante(
   const inseridos = novos.length > 0 ? await store.appendVarios(pedidoId, novos) : [];
   for (const ev of inseridos) canal.evento(ev, store.workspace);
 
-  // Divergencia e inconclusiva nunca ficam so no evento: abrem revisao e
-  // sinalizam o operador (o mesmo par do sinal de declaracao da spec 0017).
+  // Divergencia e inconclusiva nunca ficam so no evento: abrem revisao,
+  // escalam para o analista e sinalizam o operador (o mesmo par do sinal
+  // de declaracao da spec 0017 mais a excecao do resumo da 0020).
   let revisaoId: number | null = null;
   if ((conferencia?.resultado === 'diverge' || conferencia?.resultado === 'inconclusiva') && caso && declaracao) {
     const pd = declaracao.payload as { fonte?: unknown; campos?: unknown };
+    const motivo = conferencia.resultado === 'diverge' ? 'documento_diverge' : 'leitura_inconclusiva';
     revisaoId = await store.enfileirarRevisao(
       'comprovante',
-      conferencia.resultado === 'diverge' ? 'documento_diverge' : 'leitura_inconclusiva',
+      motivo,
       {
         pedidoId,
         casoId: caso.id,
@@ -1396,6 +1538,7 @@ export async function conferirComprovante(
         declaracao: { seq: declaracao.seq ?? 0, fonte: typeof pd.fonte === 'string' ? pd.fonte : null, campos: pd.campos ?? {} },
       },
     );
+    emitirExcecao({ workspaceId: store.workspace, pedidoId, casoId: caso.id, motivo });
     avisarOperador({ workspaceId: store.workspace, pedidoId, revisaoId, fonte: 'comprovante' });
   }
   return { desfecho: 'escrito', pedidoId, eventos: inseridos, revisaoId };
@@ -1493,10 +1636,10 @@ export interface OpcoesIngest {
   // Chamado antes de cada PDF: a extracao usa LLM externo com cota.
   antesDoPdf?: () => void;
   // Spec 0032 (RF3): visao do comprovante. Sem a opcao, resolve do env
-  // (LLM_*); null desliga a visao — comprovante identificado vira revisao
-  // visao_desligada em vez de cair no caminho textual. A permissao por
-  // workspace vem de `permitirVisao` ou do operador_workspace_config; sem
-  // as duas, a leitura nao acontece.
+  // (composicao de provedores, spec 0022); null desliga a visao —
+  // comprovante identificado vira revisao visao_desligada em vez de cair
+  // no caminho textual. A permissao por workspace vem de `permitirVisao`
+  // ou do operador_workspace_config; sem as duas, a leitura nao acontece.
   visao?: DepsVisao | null;
   permitirVisao?: (workspace: string) => Promise<boolean>;
 }
@@ -1735,3 +1878,75 @@ export async function ingerir(
 }
 
 export { ErroParser };
+
+// Prazo prometido pela transportadora (spec 0019, T030): a hora citada hoje
+// em São Paulo (amanhã, se já passou); sem hora, duas horas a partir de agora.
+export function prazoPrometido(hora: string | undefined, agoraMs: number): string {
+  if (!hora) return new Date(agoraMs + 2 * 3_600_000).toISOString();
+  const dia = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date(agoraMs));
+  let ms = Date.parse(`${dia}T${hora}:00-03:00`);
+  if (!Number.isFinite(ms)) return new Date(agoraMs + 2 * 3_600_000).toISOString();
+  if (ms <= agoraMs) ms += 86_400_000;
+  return new Date(ms).toISOString();
+}
+
+// Identificação da nota pela chave de 44 dígitos: série e número.
+export function notaDaChave(chave: string): { serie: string; numero: string } | null {
+  if (!/^\d{44}$/.test(chave)) return null;
+  return { serie: String(Number(chave.slice(22, 25))), numero: String(Number(chave.slice(25, 34))) };
+}
+
+// Resposta na mesma conversa (spec 0019, T024): quando a transportadora
+// pergunta, o operador responde com a identificação da nota e repete a
+// pergunta do status. Texto fixo, passado pelo filtro de compromisso, nunca
+// com dado de terceiro. Sem SMTP, nada sai e a decisão fica registrada.
+async function responderNaConversa(
+  store: LedgerStore,
+  canal: CanalSSE,
+  deps: DepsResposta,
+  ctx: { pedidoId: string; cobranca: Cobranca | null; lido: EmlLido },
+): Promise<void> {
+  const cab = ctx.lido.cabecalho;
+  const nota = notaDaChave(ctx.pedidoId);
+  const corpo = [
+    'Olá,',
+    '',
+    'Seguem os dados para identificar a carga:',
+    ...(nota ? [`- Nota fiscal nº ${nota.numero}, série ${nota.serie}`] : []),
+    `- Chave de acesso: ${ctx.pedidoId}`,
+    '',
+    'Pode nos informar o status atual da entrega e a data prevista?',
+    '',
+    'Obrigado.',
+    'Forseti (mensagem automática)',
+  ].join('\n');
+  const filtro = filtrarCompromisso(corpo);
+  const smtp = smtpConfigDoEnv();
+  const remetente = deps.remetente !== undefined ? deps.remetente : smtp ? criarRemetente(smtp) : null;
+  const para = cab.remetente;
+  let enviado = false;
+  if (filtro.ok && remetente && para && cab.messageId) {
+    const dominio = (smtp?.from.match(/@([^>\s]+)/)?.[1] ?? 'forseti.local').trim();
+    await remetente.enviar({
+      para,
+      assunto: cab.assunto?.startsWith('Re:') ? cab.assunto : `Re: ${cab.assunto ?? 'Status de entrega'}`,
+      corpo,
+      messageId: `<resposta-${Date.now()}@${dominio}>`,
+      de: smtp?.from ?? '',
+      inReplyTo: cab.messageId,
+      references: [...cab.references, cab.messageId],
+    });
+    enviado = true;
+  }
+  const ev = await store.append(ctx.pedidoId, 'operador_decidiu', {
+    ...(ctx.cobranca?.casoId ? { casoId: ctx.cobranca.casoId } : {}),
+    acao: 'responder',
+    canal: 'email',
+    motivo: enviado ? 'respondeu_pergunta' : 'resposta_nao_enviada',
+    racional: enviado
+      ? 'A transportadora perguntou na conversa; respondi com a identificação da nota e repeti o pedido de status.'
+      : 'A transportadora perguntou na conversa, mas a resposta não saiu (sem SMTP ou sem endereço).',
+  });
+  canal.evento(ev, store.workspace);
+}
+

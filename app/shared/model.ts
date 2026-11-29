@@ -21,7 +21,9 @@ export type FonteDocumento =
   | 'manual'
   | 'email_transportadora'
   | 'whatsapp_transportadora'
-  | 'ligacao_transportadora';
+  | 'ligacao_transportadora'
+  | 'portal_transportadora'
+  | 'sms_transportadora';
 
 export type TipoEvento =
   | 'nfe'
@@ -72,15 +74,18 @@ export type TipoEvento =
   | 'cobranca_cancelada'
   | 'retorno_vencido'
   | 'caso_recorrencia'
-  // Integracao Gui (spec 0032): leitura de comprovante por visao, confronto
-  // com a declaracao e decisao registrada do fluxo (RF3, RF6). Mesma regra
-  // de sigilo do operador: so ids, codigos e hashes no payload.
-  // comprovante_revisado e o veredito humano sobre o item de revisao do
-  // comprovante: registra a decisao com o hash da evidencia — nunca
-  // promove leitura ausente nem fecha a entrega como validada.
+  // Operador autonomo e integracao Gui (specs 0019/0021 dela, 0032 daqui):
+  // decisao registrada do fluxo, classe lida da resposta da transportadora
+  // e leitura de comprovante por visao com confronto da declaracao
+  // (RF3, RF6). Mesma regra de sigilo do operador: so ids, codigos e
+  // hashes no payload. comprovante_revisado e o veredito humano sobre o
+  // item de revisao do comprovante: registra a decisao com o hash da
+  // evidencia — nunca promove leitura ausente nem fecha a entrega como
+  // validada.
   | 'documento_lido'
   | 'entrega_conferida'
   | 'operador_decidiu'
+  | 'resposta_classificada'
   | 'comprovante_revisado'
   // Valor operacional (spec 0020): decisoes, ciencia/conclusao de acoes e
   // evidencia documental entram na trilha append-only do caso.
@@ -125,10 +130,12 @@ export const TIPOS_OPERADOR = [
   'cobranca_respondida',
   'cobranca_cancelada',
   'retorno_vencido',
-  // Integracao Gui (spec 0032): so ids, chaves e hashes circulam (RF25).
+  // Operador autonomo e integracao Gui (specs 0019/0021 dela, 0032 daqui):
+  // so ids, chaves e hashes circulam (RF25).
   'documento_lido',
   'entrega_conferida',
   'operador_decidiu',
+  'resposta_classificada',
   'comprovante_revisado',
 ] as const satisfies readonly TipoEvento[];
 
@@ -148,6 +155,8 @@ export const FONTES_DOCUMENTO = [
   'email_transportadora',
   'whatsapp_transportadora',
   'ligacao_transportadora',
+  'portal_transportadora',
+  'sms_transportadora',
 ] as const satisfies readonly FonteDocumento[];
 
 // Campos que a camada vigia entre fontes (RF10). Ausente = a fonte nao declara.
@@ -390,10 +399,12 @@ export interface Tarefa {
 }
 
 // Canais que a agenda de contatos aceita; a Nvoip entrega nos tres
-// primeiros, 'webhook' sai por POST direto na URL do destino (spec 0012).
-export type CanalContato = 'whatsapp' | 'sms' | 'ligacao' | 'email' | 'webhook';
+// primeiros, 'webhook' sai por POST direto na URL do destino (spec 0012),
+// 'portal' guarda a URL do portal da transportadora para o agente de
+// navegador (spec 0021).
+export type CanalContato = 'whatsapp' | 'sms' | 'ligacao' | 'email' | 'webhook' | 'portal';
 
-export const CANAIS_CONTATO = ['whatsapp', 'sms', 'ligacao', 'email', 'webhook'] as const;
+export const CANAIS_CONTATO = ['whatsapp', 'sms', 'ligacao', 'email', 'webhook', 'portal'] as const;
 
 // Contato de uma parte num workspace (spec 0007, RF7). fonte: 'manual' (PUT),
 // 'documento' (bootstrap por fone de NF-e/CT-e) ou 'seed' (ficticio da demo).

@@ -70,9 +70,15 @@ const inHead = (p) => headFiles !== null && headFiles.includes(p);
   )].sort();
   const errs = [];
   const numbers = specDirs.map((d) => d.slice(0, 4));
-  const dupes = numbers.filter((n, i) => numbers.indexOf(n) !== i);
-  if (dupes.length) errs.push(`número(s) duplicado(s): ${[...new Set(dupes)].join(', ')}`);
   const index = existsSync(join(ROOT, 'specs/README.md')) ? read('specs/README.md') : '';
+  // As linhagens 0019-0026 (operação e operador autônomo) se numeraram em
+  // paralelo antes da consolidação; a colisão é deliberada e documentada no
+  // índice. Duplicata fora da lista continua erro.
+  const marcador = index.match(/<!--\s*colisoes-deliberadas-numeracao:\s*([0-9\s]+?)\s*-->/);
+  const permitidas = new Set(marcador ? marcador[1].trim().split(/\s+/) : []);
+  const dupes = numbers.filter((n, i) => numbers.indexOf(n) !== i);
+  const indevidas = [...new Set(dupes)].filter((n) => !permitidas.has(n));
+  if (indevidas.length) errs.push(`número(s) duplicado(s): ${indevidas.join(', ')}`);
   for (const d of specDirs) {
     if (!present.includes(`specs/${d}/spec.md`)) errs.push(`${d}: falta spec.md`);
     if (!new RegExp(`\\((?:\\./)?(?:specs/)?${d}/`).test(index))

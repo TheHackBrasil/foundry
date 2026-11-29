@@ -687,3 +687,135 @@ frente, o harness de operações passa a ser a spec 0018
 (`specs/0018-harness-operador/`). Comentários de código, commits e as
 decisões D-063 a D-066 que citam "spec 0017" para o harness se referem
 a esta spec 0018.
+
+## Sessão 26: operador autônomo e proativo, specs 0019 e 0020 (28/11)
+
+D-068: integração da branch `feat/0019-operador-autonomo` na main (22
+commits, revisão do diff sem segredo nem dado pessoal, guard e
+prose-evals verdes, 698 testes do servidor e 276 da interface). Entram
+o operador autônomo por política com níveis 0 a 2 no backoffice
+(DF-13), a leitura da resposta em classes com confiança composta e
+gravação direta das fortes, a varredura proativa de previsão (DF-15),
+a memória por transportadora no contexto do decisor, o e-mail
+espontâneo pelo caminho da resposta (DF-16), as ferramentas do
+operador no Assistente IA (DF-17), os avisos e o resumo diário ao
+analista (DF-18), o painel "Operador hoje" na Operação e a bancada com
+gabarito e gate de 70% e 5% (DF-19). A bancada achou e a entrega
+corrigiu o bug da resposta que cita outra nota (DF-14); a conferência
+de acessibilidade achou e corrigiu o alvo de 44px do "Abrir caso"
+(DF-21). O WhatsApp segue fora por depender do app da Meta (DF-20).
+Pendente fora do repo: trocar `OPERADOR_VERSAO` para `prod-2` na
+Railway, porque o passo do fluxo mudou e a versão antiga não retoma
+fluxos novos.
+
+## Sessão 27: operador openbot, spec 0021 (28/11)
+
+D-069: integração da branch `feat/0021-operador-openbot` na main (9
+commits, revisão do diff sem segredo nem dado pessoal, guard e
+prose-evals verdes, 849 testes do servidor e 290 da interface, 367 do
+operador). O operador ganha um portal do navegador como canal
+(playwright-core sobre o Chrome do host, allowlist e fail-closed,
+DF-22 e DF-23), visão nos comprovantes com conferência cruzada contra
+a declaração (`documento_lido` + `entrega_conferida`, divergência à
+Revisão, DF-25), memória semântica por transportadora e sugestões de
+política que o analista aprova no backoffice (DF-24), webhooks de
+entrada de SMS e portal com token por workspace (DF-28), voz mais
+conversada com URA, caixa postal e sinais determinísticos de fim de
+chamada (DF-27), ferramentas novas do operador no Assistente IA, o
+narrador da decisão na linha do tempo, notificações do navegador e o
+custo por resolução no painel. A bancada com 9 cenários passou no gate
+(83,3% de resolução sem humano, 0% errada, R$ 1,03 por caso; `atraso_cascata`
+escalou e a melhoria ficou no item 56). Duas falhas conhecidas fora do
+repo: confirmar na Retell os formatos de `call_analyzed` e
+`general_tools`, e credenciais de portais reais na Railway.
+WhatsApp segue fora por depender do app da Meta.
+
+## Sessão 28: landing da Forseti (29/11)
+
+D-070: `lp/` passa a usar a landing editorial do produto e oferece a
+página Sobre nós com o registro público da The Foundry. O Railway serve
+uma cópia estática em `/landing/` e o botão abre a aplicação já publicada
+na raiz. A fronteira e o roteiro de verificação estão na [spec 0023](specs/0023-landing-forseti/spec.md).
+
+## Sessão 29: whatsapp pela Cloud API da Meta (29/11)
+
+D-071: o degrau WhatsApp sai do papel com a Cloud API da Meta e o número
+de teste que ela fornece por app (sem verificação de empresa, cobre a
+demo; a produção com número próprio continua pedindo a verificação que
+motivou "WhatsApp segue fora" na Sessão 27). O adaptador
+`criarCanalWhatsappCloud` aplica a regra de janela do fornecedor de forma
+honesta: texto livre dentro da janela de 24h, e fora dela o erro 131047
+troca para o template `forseti_contato` com o mesmo texto em {{1}}:
+o analista aprova um texto e é esse texto que chega. O webhook
+`/api/operador/webhooks/whatsapp` atende o GET de verificação da Meta e
+o POST assinado por X-Hub-Signature-256 (META_WA_APP_SECRET), deduplica
+pelo wamid e despeja a mensagem no caminho do SMS inbound
+(`efeitoRespostaFone` parametrizado pela via: canal whatsapp, fonte
+whatsapp_transportadora, origem whatsapp). A workspace da mensagem se
+resolve pela agenda entre as candidatas de META_WA_WORKSPACE. Statuses
+de entrega e mídia ficam fora (respondem 200/202 sem efeito). Ficou
+registrado em [spec 0024](specs/0024-whatsapp-cloud-api/spec.md).
+
+D-072: o WhatsApp ganha um segundo motor por env: `WA_BAILEYS=1` sobe
+uma sessão pareada pelo protocolo do WhatsApp Web
+(`@whiskeysockets/baileys`), porque a conta de teste da Meta veio
+travada com BUSINESS_VERIFICATION_NEEDED (erro 131031, verificação de
+empresa exigida até para o número de teste) e o usuário não tem chip
+secundário nem eSIM. O adaptador repete as fronteiras da 0024 (política,
+roteiro aprovado, mesmo textoWhatsapp) e troca só o transporte: texto
+livre a qualquer destinatário, sem janela nem template. A sessão
+(creds + keys do Signal, serializadas com BufferJSON) vive em
+operador_config e sobrevive ao redeploy da Railway; o pareamento sai
+por código de 8 caracteres (WA_BAILEYS_NUMERO) ou QR no log, e o
+`loggedOut` limpa a linha e pede pareamento novo. O inbound chega pelo
+próprio socket (`messages.upsert`), passa pelo mesmo
+`efeitoRespostaFone`/dedupe da via whatsapp e sabe distinguir o eco do
+próprio envio da resposta na conversa consigo mesmo (número pareado =
+destinatário). Declarado na spec e no .env.example: protocolo não
+oficial, número sujeito a ban, dedicar um número; quando a verificação
+da Meta aprovar, o degrau volta à 0024 sem mexer no fluxo. Registrado em
+[spec 0025](specs/0025-whatsapp-baileys/spec.md).
+
+D-073: o WhatsApp ganha um terceiro motor por env: `TWILIO_*`
+configurado sobe o adaptador do sandbox da Twilio e vence os demais
+drivers. Motivo: a verificação da Meta continua pendente (D-072) e o
+pareamento da 0025 funcionou uma vez e foi revogado: a Meta detectou
+o cliente não-oficial na conta recém-criada e passou a recusar novos
+links. O sandbox da Twilio usa um número compartilhado já verificado
+pela Meta: é o único caminho oficial que funciona sem verificação de
+empresa, cobrindo a demo enquanto o CNPJ aprova. O destinatário dá
+opt-in com `join <código>` e a janela de 24h se abre com a última
+mensagem dele. O adaptador repete as fronteiras da 0024 (política,
+roteiro aprovado, mesmo textoWhatsapp) e o webhook assinado
+(X-Twilio-Signature, HMAC-SHA1 sobre a URL exata + params) entra no
+mesmo `efeitoWhatsapp`/dedupe da via whatsapp. Telnyx, a conta que já
+existia, tem API de WhatsApp mas é BSP oficial: exige a mesma
+verificação Meta, não resolve. Registrado em
+[spec 0026](specs/0026-whatsapp-twilio/spec.md).
+
+D-074: a consolidação das duas linhagens (`integra/gui-sobre-devin` com
+o núcleo essencial e os mandatos, `origin/main` com o operador
+autônomo, landing e WhatsApp) acontece em branch própria
+(`integra/main-consolidada`), sem reescrever nenhum dos dois lados.
+Quatro decisões estruturantes. Primeira: a numeração 0019 a 0026
+colide de forma deliberada, porque as linhagens se numeraram em
+paralelo; os diretórios se distinguem pelo slug, a nota no índice de
+specs documenta as duas linhas e o repo-guard passa a aceitar só as
+colisões ali listadas, mantendo erro para qualquer duplicata nova.
+Segunda: a spec 0033 não regride, ou seja, nada de apresentação
+temporizada nem auto-abertura; o PainelOperador é aposentado e suas
+partes vivas (card de recap, linha de notificações) viram ports
+manuais na PaginaOperacao, e a apresentação de insights abre só por
+botão na EntradaInsights. Terceira: o núcleo do operador vira união
+tipada, com os nomes canônicos da linha Gui (classificarRespostaGui,
+proporProximaAcao) convivendo com aliases da linha autônoma
+(classificarResposta, decidirProximaAcao), memória com as duas
+taxonomias de classe, emissão dos dois eventos de resposta
+(resposta_cobranca e resposta_classificada) e o retry determinístico
+de ligação rodando antes da decisão do agente; falhaDeRede segue a
+0032 (invalid_destination é dado errado, não falha de rede) e o teste
+que esperava o contrário foi corrigido. Quarta: harness em união, com
+a infraestrutura de roteiros/personas da linha autônoma restaurada e
+as duplicatas silenciosas do auto-merge removidas (MONTADORES com
+chave duplicada, visão em duas pilhas, eventosDoWorkspaceDesde em
+sobrecarga dupla).

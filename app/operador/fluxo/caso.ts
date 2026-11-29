@@ -23,19 +23,24 @@
 import { createHash } from 'node:crypto';
 import { DBOS, type WorkflowHandle } from '@dbos-inc/dbos-sdk';
 import { projetarCasos, projetarPlanosContato, type PlanoContatoProjetado } from '../../shared/casos.js';
-import type { Evento, Parte, TipoEvento } from '../../shared/model.js';
+import type { CamposObservados, Evento, FonteDocumento, Parte, TipoEvento } from '../../shared/model.js';
 import type { ContatoDaAgenda } from '../../server/store.js';
 import { hashRoteiro, montarRoteiro, serializarRoteiro } from '../roteiro.js';
+import { CANAIS_DECISAO, type CanalDecisao, type ContextoDecisao, type ResultadoDecisao } from '../agente/decisor.js';
+import { contemEmail, contemTelefone } from '../evidencia.js';
 import {
   avaliarPolitica,
   CANAIS_COM_APROVACAO,
   normalizarTelefoneE164,
+  preferenciaDeTransportadora,
+  saiSozinho,
   workspaceNaLista,
   type CanalOperador,
   type ConfigPolitica,
   type ContadoresPolitica,
   type EstadoKillSwitch,
   type JanelaPolitica,
+  type PreferenciasTransportadora,
 } from '../politica.js';
 import {
   CANAIS_ESCADA,
@@ -92,6 +97,11 @@ export interface EstadoCasoFluxo {
   // Fim do contato do degrau (na ligacao, fim da chamada). null: ainda nao
   // terminou. Ausente: vale o instante do aceite.
   fimContatoMs?: number | null;
+  // Spec 0019: como a ligação do degrau terminou (motivo do fornecedor,
+  // ex.: 'invalid_destination', 'user_hangup'). Ausente fora da ligação.
+  resultadoContato?: string;
+  // Spec 0019 (T030): até quando a transportadora prometeu retornar.
+  promessaAteMs?: number;
 }
 
 export interface PedidoEnvio {
@@ -106,8 +116,18 @@ export interface PedidoEnvio {
   hashRoteiro?: string;
 }
 
+// Leitura devolvida por um canal de consulta (spec 0021, portal): a resposta
+// chega junto do aceite, ja estruturada. So campos e referencias — nunca
+// texto cru nem bytes — para o resultado caber no checkpoint do passo.
+export interface LeituraCanal {
+  fonte: FonteDocumento; // 'portal_transportadora'
+  campos: CamposObservados;
+  dados?: Record<string, unknown>; // canal, urlPagina, evidenciaHash, capturaHash...
+  confianca: number;
+}
+
 export type RespostaEnvio =
-  | { status: 'aceito'; idExterno: string }
+  | { status: 'aceito'; idExterno: string; leitura?: LeituraCanal }
   | { status: 'recusado'; motivo: string };
 
 export type RespostaConsulta = { status: 'aceito'; idExterno: string } | { status: 'desconhecido' };
@@ -149,14 +169,27 @@ export interface PortasFluxo {
   guardarEvidencia(workspace: string, hash: string, tipo: string, conteudo: Buffer): Promise<void>;
   // Nome da empresa contratante dito no roteiro; null usa o padrao.
   nomeEmpresa?(workspace: string, pedidoId: string): Promise<string | null>;
-  // Preferencias aprovadas por workspace (spec 0032, RF2): mapa por chave
-  // de transportadora (transp:<id>, contato:<id>, pedido:<id> para pedido
-  // sem vinculo, '*' para todas). So reordena a escada dentro dos canais
-  // autorizados; nunca cria canal nem destino.
-  preferenciasTransportadora?(workspace: string): Promise<Record<string, { canalInicial?: string; janelaPreferida?: string }> | null>;
-  // Chave estavel da transportadora do pedido (mesma regra da memoria).
+  // Chave estavel da transportadora do pedido (mesma regra da memoria):
+  // transp:<id>, contato:<id> ou pedido:<id> sem vinculo.
   chaveTransportadora?(workspace: string, pedidoId: string): Promise<string | null>;
   agora(): number;
+  // Spec 0021: leitura de canal sem assinatura (portal) entra na fila de
+  // revisao com a mesma forma dos itens do operador; devolve o id do item.
+  declaracaoParaRevisao?(
+    workspace: string,
+    pedidoId: string,
+    item: { motivo: string; fonte: FonteDocumento; campos: CamposObservados; dados: Record<string, unknown>; confianca: number },
+  ): Promise<number>;
+  // Spec 0021 (T143) / spec 0032 (RF2): mapa de preferencias aprovadas por
+  // chave de transportadora (id e nome do contato, parte, '*'), relido como
+  // a lista de destinos; ausente, nao ha preferencia. So reordena a escada
+  // dentro dos canais autorizados; nunca cria canal nem destino.
+  preferenciasTransportadora?(workspace: string): Promise<PreferenciasTransportadora | null>;
+  // Spec 0019: decisão do agente no ponto de escolha. Ausente ou sem IA, o
+  // fluxo segue a escada da spec 0018 (RF13).
+  decidir?(ctx: ContextoDecisao): Promise<ResultadoDecisao>;
+  // Spec 0020 (RF2): memória da transportadora do workspace, sem texto.
+  historico?(workspace: string, parte: Parte): Promise<ContextoDecisao['historicoTransportadora']>;
 }
 
 // Revalidacao sob a trava, antes do efeito (RF11, invariante 2): o caso
@@ -195,6 +228,8 @@ export interface SnapshotPolitica {
   // Espera registrada antes de religar apos falha de rede (spec 0032, RF6).
   // Opcional por replay: fluxos iniciados antes do campo seguem no default.
   esperaReligarMin?: number;
+  // Spec 0019: ausente nos casos acionados antes dela (vale 0).
+  nivelAutonomia?: number;
 }
 
 export interface EntradaFluxoCaso {
@@ -240,6 +275,7 @@ export function snapshotPolitica(
     prazoWhatsappH: prazos.whatsappH,
     aprovacaoValidadeMin: prazos.aprovacaoValidadeMin,
     esperaReligarMin: esperaReligarMinDoSnapshot(prazos.esperaReligarMin),
+    ...(config.nivelAutonomia !== undefined ? { nivelAutonomia: config.nivelAutonomia } : {}),
   };
 }
 
@@ -256,7 +292,7 @@ export function chaveEfeito(fluxoId: string, degrau: CanalEscada, tentativa: num
 
 export type ResultadoEfeito =
   | { tipo: 'bloqueado'; motivos: string[] }
-  | { tipo: 'aceito'; chave: string; idExterno: string; instanteMs: number; consultado: boolean }
+  | { tipo: 'aceito'; chave: string; idExterno: string; instanteMs: number; consultado: boolean; leitura?: LeituraCanal }
   | { tipo: 'falhou'; chave: string; motivo: string }
   | { tipo: 'incerto'; chave: string; motivo: string };
 
@@ -265,7 +301,15 @@ export type FimFluxo = { motivo: string; degrau: DegrauEscada };
 export const TOPICO_ACORDAR = 'acordar';
 export const TOPICO_APROVACAO = 'aprovacao';
 const ESPERA_LONGA_S = 3600;
-export const NOME_FLUXO_CASO = 'fluxoCaso';
+// Spec 0019: teto de decisões do agente por fluxo; passou, o caso escala.
+export const MAX_DECISOES = 6;
+
+// Falha de rede na ligacao (rota, operadora, destino recusado): religar na
+// hora tende a cair na mesma rota. Regra no codigo, nao so no prompt: o
+// operador espera ESPERA_RELIGAR_MIN antes de ligar de novo.
+export const ESPERA_RELIGAR_MIN = 5;
+// Spec 0019 (T030): margem depois do prazo prometido antes de cobrar de novo.
+export const MARGEM_PROMESSA_MS = 5 * 60_000;
 
 // Spec 0032, RF6 (origem Gui): falha da rede telefonica nao e recusa da
 // transportadora. No primeiro motivo dessa familia o fluxo espera o tempo
@@ -275,14 +319,21 @@ export const NOME_FLUXO_CASO = 'fluxoCaso';
 // nunca retenta. 'invalid_destination' fica fora de proposito: numero
 // invalido e dado errado (falha definitiva), nao avaria transitoria de
 // rede — segue a escada na hora, sem espera nem retentativa.
-export const ESPERA_RELIGAR_MIN = 5;
 const FALHAS_REDE_LIGACAO = ['dial_failed', 'dial_busy', 'dial_no_answer', 'sip_routing_error'];
 
-export function falhaDeRede(motivo: string): boolean {
+export function falhaDeRede(motivo: string | undefined): boolean {
   return (
-    FALHAS_REDE_LIGACAO.includes(motivo) || motivo.startsWith('telephony_provider_') || motivo.startsWith('error_')
+    motivo !== undefined &&
+    (FALHAS_REDE_LIGACAO.includes(motivo) || motivo.startsWith('telephony_provider_') || motivo.startsWith('error_'))
   );
 }
+
+// Motivo do agente vai para o ledger: e-mail ou telefone nunca entram.
+export function racionalSeguro(texto: string): string {
+  const t = texto.replace(/\s+/g, ' ').trim().slice(0, 200);
+  return contemEmail(t) || contemTelefone(t) ? 'Motivo omitido: o texto citava um contato.' : t;
+}
+export const NOME_FLUXO_CASO = 'fluxoCaso';
 
 // Espera configuravel com default: so um numero finito e positivo vale;
 // campo ausente, NaN ou nao positivo volta ao default (snapshot antigo ou
@@ -389,18 +440,32 @@ export function registrarFluxoCaso(portas: PortasFluxo): FluxoCaso {
     portas.ledger.registrar(nome, entrada.workspace, entrada.pedidoId, eventos);
 
   // Canais com contato utilizavel, sem telefone na saida (vai para checkpoint).
+  // Junta ids e nomes dos contatos achados e resolve a preferencia aprovada
+  // da transportadora (T143): a sugestao grava a preferencia pelo nome do
+  // contato, entao o nome e tao chave quanto o id. canalInicial valido e
+  // disponivel vira `preferido`, a tentativa extra que o fluxo faz antes da
+  // ordem normal da escada.
   async function lerCanais(entrada: EntradaFluxoCaso): Promise<{
     canaisDisponiveis: CanalEscada[];
     motivosPulo: Partial<Record<CanalEscada, MotivoPulo>>;
+    preferido?: CanalEscada;
   }> {
     const destinos = await portas.destinosPermitidos();
     const permitidos = new Set(destinos.map(normalizarTelefoneE164));
     const canaisDisponiveis: CanalEscada[] = [];
     const motivosPulo: Partial<Record<CanalEscada, MotivoPulo>> = {};
+    const chavesPreferencia: string[] = [];
     for (const canal of CANAIS_ESCADA) {
-      const c = portas.canais[canal] ? await portas.contato(entrada.workspace, entrada.parte, canal) : null;
+      // O contato e lido mesmo sem adaptador no canal: o nome dele e chave
+      // de preferencia aprovada (a sugestao grava pelo nome da agenda).
+      const c = await portas.contato(entrada.workspace, entrada.parte, canal);
+      if (c) {
+        chavesPreferencia.push(String(c.id));
+        const nome = c.nome.trim();
+        if (nome) chavesPreferencia.push(nome);
+      }
       let motivo: MotivoPulo | null = null;
-      if (!c) motivo = 'sem_contato';
+      if (!c || !portas.canais[canal]) motivo = 'sem_contato';
       else if (c.fonte === 'seed') motivo = 'contato_seed';
       else if (c.fonte === 'documento') motivo = 'contato_documento';
       else if (c.naoContatarIa) motivo = 'nao_contatar_ia';
@@ -411,7 +476,10 @@ export function registrarFluxoCaso(portas: PortasFluxo): FluxoCaso {
       if (motivo) motivosPulo[canal] = motivo;
       else canaisDisponiveis.push(canal);
     }
-    return { canaisDisponiveis, motivosPulo };
+    const mapa = portas.preferenciasTransportadora ? await portas.preferenciasTransportadora(entrada.workspace) : null;
+    const pref = preferenciaDeTransportadora(mapa ?? undefined, [...chavesPreferencia, entrada.parte, '*']);
+    const preferido = pref?.canalInicial && canaisDisponiveis.includes(pref.canalInicial) ? pref.canalInicial : undefined;
+    return preferido ? { canaisDisponiveis, motivosPulo, preferido } : { canaisDisponiveis, motivosPulo };
   }
 
   // Passo do efeito, sem retry. Ordem: intencao ja gravada (passo rodando de
@@ -451,7 +519,9 @@ export function registrarFluxoCaso(portas: PortasFluxo): FluxoCaso {
     const motivos: string[] = [];
     if (hashDestinos(destinos) !== entrada.politica.destinosHash) motivos.push('destinos_mudaram');
     const agoraMs = portas.agora();
-    const destinoE164 = canal === 'email' ? null : normalizarTelefoneE164(contato.destino);
+    // Destino normalizado so conta para canal de telefone; e-mail e portal
+    // (URL) nao entram no limite por destino nem na lista de E.164.
+    const destinoE164 = canal === 'email' || canal === 'portal' ? null : normalizarTelefoneE164(contato.destino);
     const contadores = await portas.contadores({ workspace: entrada.workspace, casoId: entrada.casoId, destinoE164, agoraMs });
     const p = entrada.politica;
     const decisao = avaliarPolitica({
@@ -524,7 +594,14 @@ export function registrarFluxoCaso(portas: PortasFluxo): FluxoCaso {
       return consultar('falha_ambigua');
     }
     if (resposta.status === 'recusado') return { tipo: 'falhou', chave, motivo: resposta.motivo };
-    return { tipo: 'aceito', chave, idExterno: resposta.idExterno, instanteMs: portas.agora(), consultado: false };
+    return {
+      tipo: 'aceito',
+      chave,
+      idExterno: resposta.idExterno,
+      instanteMs: portas.agora(),
+      consultado: false,
+      ...(resposta.leitura ? { leitura: resposta.leitura } : {}),
+    };
   }
 
   async function fluxoCaso(entrada: EntradaFluxoCaso): Promise<FimFluxo> {
@@ -532,6 +609,19 @@ export function registrarFluxoCaso(portas: PortasFluxo): FluxoCaso {
     const config = configEscada({ emailH: entrada.politica.prazoEmailH, whatsappH: entrada.politica.prazoWhatsappH });
     const canais = await DBOS.runStep(() => lerCanais(entrada), { name: 'lerCanais' });
     const inicial = degrauInicial(canais);
+    // Preferencia aprovada da transportadora (T143): tentativa antes da
+    // ordem normal — o "bonus". Saiu do degrau dela sem resolver, a escada
+    // volta ao degrau inicial normal e ela nao se repete na posicao natural.
+    let bonus: CanalEscada | null = canais.preferido && canais.preferido !== inicial.degrau ? canais.preferido : null;
+    const largarBonus = (remover: boolean): void => {
+      if (bonus === null) return;
+      if (remover) {
+        const i = canais.canaisDisponiveis.indexOf(bonus);
+        if (i >= 0) canais.canaisDisponiveis.splice(i, 1);
+      }
+      bonus = null;
+    };
+    const degrauAbertura: DegrauEscada = bonus ?? inicial.degrau;
     await registrar('assumir', entrada, [
       {
         tipo: 'operador_assumiu',
@@ -541,8 +631,9 @@ export function registrarFluxoCaso(portas: PortasFluxo): FluxoCaso {
           gatilho: entrada.gatilho,
           parte: entrada.parte,
           politica: { ...entrada.politica },
-          degrau: inicial.degrau,
+          degrau: degrauAbertura,
           pulos: inicial.pulos,
+          ...(bonus ? { preferencia: bonus } : {}),
         },
       },
     ]);
@@ -607,6 +698,17 @@ export function registrarFluxoCaso(portas: PortasFluxo): FluxoCaso {
           },
         },
       ]);
+      // Spec 0019 (RF4): no nível que deixa o canal sair sozinho, o próprio
+      // operador aprova o plano; o resto do caminho (revalidação sob trava,
+      // política e efeito) é o mesmo da aprovação humana.
+      if (saiSozinho(entrada.politica.nivelAutonomia, canal)) {
+        await registrar('autoaprovar', entrada, [
+          {
+            tipo: 'contato_aprovado',
+            payload: { fluxoId, casoId: entrada.casoId, planoId, versao: 1, hashRoteiro: prep.hashRoteiro, aprovador: 'operador', autonomo: true },
+          },
+        ]);
+      }
       const fechar = (tipo: 'contato_expirado', versao: number): Promise<Evento[]> =>
         registrar('expirar', entrada, [{ tipo, payload: { fluxoId, casoId: entrada.casoId, planoId, versao } }]);
       for (;;) {
@@ -633,32 +735,93 @@ export function registrarFluxoCaso(portas: PortasFluxo): FluxoCaso {
       }
     };
 
-    // Bonus da preferencia aprovada (spec 0032, RF2; origem Gui): o canal
-    // inicial preferido da transportadora ganha a primeira tentativa, e ao
-    // sair dele a escada volta ao degrau normal — e bonus, nao reordenacao:
-    // os canais anteriores da ordem nunca sao pulados. So vale se o canal
-    // ja esta autorizado (canaisDisponiveis); preferencia nao cria canal.
-    const preferida = await DBOS.runStep(
-      async (): Promise<CanalEscada | null> => {
-        if (!portas.preferenciasTransportadora || !portas.chaveTransportadora) return null;
-        const [prefs, chaveT] = await Promise.all([
-          portas.preferenciasTransportadora(entrada.workspace),
-          portas.chaveTransportadora(entrada.workspace, entrada.pedidoId),
-        ]);
-        const pref = (chaveT !== null && prefs?.[chaveT]) || prefs?.['*'];
-        const canal = pref?.canalInicial;
-        return canal !== undefined && (canais.canaisDisponiveis as readonly string[]).includes(canal) ? (canal as CanalEscada) : null;
-      },
-      { name: 'preferenciaTransportadora' },
-    );
-    const bonus = preferida !== null && preferida !== inicial.degrau ? preferida : null;
-
-    let degrau: DegrauEscada = bonus ?? inicial.degrau;
+    let degrau: DegrauEscada = degrauAbertura;
     let motivoDegrau = entrada.gatilho === 'acionar_operador' ? 'divergencia' : 'pendencia';
     const tentativas: Partial<Record<CanalEscada, number>> = {};
-    // Retentativas por falha de rede no degrau ligacao (spec 0032): no
+    // Retentativas por falha de rede no degrau ligacao (spec 0032, RF6): no
     // maximo uma por fluxo, registrada em operador_decidiu.
     let religaresFeitos = 0;
+
+    // Spec 0019: o agente escolhe a próxima ação nos pontos de escolha.
+    // Resposta nula: sem decisor, sem IA ou decisão inválida; vale a escada.
+    type Escolha = { tipo: 'canal'; canal: CanalEscada } | { tipo: 'aguardar'; minutos: number } | { tipo: 'escalar' };
+    const resultados: string[] = [];
+    let decisoes = 0;
+    const inicioMs = await DBOS.runStep(async () => portas.agora(), { name: 'inicio' });
+    let ultimoContato: { canal: CanalEscada; ms: number } | null = null;
+    const decidirPasso = async (momento: ContextoDecisao['momento']): Promise<Escolha | null> => {
+      if (!portas.decidir) return null;
+      if (decisoes >= MAX_DECISOES) return { tipo: 'escalar' };
+      decisoes += 1;
+      const agoraMs = await DBOS.runStep(async () => portas.agora(), { name: 'agoraDecisao' });
+      const disponiveis = canais.canaisDisponiveis.filter((c): c is CanalDecisao => (CANAIS_DECISAO as readonly string[]).includes(c));
+      const ctx: ContextoDecisao = {
+        momento,
+        campo: null,
+        canaisDisponiveis: disponiveis,
+        canaisAprovacao: disponiveis.filter((c) => !saiSozinho(entrada.politica.nivelAutonomia, c)),
+        tentativas: { ...tentativas },
+        ultimosResultados: resultados.slice(-6),
+        horasDesdeAbertura: Math.round(((agoraMs - inicioMs) / 3_600_000) * 10) / 10,
+        decisoesAnteriores: decisoes - 1,
+        canalUltimoContato: ultimoContato?.canal ?? null,
+        prazoRespostaMin: ultimoContato ? Math.round(config.prazoMs[ultimoContato.canal] / 60_000) : null,
+        minutosDesdeUltimoContato: ultimoContato ? Math.max(0, Math.round((agoraMs - ultimoContato.ms) / 60_000)) : null,
+      };
+      if (portas.historico) {
+        const h = await DBOS.runStep(() => portas.historico!(entrada.workspace, entrada.parte), { name: 'historico' });
+        if (h && Object.keys(h).length > 0) ctx.historicoTransportadora = h;
+      }
+      const r = await DBOS.runStep(() => portas.decidir!(ctx), { name: 'decidir' });
+      const custoUso = (r.uso as { custoEstimadoBrl?: unknown } | undefined)?.custoEstimadoBrl;
+      const custo = typeof custoUso === 'number' ? { custoEstimadoBrl: custoUso } : {};
+      if (!r.ok) {
+        await registrar('decidir', entrada, [
+          {
+            tipo: 'operador_decidiu',
+            payload: {
+              fluxoId,
+              casoId: entrada.casoId,
+              acao: 'escada',
+              motivo: r.motivo,
+              racional: 'Sem decisão válida da IA: segui a escada padrão.',
+              nivelAutonomia: entrada.politica.nivelAutonomia ?? 0,
+              ...custo,
+            },
+          },
+        ]);
+        return null;
+      }
+      const d = r.decisao;
+      await registrar('decidir', entrada, [
+        {
+          tipo: 'operador_decidiu',
+          payload: {
+            fluxoId,
+            casoId: entrada.casoId,
+            acao: d.acao,
+            ...(d.acao === 'cobrar' || d.acao === 'consultar_portal' ? { canal: d.canal } : {}),
+            ...(d.acao === 'aguardar' ? { minutos: d.minutos } : {}),
+            racional: racionalSeguro(d.motivo),
+            modelo: r.modelo,
+            nivelAutonomia: entrada.politica.nivelAutonomia ?? 0,
+            ...custo,
+          },
+        },
+      ]);
+      if (d.acao === 'cobrar' || d.acao === 'consultar_portal') return { tipo: 'canal', canal: d.canal };
+      if (d.acao === 'aguardar') return { tipo: 'aguardar', minutos: d.minutos };
+      return { tipo: 'escalar' };
+    };
+
+    // Preferencia aprovada pelo analista e decisao de politica (RF6/T143):
+    // o fluxo ja abre no degrau dela e o agente so escolhe nos pontos
+    // seguintes. Sem bonus, o inicio e um ponto de escolha normal.
+    if (!bonus) {
+      const primeira = await decidirPasso('inicio');
+      if (primeira?.tipo === 'escalar') return encerrar('analista', 'escalado_pelo_operador');
+      if (primeira?.tipo === 'canal') degrau = primeira.canal;
+    }
     for (;;) {
       if (degrau === 'analista') return encerrar('analista', 'escada_esgotada');
       const canal: CanalEscada = degrau;
@@ -703,8 +866,9 @@ export function registrarFluxoCaso(portas: PortasFluxo): FluxoCaso {
         ]);
         // Falha da rede telefonica (spec 0032, RF6): espera registrada do
         // tempo configurado e uma nova tentativa no mesmo degrau; a segunda
-        // falha de rede segue a escada como qualquer outra. Incerto nunca
-        // retenta: saiu acima pelo caminho proprio.
+        // falha de rede segue o caminho normal — a decisao do agente, e sem
+        // decisor a escada. Incerto nunca retenta: saiu acima pelo caminho
+        // proprio.
         if (canal === 'ligacao' && falhaDeRede(r.motivo) && religaresFeitos < 1) {
           religaresFeitos += 1;
           const esperaMin = esperaReligarMinDoSnapshot(entrada.politica.esperaReligarMin);
@@ -739,6 +903,29 @@ export function registrarFluxoCaso(portas: PortasFluxo): FluxoCaso {
           if ('fim' in autoridade) return encerrar(autoridade.fim.degrau, autoridade.fim.motivo, autoridade.fim.extra ?? {});
           continue;
         }
+        resultados.push(`${canal}:falhou`);
+        const escolha = await decidirPasso('contato_falhou');
+        if (escolha?.tipo === 'escalar') return encerrar('analista', 'escalado_pelo_operador');
+        if (escolha?.tipo === 'canal') {
+          if (escolha.canal !== canal) await escalar(canal, escolha.canal, 'decisao_do_operador', []);
+          largarBonus(false);
+          degrau = escolha.canal;
+          motivoDegrau = 'contato_falhou';
+          continue;
+        }
+        if (escolha?.tipo === 'aguardar') {
+          await DBOS.recv<unknown>(TOPICO_ACORDAR, { timeoutSeconds: escolha.minutos * 60 });
+          continue;
+        }
+        // Canal da preferencia que falhou: volta ao inicio da escada normal,
+        // sem repetir a tentativa extra na posicao natural.
+        if (bonus === canal) {
+          largarBonus(true);
+          await escalar(canal, inicial.degrau, 'contato_falhou', []);
+          degrau = inicial.degrau;
+          motivoDegrau = 'contato_falhou';
+          continue;
+        }
         // Sem retry no mesmo degrau: falha definitiva conta como prazo vencido.
         const passo = proximoPasso(
           { ...canais, degrau: canal, decorridoMs: Number.POSITIVE_INFINITY, declaracao: 'nenhuma', optout: false, casoFechado: false },
@@ -759,9 +946,51 @@ export function registrarFluxoCaso(portas: PortasFluxo): FluxoCaso {
         },
       ]);
 
+      // Leitura devolvida pelo canal de consulta (spec 0021, portal): canal
+      // sem assinatura, entao a declaracao vai a fila de revisao — nunca
+      // direto como status_declarado — e o fluxo encerra: quem decide a
+      // declaracao agora e o analista, nao mais a escada.
+      if (r.leitura) {
+        const leitura = r.leitura;
+        const revisaoId = await DBOS.runStep(
+          async () =>
+            portas.declaracaoParaRevisao
+              ? await portas.declaracaoParaRevisao(entrada.workspace, entrada.pedidoId, {
+                  motivo: 'canal_sem_assinatura',
+                  fonte: leitura.fonte,
+                  campos: leitura.campos,
+                  dados: leitura.dados ?? {},
+                  confianca: leitura.confianca,
+                })
+              : null,
+          { name: 'leituraParaRevisao' },
+        );
+        await registrar('leituraPortal', entrada, [
+          {
+            tipo: 'resposta_classificada',
+            payload: {
+              fluxoId,
+              casoId: entrada.casoId,
+              chave: r.chave,
+              canal,
+              classe: 'status',
+              motivo: 'leitura_portal',
+              sinais: ['schema'],
+              forte: false,
+              ...(revisaoId !== null ? { revisaoId } : {}),
+            },
+          },
+        ]);
+        return encerrar(canal, revisaoId !== null ? 'declaracao_em_revisao' : 'declaracao_sem_fila');
+      }
+
+      ultimoContato = { canal, ms: r.instanteMs };
       // Espera no degrau: o sinal so acelera, o fluxo rele o caso ao acordar.
       let inicioPrazo = r.instanteMs;
       let esperaS = 0;
+      let esperarAteMs = 0; // decisão "aguardar" do agente
+      let coletaConcluida = false; // declaração aceita neste degrau
+      let promessaRegistrada = 0; // prazo de promessa já anotado na linha do tempo
       for (;;) {
         if (esperaS > 0) await DBOS.recv<unknown>(TOPICO_ACORDAR, { timeoutSeconds: esperaS });
         // Leitura sem consumir (spec 0019, RF5): marcar consumido_em aqui
@@ -787,6 +1016,89 @@ export function registrarFluxoCaso(portas: PortasFluxo): FluxoCaso {
           },
           config,
         );
+        if (estado.declaracao === 'aceita') coletaConcluida = true;
+        const vencido = passo.acao === 'subir' || (passo.acao === 'encerrar' && passo.motivo === 'escada_esgotada');
+        // Promessa da transportadora: espera até o prazo dela, mais uma margem.
+        if (vencido && estado.promessaAteMs && agora < estado.promessaAteMs + MARGEM_PROMESSA_MS) {
+          if (promessaRegistrada !== estado.promessaAteMs) {
+            promessaRegistrada = estado.promessaAteMs;
+            const ate = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }).format(new Date(estado.promessaAteMs));
+            await registrar('esperarPromessa', entrada, [
+              {
+                tipo: 'operador_decidiu',
+                payload: {
+                  fluxoId,
+                  casoId: entrada.casoId,
+                  acao: 'aguardar',
+                  motivo: 'promessa_da_transportadora',
+                  racional: `A transportadora prometeu retornar até ${ate}; espero esse prazo antes de cobrar de novo.`,
+                  nivelAutonomia: entrada.politica.nivelAutonomia ?? 0,
+                },
+              },
+            ]);
+          }
+          esperaS = Math.max(1, Math.ceil((estado.promessaAteMs + MARGEM_PROMESSA_MS - agora) / 1000));
+          continue;
+        }
+        if (vencido && agora < esperarAteMs) {
+          esperaS = Math.max(1, Math.ceil((esperarAteMs - agora) / 1000));
+          continue;
+        }
+        // Ciclo de coleta encerrado: a transportadora declarou e foi aceito.
+        if (vencido && coletaConcluida) return encerrar(canal, 'coleta_concluida');
+        if (vencido && portas.decidir) {
+          resultados.push(`${canal}:${estado.resultadoContato ?? 'sem_resposta'}`);
+          let escolha = await decidirPasso('prazo_vencido');
+          // Religar logo depois de falha de rede: espera antes (registrado).
+          if (escolha?.tipo === 'canal' && escolha.canal === 'ligacao' && canal === 'ligacao' && falhaDeRede(estado.resultadoContato)) {
+            const desdeFalhaMin = estado.fimContatoMs ? (agora - estado.fimContatoMs) / 60_000 : 0;
+            if (desdeFalhaMin < ESPERA_RELIGAR_MIN) {
+              const minutos = Math.max(1, Math.ceil(ESPERA_RELIGAR_MIN - desdeFalhaMin));
+              await registrar('esperarReligar', entrada, [
+                {
+                  tipo: 'operador_decidiu',
+                  payload: {
+                    fluxoId,
+                    casoId: entrada.casoId,
+                    acao: 'aguardar',
+                    minutos,
+                    motivo: 'espera_religar',
+                    racional: `A ligação anterior falhou na rede (${estado.resultadoContato}); espero ${minutos} min antes de religar para tentar outra rota.`,
+                    nivelAutonomia: entrada.politica.nivelAutonomia ?? 0,
+                  },
+                },
+              ]);
+              esperarAteMs = agora + minutos * 60_000;
+              esperaS = minutos * 60;
+              escolha = null;
+              continue;
+            }
+          }
+          if (escolha?.tipo === 'escalar') return encerrar('analista', 'escalado_pelo_operador');
+          if (escolha?.tipo === 'aguardar') {
+            esperarAteMs = agora + escolha.minutos * 60_000;
+            esperaS = escolha.minutos * 60;
+            continue;
+          }
+          if (escolha?.tipo === 'canal') {
+            if (escolha.canal !== canal) await escalar(canal, escolha.canal, 'decisao_do_operador', []);
+            largarBonus(false);
+            degrau = escolha.canal;
+            motivoDegrau = 'prazo_vencido';
+            break;
+          }
+        }
+        // Preferencia que nao resolveu na vez extra: volta ao inicio da
+        // escada normal em vez de subir direto ao analista (portal e o
+        // ultimo degrau — sair dele pela ordem esgotaria a escada cedo).
+        // So prazo vencido/esgotada desvia; caso_fechado e optout terminam.
+        if (bonus === canal && (passo.acao === 'subir' || (passo.acao === 'encerrar' && passo.motivo === 'escada_esgotada'))) {
+          largarBonus(true);
+          await escalar(canal, inicial.degrau, passo.motivo, []);
+          degrau = inicial.degrau;
+          motivoDegrau = passo.motivo;
+          break;
+        }
         if (passo.acao === 'encerrar') return encerrar(passo.para, passo.motivo);
         if (passo.acao === 'subir') {
           // O consumo acontece so quando a escada decide subir pelo

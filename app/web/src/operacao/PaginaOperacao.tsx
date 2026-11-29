@@ -49,6 +49,14 @@ import { compararPlanosContato, formatarBrl, motivoDoPlano, ordenarPlanos, plano
 import { derivarCanaisDoCaso, fundirCanaisDoCaso, type CanaisDoCaso } from './canais.ts';
 import { FaixaCanais } from './FaixaCanais.tsx';
 import { BriefingOperador } from './BriefingOperador.tsx';
+import { briefingTemConteudo } from './briefing.ts';
+import {
+  iniciarNotificacoesOperador,
+  pedirPermissaoNotificacao,
+  permissaoNotificacoes,
+  type PermissaoNotificacao,
+} from './notificacoes.ts';
+import { IconeSeta } from '../components/icones.tsx';
 import {
   cartoesMetricas,
   classeStatusCaso,
@@ -118,6 +126,9 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
   const [resumoOp, setResumoOp] = useState<Carga<ResumoOperador>>({ estado: 'carregando' });
   const [briefingAberto, setBriefingAberto] = useState(false);
   const [briefingSessao, setBriefingSessao] = useState(0);
+  // Notificações do operador no navegador (spec 0021, RF8): a permissão é
+  // pedida uma única vez no clique; concedida, liga o ouvinte do stream.
+  const [permissaoNotif, setPermissaoNotif] = useState<PermissaoNotificacao>(() => permissaoNotificacoes());
   // Credencial de aprovador (RF11): só em memória, nunca no armazenamento
   // do navegador. Some ao recarregar a página.
   const [tokenAprovador, setTokenAprovador] = useState('');
@@ -244,6 +255,17 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
     setBriefingAberto(true);
     void carregarResumo();
   }, [carregarResumo]);
+
+  // Permissão concedida (por clique ou de antes): liga o ouvinte do stream.
+  // Sem ela, nenhuma fonte abre — o aviso nunca sai sem OK do analista.
+  useEffect(() => {
+    if (permissaoNotif !== 'concedida') return;
+    return iniciarNotificacoesOperador();
+  }, [permissaoNotif]);
+
+  const pedirNotificacoes = useCallback(() => {
+    void pedirPermissaoNotificacao().then(setPermissaoNotif);
+  }, []);
 
   useEffect(() => {
     void recarregar();
@@ -574,6 +596,59 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
           )}
         </button>
       </header>
+
+      {/* Recap do dia (portado do painel do operador, spec 0020): fora do
+          overlay para ficar visível sempre; reabre o briefing a pedido.
+          Sem auto-abertura — a capa só aparece pelo clique (spec 0033). */}
+      {resumoOp.estado === 'ok' && briefingTemConteudo(resumoOp.dados) && (
+        <button type="button" className="op-recap" onClick={abrirBriefing}>
+          <span className="op-recap-thumb" aria-hidden="true">
+            <svg viewBox="0 0 16 16" width="18" height="18" focusable="false">
+              <rect x="1.5" y="1.5" width="13" height="13" rx="3.5" fill="none" stroke="currentColor" strokeWidth="1.4" />
+              <circle cx="8" cy="8" r="2.4" fill="currentColor" />
+            </svg>
+          </span>
+          <span className="op-recap-texto">
+            <span className="op-recap-kicker">Seu briefing</span>
+            <span className="op-recap-t">O que o operador fez hoje</span>
+            <span className="meta">
+              {[
+                resumoOp.dados.casosAssumidos > 0 &&
+                  `${resumoOp.dados.casosAssumidos} ${resumoOp.dados.casosAssumidos === 1 ? 'caso' : 'casos'} em cobrança`,
+                resumoOp.dados.decisoes > 0 &&
+                  `${resumoOp.dados.decisoes} ${resumoOp.dados.decisoes === 1 ? 'decisão' : 'decisões'}`,
+                resumoOp.dados.respostasLidas > 0 &&
+                  `${resumoOp.dados.respostasLidas} ${resumoOp.dados.respostasLidas === 1 ? 'resposta lida' : 'respostas lidas'}`,
+                resumoOp.dados.resolucoes > 0 &&
+                  `${resumoOp.dados.resolucoes} ${resumoOp.dados.resolucoes === 1 ? 'resolução' : 'resoluções'}`,
+                escaladasParaVoce > 0 && `${escaladasParaVoce} para você`,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </span>
+          </span>
+          <span className="op-recap-cta" aria-hidden="true">
+            <IconeSeta />
+          </span>
+        </button>
+      )}
+
+      {/* Linha de notificações (espelha a LinhaNotificacoes do painel
+          aposentado): os estados do navegador em texto honesto; o clique
+          pede a permissão uma única vez. */}
+      {permissaoNotif !== 'sem_suporte' && (
+        <p className="meta op-painel-op-notif">
+          {permissaoNotif === 'concedida' &&
+            'Notificações do operador ativas: aviso quando ele escala ou resolve um caso.'}
+          {permissaoNotif === 'negada' &&
+            'O navegador bloqueou as notificações: libere nas configurações do site para ouvir quando o operador precisar de você.'}
+          {permissaoNotif === 'padrao' && (
+            <button type="button" className="botao-sutil" onClick={pedirNotificacoes}>
+              Ativar notificações do operador
+            </button>
+          )}
+        </p>
+      )}
 
       <BriefingOperador
         key={briefingSessao}

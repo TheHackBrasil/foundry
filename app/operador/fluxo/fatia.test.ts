@@ -118,7 +118,9 @@ describe.skipIf(!URL_TESTE)('fatia do operador com portas reais (Postgres)', () 
 
   // Workspace novo por teste, com e-mail e WhatsApp manuais e o telefone na
   // lista de destinos (um numero por teste: as tentativas somam workspaces).
-  const preparar = async (opcoes: { email?: boolean } = {}) => {
+  // Nível 0 por padrão: esta suíte prova a aprovação humana da spec 0018. O
+  // teste do nível autônomo (spec 0019) pede o nível explicitamente.
+  const preparar = async (opcoes: { email?: boolean; nivel?: string } = {}) => {
     const ws = raiz.paraWorkspace(`teste-fatia-${randomUUID().slice(0, 8)}`);
     const pedidoId = `352611${String(Date.now()).slice(-8)}${randomUUID().replace(/\D/g, '').padEnd(30, '0').slice(0, 30)}`;
     const telefone = `+55119${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
@@ -131,6 +133,7 @@ describe.skipIf(!URL_TESTE)('fatia do operador com portas reais (Postgres)', () 
       OPERADOR_ATIVO: '1',
       OPERADOR_WORKSPACES: ws.workspace,
       OPERADOR_DESTINOS_PERMITIDOS: telefone,
+      OPERADOR_NIVEL_AUTONOMIA: opcoes.nivel ?? '0',
     });
     const alvo: AlvoOperador = { fluxo: () => fluxo, ...alvoDaConfig(config, 'seed') };
     return { ws, pedidoId, telefone, alvo };
@@ -217,9 +220,9 @@ describe.skipIf(!URL_TESTE)('fatia do operador com portas reais (Postgres)', () 
   }, 90_000);
 
   // Caso que comeca no WhatsApp (sem e-mail na agenda): plano logo de cara.
-  const abrirNoWhatsapp = async () => {
+  const abrirNoWhatsapp = async (nivel?: string) => {
     relogio = T0;
-    const ctx = await preparar({ email: false });
+    const ctx = await preparar({ email: false, ...(nivel ? { nivel } : {}) });
     const ab = await ctx.ws.append(ctx.pedidoId, 'pendencia_aberta', { motivo: 'sem_atualizacao' });
     const casoId = `${ctx.pedidoId}:${ab.seq}`;
     const caso = { id: casoId, pedidoId: ctx.pedidoId, origem: 'pendencia' as const, origemSeq: ab.seq!, status: 'aberto' as const, abertoEm: ab.ts, ciclos: 0 };
@@ -296,4 +299,15 @@ describe.skipIf(!URL_TESTE)('fatia do operador com portas reais (Postgres)', () 
       await raiz.definirKillSwitch(ws.workspace, false, 'teste');
     }
   }, 90_000);
+
+  it('nível 1 (spec 0019): o WhatsApp sai sem clique, aprovado pelo próprio operador, pelo mesmo caminho seguro', async () => {
+    const efeitosAntes = whatsapp.efeitos.length;
+    const { ws, pedidoId, casoId, plano } = await abrirNoWhatsapp('1');
+    const evs = await esperar(ws, pedidoId, tem('contato_aceito'));
+    const aprovado = evs.find((e) => e.tipo === 'contato_aprovado')!;
+    expect(aprovado.payload).toMatchObject({ casoId, planoId: plano.planoId, versao: 1, aprovador: 'operador', autonomo: true });
+    const intencao = evs.find((e) => e.tipo === 'contato_iniciado')!;
+    expect(intencao.payload).toMatchObject({ casoId, canal: 'whatsapp', planoId: plano.planoId, hashRoteiro: plano.hashRoteiro });
+    expect(whatsapp.efeitos.length - efeitosAntes).toBe(1);
+  }, 60_000);
 });

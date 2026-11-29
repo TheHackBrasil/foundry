@@ -12,10 +12,11 @@ import { ehWorkspaceDemonstracao } from '../shared/namespaces.js';
 export const FUSO_OPERADOR = 'America/Sao_Paulo';
 
 // Canais em que o operador age. Compromisso (prazo, valor, reagendamento)
-// nao e canal: nunca e acao do agente (RF7).
-export type CanalOperador = Extract<CanalContato, 'email' | 'whatsapp' | 'ligacao'>;
+// nao e canal: nunca e acao do agente (RF7). 'portal' (spec 0021) e a
+// consulta web da transportadora: le status, nao manda mensagem.
+export type CanalOperador = Extract<CanalContato, 'email' | 'whatsapp' | 'ligacao' | 'portal'>;
 
-export const CANAIS_OPERADOR = ['email', 'whatsapp', 'ligacao'] as const satisfies readonly CanalOperador[];
+export const CANAIS_OPERADOR = ['email', 'whatsapp', 'ligacao', 'portal'] as const satisfies readonly CanalOperador[];
 
 // Canais por telefone: pedem aprovacao do analista (invariante 2) e passam
 // por lista de destinos, janela e limite de tentativas. E-mail sai sozinho.
@@ -67,6 +68,59 @@ export function workspaceNaLista(lista: readonly string[], workspace: string): b
   return lista.includes(TODOS_WORKSPACES) || lista.includes(workspace);
 }
 
+// Nível de autonomia (spec 0019, RF4): 0, e-mail sozinho; 1, e-mail e
+// WhatsApp sozinhos; 2, todos os canais sozinhos dentro da política.
+// Portal sai sozinho em qualquer nível: é leitura de página, não mensagem,
+// então não carrega a aprovação dos canais que falam com pessoas.
+export const NIVEL_AUTONOMIA_PADRAO = 2;
+
+export function saiSozinho(nivel: number | undefined, canal: CanalOperador): boolean {
+  const n = nivel ?? 0;
+  if (canal === 'email' || canal === 'portal') return true;
+  if (canal === 'whatsapp') return n >= 1;
+  return n >= 2;
+}
+
+// Preferência por transportadora (spec 0021, RF6/T143): escrita por outra
+// frente em operador_config.ajustes.preferenciasTransportadora e so vale
+// depois de aprovada no backoffice. A sugestao aprovada grava pela chave
+// transportadora da sugestao — o nome do contato da agenda —, entao o fluxo
+// tenta id e nome de cada contato, o nome da parte ou '*'.
+export const JANELAS_PREFERIDAS = ['manha', 'tarde', 'noite'] as const;
+
+export type JanelaPreferida = (typeof JANELAS_PREFERIDAS)[number];
+
+export interface PreferenciaTransportadora {
+  // Canal por onde a escada comeca para esta transportadora. So vale um
+  // canal do operador; fora disso a preferencia e ignorada.
+  canalInicial?: CanalOperador;
+  // Faixa preferida de contato (lida e propagada; a aplicacao na janela fica
+  // com quem agenda, fora desta regra).
+  janelaPreferida?: JanelaPreferida;
+}
+
+export type PreferenciasTransportadora = Readonly<Record<string, PreferenciaTransportadora>>;
+
+// Resolve a preferencia da transportadora tentando cada identificador na
+// ordem dada (id do contato, nome da parte, '*'). So devolve chaves
+// conhecidas e validas; sem entrada nem chave valida, devolve null.
+export function preferenciaDeTransportadora(
+  mapa: PreferenciasTransportadora | undefined,
+  ids: readonly string[],
+): PreferenciaTransportadora | null {
+  if (!mapa) return null;
+  for (const id of ids) {
+    const p = mapa[id];
+    if (!p) continue;
+    const canalInicial = p.canalInicial !== undefined && (CANAIS_OPERADOR as readonly string[]).includes(p.canalInicial) ? p.canalInicial : undefined;
+    const janelaPreferida =
+      p.janelaPreferida !== undefined && (JANELAS_PREFERIDAS as readonly string[]).includes(p.janelaPreferida) ? p.janelaPreferida : undefined;
+    if (canalInicial === undefined && janelaPreferida === undefined) continue;
+    return { ...(canalInicial !== undefined ? { canalInicial } : {}), ...(janelaPreferida !== undefined ? { janelaPreferida } : {}) };
+  }
+  return null;
+}
+
 export interface ConfigPolitica {
   workspacesHabilitados: readonly string[]; // OPERADOR_WORKSPACES
   destinosPermitidos: readonly string[]; // OPERADOR_DESTINOS_PERMITIDOS, normalizados antes de comparar
@@ -74,6 +128,10 @@ export interface ConfigPolitica {
   tentativasPorDestinoDia: number;
   tetoCasoBrl: number;
   tetoDiaBrl: number;
+  nivelAutonomia?: number; // spec 0019; ausente vale 0 (comportamento da 0018)
+  // Spec 0021 (RF6/T143): preferencias aprovadas por transportadora, lidas
+  // na politica; ausentes, a escada comeca no primeiro canal disponivel.
+  preferenciasTransportadora?: PreferenciasTransportadora;
 }
 
 // Padrao seguro: nenhum workspace nem destino habilitado, entao nada sai

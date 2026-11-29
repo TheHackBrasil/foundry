@@ -38,6 +38,7 @@ import {
   type ExtracaoDeclarada,
 } from '../server/pipeline.js';
 import { memoriasPorTransportadora } from '../operador/memoria.js';
+import type { RespostaClaude } from '../operador/agente/claude.js';
 import { gerarSugestoes, sugerirPoliticas, type SugestoesDecididas } from '../operador/sugestao.js';
 import { CanalSSE } from '../server/sse.js';
 import { criarRemetente, type SmtpConfig } from '../server/smtp.js';
@@ -612,7 +613,7 @@ describe('integracao: cenarios portados do Gui (spec 0032)', () => {
     }
   });
 
-  it('nota_divergente: resposta que cita outra NF vai para revisao referencia_ambigua', async () => {
+  it('nota_divergente: resposta que cita outra NF vai para revisao cita_outra_nota', async () => {
     // O contrato chegou com o dominio integrado (spec 0032): citaOutraNota
     // roda dentro de processarRespostaEml antes da extracao — a resposta
     // que fala de outra carga nao toca cobranca, compromisso nem campo.
@@ -630,13 +631,13 @@ describe('integracao: cenarios portados do Gui (spec 0032)', () => {
       const resposta = eventos.find((e) => e.tipo === 'resposta_cobranca')!;
       const pl = resposta.payload as { classe: string; deteccao?: string };
       expect(pl.classe).toBe('pergunta_sem_informacao');
-      expect(pl.deteccao).toBe('referencia_ambigua');
+      expect(pl.deteccao).toBe('cita_outra_nota');
       expect(eventos.filter((e) => e.tipo === 'status_declarado')).toHaveLength(0);
       expect(eventos.filter((e) => e.tipo === 'caso_resolvido')).toHaveLength(0);
 
       const revisao = await b.store.listarRevisao();
       expect(revisao).toHaveLength(1);
-      expect(revisao[0]!.motivo).toBe('referencia_ambigua');
+      expect(revisao[0]!.motivo).toBe('cita_outra_nota');
       expect(revisao[0]!.status).toBe('pendente');
       expect((revisao[0]!.payload as { pedidoId?: string }).pedidoId).toBe(PEDIDO);
       expect((revisao[0]!.payload as { campos?: unknown }).campos).toEqual({});
@@ -653,7 +654,7 @@ describe('integracao: cenarios portados do Gui (spec 0032)', () => {
   it('entrega_com_ressalva: declaracao com avaria escala como alerta e avisa o operador', async () => {
     // Mesmo contrato, outra classe: a ressalva de avaria e lida pelo
     // classificador deterministico e escala na hora — revisao
-    // 'alerta_transportadora' + sinal, sem claim gravado.
+    // 'escalado_alerta' + sinal, sem claim gravado.
     const b = await baseComPendencia('entrega_com_ressalva', 'int-ress');
     const deps: DepsResposta = { extrator, resolverDkim };
     const sinais: Array<{ pedidoId: string; revisaoId?: number }> = [];
@@ -676,7 +677,7 @@ describe('integracao: cenarios portados do Gui (spec 0032)', () => {
 
       const revisao = await b.store.listarRevisao();
       expect(revisao).toHaveLength(1);
-      expect(revisao[0]!.motivo).toBe('alerta_transportadora');
+      expect(revisao[0]!.motivo).toBe('escalado_alerta');
       expect(revisao[0]!.status).toBe('pendente');
       expect((revisao[0]!.payload as { dados?: { deteccao?: string } }).dados?.deteccao).toBe('alerta');
 
@@ -707,13 +708,19 @@ describe('integracao: cenarios portados do Gui (spec 0032)', () => {
 describe('integracao: visao do comprovante — desfechos de borda', () => {
   const PEDIDO_V = PEDIDO;
 
+  // Envelope RespostaClaude minimo: o texto e o JSON que a visao devolve.
   const portaFake = (conteudo: string) => {
     const contador = { chamadas: 0 };
     return {
       contador,
       create: async () => {
         contador.chamadas += 1;
-        return { model: 'visao-fake', choices: [{ finish_reason: 'stop', message: { content: conteudo } }] };
+        return {
+          model: 'visao-fake',
+          content: [{ type: 'text', text: conteudo, citations: null }],
+          stop_reason: 'end_turn',
+          stop_details: null,
+        } as RespostaClaude;
       },
     };
   };

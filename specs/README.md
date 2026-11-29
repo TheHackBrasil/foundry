@@ -2,7 +2,8 @@
 
 Specs de mudanças não-triviais (regra de obrigatoriedade em
 `.specify/README.md`). Diretório `NNNN-nome-curto/`, numeração de
-4 dígitos, única e crescente. Specs nunca são deletadas; `entregue` é
+4 dígitos, crescente e única dentro de cada linhagem (ver nota de
+colisionamento ao fim da tabela). Specs nunca são deletadas; `entregue` é
 imutável (A9).
 
 | Spec | Título | Status | Data |
@@ -26,13 +27,21 @@ imutável (A9).
 | [0017](0017-chrome-simples/spec.md) | Chrome simples: toolbar enxuta, menu compacto, seletor com filtro e resize descobrivel | em execucao | 2026-11-26 |
 | [0018](0018-harness-operador/spec.md) | Harness de operações: operador que resolve casos por e-mail, WhatsApp e ligação com aprovação humana | aprovada | 2026-11-26 |
 | [0019](0019-costuras-operacao/spec.md) | Costuras operacionais: resposta, exceções, entrada, caso, harness e documentação | aprovada | 2026-11-27 |
+| [0019](0019-operador-autonomo/spec.md) | Operador autônomo por política: o agente decide e age sozinho dentro dos limites do backoffice, e só exceções vão ao analista | aprovada | 2026-11-27 |
+| [0020](0020-operador-proativo/spec.md) | Operador proativo: varredura da carteira, memória por transportadora, entrada espontânea por e-mail, aviso de exceções, painel e conversa pelo Assistente IA | aprovada | 2026-11-28 |
 | [0020](0020-valor-operacional/spec.md) | Valor operacional e experiência Forseti: prioridade, decisão, caso, dossiê, parceiros, demo e resultados | entregue | 2026-11-27 |
 | [0021](0021-evals-contexto-laboratorio/spec.md) | Evals operacionais, contexto estruturado, recuperação de falhas e laboratório visual | entregue | 2026-11-28 |
+| [0021](0021-operador-openbot/spec.md) | Operador openbot: canal portal por navegador, visão nos comprovantes com conferência cruzada, memória semântica, sugestão de política com aprovação humana, mais ferramentas do Assistente, notificações e narrador | aprovada | 2026-11-28 |
+| [0022](0022-llm-provedor-fallback/spec.md) | Provedor OpenAI na composição de LLM: porta no contrato do Claude, fallback por ordem de env, mesmas quatro pontas (decisor, extrações e visão) | aprovada | 2026-11-29 |
 | [0022](0022-ui-premium/spec.md) | UI premium, correções auditadas e microinterações | entregue | 2026-11-28 |
 | [0023](0023-cards-operacionais/spec.md) | Cards operacionais e correções finais de UI | em progresso | 2026-11-28 |
+| [0023](0023-landing-forseti/spec.md) | Landing Forseti com página Sobre nós e versão estática no Railway | aprovada | 2026-11-29 |
 | [0024](0024-mandatos-autonomia/spec.md) | Autonomia autorizada por mandatos e executor determinístico | aprovada | 2026-11-28 |
+| [0024](0024-whatsapp-cloud-api/spec.md) | Canal WhatsApp pela Cloud API da Meta: adaptador com janela honesta (texto na janela, template fora) e webhook assinado que entra como o SMS | aprovada | 2026-11-29 |
 | [0025](0025-stream-ui-tipados/spec.md) | Streaming versionado e UI de acompanhamento por mandato | aprovada | 2026-11-28 |
+| [0025](0025-whatsapp-baileys/spec.md) | Canal WhatsApp por sessão pareada (Baileys): mesmo degrau e mesmo roteiro, sessão no banco, pareamento por código ou QR, inbound sem webhook | aprovada | 2026-11-29 |
 | [0026](0026-runtime-tools-orcamento/spec.md) | Registry declarativo e orçamento de execução | aprovada | 2026-11-28 |
+| [0026](0026-whatsapp-twilio/spec.md) | Canal WhatsApp pelo sandbox da Twilio: número compartilhado verificado, opt-in por join, webhook assinado X-Twilio-Signature, mesmo efeito e mesmo texto | aprovada | 2026-11-29 |
 | [0027](0027-guards-contexto-privacidade/spec.md) | Guards factuais, contexto e privacidade | aprovada | 2026-11-28 |
 | [0028](0028-evals-rastreabilidade/spec.md) | Evals de autonomia e rastreabilidade do artefato | aprovada | 2026-11-28 |
 | [0029](0029-adaptador-ai-sdk/spec.md) | Adaptador AI SDK e avaliação de reutilização | aprovada | 2026-11-28 |
@@ -41,17 +50,13 @@ imutável (A9).
 | [0032](0032-integracao-seletiva-gui/spec.md) | Integração seletiva das contribuições Gui sobre a base Devin | aprovada | 2026-11-29 |
 | [0033](0033-nucleo-essencial/spec.md) | Núcleo essencial e leitura sem cortes | entregue | 2026-11-29 |
 
-As specs 0024 a 0029 definem o programa de autonomia, parcialmente
-implementado. O recorte local de mandatos e sua integração têm evidências
-nas specs 0028 e 0032; as tarefas restantes continuam no backlog. O
-[brief do programa](0024-mandatos-autonomia/brief-integracao.md) mapeia os
-12 conceitos, decisões e ordem de execução. A aprovação do mandato cobre
-as ações autorizadas; a harness executa com guardrails determinísticas.
+<!-- colisoes-deliberadas-numeracao: 0019 0020 0021 0022 0023 0024 0025 0026 -->
 
-As specs 0030 e 0031 estão especificadas, com implementação pendente. O
-[brief de privacidade](0030-privacidade-inferencia/brief-integracao.md) define
-a barreira comum de inferência, a relação com 0024 a 0029 e a prioridade P2
-da implantação privada.
+As séries 0019 a 0026 existem em duas linhas paralelas que se numeraram de forma independente: a linha de operação/autonomia (`0019-costuras-operacao` a `0033-nucleo-essencial`) e a linha do operador autônomo/landing/whatsapp (`0019-operador-autonomo` a `0026-whatsapp-twilio`). Os diretórios se distinguem pelo slug. Specs novas seguem a numeração mais alta.
+
+As specs 0024 a 0029 da linha de operação definem o programa de autonomia, parcialmente implementado. O recorte local de mandatos e sua integração têm evidências nas specs 0028 e 0032; as tarefas restantes continuam no backlog. O [brief do programa](0024-mandatos-autonomia/brief-integracao.md) mapeia os 12 conceitos, decisões e ordem de execução. A aprovação do mandato cobre as ações autorizadas; a harness executa com guardrails determinísticas.
+
+As specs 0030 e 0031 estão especificadas, com implementação pendente. O [brief de privacidade](0030-privacidade-inferencia/brief-integracao.md) define a barreira comum de inferência, a relação com 0024 a 0029 e a prioridade P2 da implantação privada.
 
 **Próximo número livre:** `0034`
 

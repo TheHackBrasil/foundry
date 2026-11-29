@@ -63,11 +63,25 @@ import { DemoStore } from './demo-store.js';
 import { configPendenciaDoEnv, detectarPendencias, iniciarTickPendencias } from './pendencia.js';
 import { assumirCasosPendentes, configOperadorDoEnv, registrarOperador, type AlvoOperador, type ModuloOperador } from '../operador/index.js';
 import { criarCanalEmail } from '../operador/canais/email.js';
-import { criarClienteEstruturadoDoEnv } from '../operador/agente/claude.js';
+import { clienteLLMDoEnv } from '../operador/agente/provedores.js';
+import { decidirProximaAcao, type ContextoDecisao } from '../operador/agente/decisor.js';
+import { calcularMemoria, TIPOS_MEMORIA } from '../operador/memoria.js';
 import { extrairDeclaracaoEmail } from '../operador/agente/extracao.js';
 import { ConfigBackoffice, registrarRotasBackoffice } from './backoffice.js';
-import { portaEvidenciasDoStore, portasDoServidor, portasWebhookDoStore } from './portas-operador.js';
+import {
+  calcularResumo,
+  emitirExcecao,
+  inicioDoDiaSaoPaulo,
+  MOTIVOS_ESCALADA,
+  ouvirExcecoes,
+  textoAvisoExcecao,
+  textoResumoDiario,
+  TIPOS_RESUMO,
+} from './resumo.js';
+import { criarRemetente, smtpConfigDoEnv } from './smtp.js';
+import { efeitoImediatoOperador, portaDedupeWebhookDoStore, portaEvidenciasDoStore, portasDoServidor, portasWebhookDoStore, programarRetornoOperador } from './portas-operador.js';
 import type { PortasFluxo } from '../operador/fluxo/caso.js';
+import { registrarWebhooksEntrada } from './rotas-webhooks.js';
 import {
   aoFimDaLigacaoRetell,
   CAMINHO_WEBHOOK_RETELL,
@@ -76,9 +90,25 @@ import {
   criarCanalLigacaoRetell,
   sincronizarWebhookRetell,
 } from '../operador/canais/voz/retell.js';
+import { configWhatsappDoEnv, criarCanalWhatsappCloud } from '../operador/canais/whatsapp.js';
+import { configWhatsappTwilioDoEnv, criarCanalWhatsappTwilio } from '../operador/canais/whatsapp-twilio.js';
+import {
+  CHAVE_SESSAO_WA_BAILEYS,
+  configWhatsappBaileysDoEnv,
+  criarCanalWhatsappBaileys,
+  iniciarSocketBaileys,
+  type SocketBaileys,
+} from '../operador/canais/whatsapp-baileys.js';
+import {
+  efeitoWhatsapp,
+  registrarWebhookWhatsapp,
+  webhookWhatsappDoEnv,
+  workspacesWhatsappDoEnv,
+} from './rotas-webhook-whatsapp.js';
+import { registrarWebhookTwilio, webhookTwilioDoEnv } from './rotas-webhook-twilio.js';
 import { lerRoteiroGuardado } from '../operador/roteiro.js';
-import { registrarRotaWebhook } from '../operador/webhooks.js';
-import { registrarRotasOperador } from './rotas-operador.js';
+import { registrarRotaWebhook, tokensEntradaDoTexto } from '../operador/webhooks.js';
+import { acionarCaso, registrarRotasOperador } from './rotas-operador.js';
 import { registrarRotasMandatos } from './mandateRoutes.js';
 import { EffectExecutorMandato } from './effectExecutor.js';
 import { destinatarioLocalControlado } from '../shared/mandate.js';
@@ -118,8 +148,11 @@ export interface BuildOpts {
   // registra o operador do env, desligado sem OPERADOR_ATIVO=1.
   operador?: AlvoOperador;
   // Cliente do decisor da rota consultiva (spec 0032, RF4). Padrao: o
-  // cliente estruturado do env; testes injetam um falso sem rede.
+  // cliente LLM do env; testes injetam um falso sem rede.
   decisorCliente?: import('../operador/agente/claude.js').ClienteClaude;
+  // Portas do fluxo para a rota de canais do caso (testes injetam falsas);
+  // sem ela a rota le o que o registrador do operador montou, quando ha.
+  portasFluxo?: () => PortasFluxo | null;
 }
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
@@ -317,6 +350,9 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
       janelaInicio: opEnv.politica.janela.inicioHora,
       janelaFim: opEnv.politica.janela.fimHora,
       janelaTodosDias: false,
+      nivelAutonomia: opEnv.politica.nivelAutonomia ?? 2,
+      horaResumo: ((h) => (Number.isInteger(h) && h >= 0 && h <= 23 ? h : 18))(Number(process.env['OPERADOR_HORA_RESUMO'] ?? 18)),
+      emailAnalista: (process.env['OPERADOR_EMAIL_ANALISTA'] ?? '').trim().toLowerCase(),
     },
   );
   await backoffice.carregar(store);
@@ -704,6 +740,20 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
           seedWs,
           onEvento: emitir,
           signal: ctrl.signal,
+          acionarOperador: (casoId) => acionarCaso({ store, seedWs, operador }, sessao.workspace, casoId),
+          // Spec 0021 (RF8): efeito imediato e retorno agendado usam as
+          // mesmas portas do fluxo; sem operador no ar, bloqueado declarado.
+          enviarEmailOperador: (pedido) =>
+            portasFluxoOperador
+              ? efeitoImediatoOperador(portasFluxoOperador, pedido)
+              : Promise.resolve({ tipo: 'bloqueado', motivos: ['operador_indisponivel'] }),
+          agendarRetornoOperador: (pedido) =>
+            Promise.resolve(
+              programarRetornoOperador(
+                (ws, pedidoId) => operador.fluxo()?.acordarPedido(ws, pedidoId) ?? Promise.resolve(0),
+                pedido,
+              ),
+            ),
         });
         for (const e of saida.eventos) canal.evento(e, sessao.workspace);
         const resultado: ResultadoAgente = {
@@ -1147,6 +1197,16 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
   // lido do banco antes de cada efeito, contadores do ledger, degrau de
   // e-mail sobre a cobranca da spec 0010 e eventos do fluxo no SSE.
   const retell = opts.operador ? null : configRetellDoEnv();
+  // Specs 0024-0026: TWILIO_* configurado seleciona o sandbox Twilio e
+  // vence os demais; WA_BAILEYS=1 vence o da Meta; sem nenhum, sem_canal.
+  const whatsappTwilio = opts.operador ? null : configWhatsappTwilioDoEnv();
+  const whatsappBaileys = opts.operador || whatsappTwilio ? null : configWhatsappBaileysDoEnv();
+  const whatsapp = opts.operador || whatsappTwilio || whatsappBaileys ? null : configWhatsappDoEnv();
+  // O socket sobe depois do mapa de canais; o adaptador o le por getter.
+  let socketWhatsappBaileys: SocketBaileys | null = null;
+  // Portas do fluxo guardadas para as tools do Assistente (spec 0021, RF8):
+  // o efeito imediato usa exatamente as mesmas portas que o caso usa.
+  let portasFluxoOperador: PortasFluxo | null = null;
   // Adaptadores de canal do operador num so lugar: o mesmo mapa alimenta
   // as portas do fluxo e a leitura de GET /api/casos/:id/canais, que so
   // declara disponivel o canal que o fluxo executaria (spec 0032, RF5).
@@ -1170,6 +1230,49 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
           }),
         }
       : {}),
+    // WhatsApp pela Cloud API da Meta (spec 0024): so com META_WA_TOKEN e
+    // META_WA_PHONE_NUMBER_ID; sem eles o degrau e pulado, declarado.
+    ...(whatsapp
+      ? {
+          whatsapp: criarCanalWhatsappCloud({
+            config: whatsapp,
+            destinosPermitidos: () => backoffice.destinos(),
+            lerRoteiro: async (ws, hash) => {
+              const bruto = await store.paraWorkspace(ws).evidencia(hash);
+              return bruto ? lerRoteiroGuardado(bruto) : null;
+            },
+          }),
+        }
+      : {}),
+    // WhatsApp pelo sandbox Twilio (spec 0026): so com TWILIO_SID e
+    // TWILIO_TOKEN; o destinatario precisa do opt-in (join).
+    ...(whatsappTwilio
+      ? {
+          whatsapp: criarCanalWhatsappTwilio({
+            config: whatsappTwilio,
+            destinosPermitidos: () => backoffice.destinos(),
+            lerRoteiro: async (ws, hash) => {
+              const bruto = await store.paraWorkspace(ws).evidencia(hash);
+              return bruto ? lerRoteiroGuardado(bruto) : null;
+            },
+          }),
+        }
+      : {}),
+    // WhatsApp por sessao pareada (spec 0025): WA_BAILEYS=1; a mensageria
+    // fica nula ate o socket abrir e enviar lanca (incerto, o fluxo
+    // retenta) nesse intervalo.
+    ...(whatsappBaileys
+      ? {
+          whatsapp: criarCanalWhatsappBaileys({
+            destinosPermitidos: () => backoffice.destinos(),
+            lerRoteiro: async (ws, hash) => {
+              const bruto = await store.paraWorkspace(ws).evidencia(hash);
+              return bruto ? lerRoteiroGuardado(bruto) : null;
+            },
+            mensageria: () => (socketWhatsappBaileys?.pronto() ? socketWhatsappBaileys.mensageria : null),
+          }),
+        }
+      : {}),
   };
   const operador: AlvoOperador =
     opts.operador ??
@@ -1187,6 +1290,7 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
             tetoCasoBrl: a.tetoCasoBrl,
             tetoDiaBrl: a.tetoDiaBrl,
             janela: { inicioHora: a.janelaInicio, fimHora: a.janelaFim, todosOsDias: a.janelaTodosDias },
+            nivelAutonomia: a.nivelAutonomia,
           });
           Object.assign(config.prazos, {
             emailH: a.prazoEmailMin / 60,
@@ -1194,20 +1298,53 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
             aprovacaoValidadeMin: a.validadeAprovacaoMin,
           });
         });
-        return portasDoServidor({
+        // Spec 0019: o Claude Opus decide a próxima ação; sem chave, a escada.
+        // Spec 0022: a decisao passa pela composicao de provedores (ordem
+        // OPERADOR_LLM_ORDEM); sem chave de nenhum, nasce degradado igual.
+        const clienteAgente = clienteLLMDoEnv(process.env, 'agente');
+        const decidir = clienteAgente.disponibilidade.disponivel
+          ? {
+              decidir: (ctx: ContextoDecisao) => decidirProximaAcao(clienteAgente, ctx),
+              // Spec 0020 (RF2): memória dos últimos 30 dias do workspace.
+              historico: async (ws: string) =>
+                calcularMemoria(
+                  await store
+                    .paraWorkspace(ws)
+                    .eventosDoWorkspaceDesde(new Date(Date.now() - 30 * 86_400_000).toISOString(), TIPOS_MEMORIA),
+                ),
+            }
+          : {};
+        const portas = portasDoServidor({
           raiz: store,
           base,
           destinosPermitidos: () => backoffice.destinos(),
+          // Spec 0021 (RF6): a sugestao aprovada grava em operador_config;
+          // o fluxo le aqui a cada caso, sem depender do snapshot do env.
+          preferenciasTransportadora: () => backoffice.ajustes().preferenciasTransportadora ?? null,
           canais: canaisOperador,
-          aoEvento: (ev, ws) => canal.evento(ev, ws),
+          aoEvento: (ev, ws) => {
+            canal.evento(ev, ws);
+            // Spec 0020 (RF4): o operador devolveu o caso ao analista.
+            const motivo = String((ev.payload as { motivo?: unknown }).motivo ?? '');
+            if (ev.tipo === 'operador_encerrou' && MOTIVOS_ESCALADA.has(motivo)) {
+              const casoId = (ev.payload as { casoId?: unknown }).casoId;
+              emitirExcecao({ workspaceId: ws, pedidoId: ev.pedidoId, motivo, ...(typeof casoId === 'string' ? { casoId } : {}) });
+            }
+          },
         });
+        // O objeto retornado e o que o registrarOperador muta (merge do
+        // canal portal); capturar ele, nao o `portas` interno, senao o
+        // /canais e os efeitos imediatos nao veem o portal.
+        const retornado = { ...decidir, ...portas };
+        portasFluxoOperador = retornado;
+        return retornado;
       },
     }));
   // Fim da ligacao (T762): a Retell avisa por webhook assinado com a chave
   // da API; transcricao e audio viram evidencia e a declaracao vai para a
   // revisao. A URL publica vem do tunel ou da hospedagem.
   if (retell) {
-    const clienteExtracao = criarClienteEstruturadoDoEnv(process.env, 'extracao');
+    const clienteExtracao = clienteLLMDoEnv(process.env, 'extracao');
     await registrarRotaWebhook(app, {
       caminho: CAMINHO_WEBHOOK_RETELL,
       config: configWebhookRetell(retell.apiKey),
@@ -1238,11 +1375,12 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
     seedWs,
     token: cfg.operadorAprovadorToken,
     operador,
+    portasFluxo: opts.portasFluxo ?? (() => portasFluxoOperador),
     limiteEscrita,
     aprovacaoAberta: () => backoffice.aprovacaoAberta(),
     canaisOperador: Object.keys(canaisOperador),
     destinosPermitidos: () => backoffice.destinos(),
-    decisorCliente: () => opts.decisorCliente ?? criarClienteEstruturadoDoEnv(process.env, 'agente'),
+    decisorCliente: () => opts.decisorCliente ?? clienteLLMDoEnv(process.env, 'agente'),
     prazosRespostaMin: () => {
       const a = backoffice.ajustes();
       return { email: a.prazoEmailMin, whatsapp: a.prazoWhatsappMin };
@@ -1322,6 +1460,141 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
   registrarRotasBackoffice(app, { store, config: backoffice, senha: cfg.operadorAprovadorToken, limiteEscrita });
   registrarRotasValor(app, { store, valorStore, seedWs, limiteEscrita });
   registrarRotasDemo(app, demoService, limiteEscrita);
+  // Spec 0021 (RF6) + 0032: as rotas /api/operador/sugestoes* ficam em
+  // rotas-operador — a decisao e por workspace (sugestoes_decididas +
+  // preferencias_transportadora no workspace config, numa so tx) e a
+  // preferencia aprovada chega ao fluxo pela porta preferenciasTransportadora
+  // fundida (base/backoffice + workspace). O registrarSugestoes do backoffice
+  // nao sobe aqui: registra os mesmos paths com decisao global em ajustes,
+  // que vazaria entre workspaces.
+  // Spec 0021: webhooks de entrada (SMS e declaracao de portal). Sem
+  // OPERADOR_WEBHOOK_TOKEN os endpoints respondem 503. Await aqui: o
+  // register com parser '*' post-ready pode deixar injecoes pendentes.
+  const extratorEntrada = extratorEmailDoEnv();
+  await registrarWebhooksEntrada(app, {
+    store,
+    canal,
+    tokens: () => tokensEntradaDoTexto(process.env['OPERADOR_WEBHOOK_TOKEN'] ?? ''),
+    ...(extratorEntrada ? { extrator: extratorEntrada } : {}),
+    limiteEscrita,
+  });
+
+  // Spec 0024: webhook do WhatsApp Cloud API. GET de verificacao usa
+  // META_WA_VERIFY_TOKEN; POST assinado usa META_WA_APP_SECRET e resolve
+  // a workspace pelas candidatas de META_WA_WORKSPACE. Sem nenhuma das
+  // duas credenciais a rota nem sobe.
+  const cfgWebhookWa = webhookWhatsappDoEnv(process.env);
+  if (cfgWebhookWa) {
+    await registrarWebhookWhatsapp(app, {
+      store,
+      canal,
+      segredo: cfgWebhookWa.segredo,
+      verifyToken: cfgWebhookWa.verifyToken,
+      workspaces: cfgWebhookWa.workspaces,
+      ...(extratorEntrada ? { extrator: extratorEntrada } : {}),
+      limiteEscrita,
+    });
+  }
+
+  // Spec 0026: webhook do WhatsApp via Twilio sandbox. POST form-
+  // urlencoded assinado com o auth token; as candidatas continuam as de
+  // META_WA_WORKSPACE (a env nomeia quem pode ser, nao o fornecedor).
+  const cfgWebhookTwilio = webhookTwilioDoEnv(process.env);
+  if (cfgWebhookTwilio) {
+    await registrarWebhookTwilio(app, {
+      store,
+      canal,
+      token: cfgWebhookTwilio.token,
+      urlPublica: cfgWebhookTwilio.urlPublica,
+      workspaces: workspacesWhatsappDoEnv(process.env),
+      ...(extratorEntrada ? { extrator: extratorEntrada } : {}),
+    });
+  }
+
+  // Spec 0025 (RF5 e RF6): o socket do WhatsApp pareado sobe aqui, com a
+  // sessao em operador_config (sobrevive redeploy) e as mensagens de
+  // texto entrando pelo mesmo efeito do webhook da Meta (dedupe no
+  // espaco 'whatsapp', ids distintos nao colidem). O pareamento sai por
+  // codigo de 8 caracteres (WA_BAILEYS_NUMERO) ou QR no log.
+  if (whatsappBaileys) {
+    const dedupeWa = portaDedupeWebhookDoStore(store);
+    const logBaileys = app.log.child({ modulo: 'whatsapp-baileys' });
+    logBaileys.level = 'warn';
+    socketWhatsappBaileys = await iniciarSocketBaileys({
+      config: whatsappBaileys,
+      sessao: {
+        ler: () => store.lerConfigOperador(CHAVE_SESSAO_WA_BAILEYS),
+        gravar: (v) => store.gravarConfigOperador(CHAVE_SESSAO_WA_BAILEYS, v),
+      },
+      aoMensagem: async (m) => {
+        let inedito: boolean;
+        try {
+          inedito = await dedupeWa.registrarSeInedito('whatsapp', m.id);
+        } catch (e) {
+          app.log.error({ err: e }, 'whatsapp baileys: dedupe falhou');
+          return;
+        }
+        if (!inedito) return;
+        try {
+          await efeitoWhatsapp(
+            {
+              store,
+              canal,
+              workspaces: workspacesWhatsappDoEnv(process.env),
+              ...(extratorEntrada ? { extrator: extratorEntrada } : {}),
+            },
+            { de: m.de, texto: m.texto, wamid: m.id },
+          );
+        } catch (e) {
+          await dedupeWa.esquecer?.('whatsapp', m.id).catch(() => {});
+          app.log.error({ err: e }, 'whatsapp baileys: falha interna no inbound');
+        }
+      },
+      log: (msg, extra) => app.log.info({ extra }, msg),
+      logger: logBaileys as never,
+    });
+    app.addHook('onClose', async () => {
+      socketWhatsappBaileys?.fechar();
+    });
+  }
+
+  // Spec 0020 (RF5): o painel do operador com o dia da sessão é a rota
+  // /api/operador/resumo de rotas-operador (aceita ?desde=), já registrada.
+  // Spec 0020 (RF4 e RF7): aviso de exceção e resumo diário por e-mail ao
+  // analista do backoffice. Sem SMTP ou sem e-mail, só o painel.
+  const linkOperacao = `${(process.env['URL_PUBLICA'] ?? 'http://localhost:5173').replace(/\/$/, '')}/#/operacao`;
+  const enviarAoAnalista = async (assunto: string, corpo: string): Promise<void> => {
+    const para = backoffice.ajustes().emailAnalista;
+    const smtp = smtpConfigDoEnv();
+    if (!para || !smtp) return;
+    await criarRemetente(smtp).enviar({ para, assunto, corpo, messageId: `<aviso-${randomUUID()}@forseti.local>`, de: smtp.from });
+  };
+  const pararAvisos = ouvirExcecoes((a) => {
+    const t = textoAvisoExcecao(a, linkOperacao);
+    void enviarAoAnalista(t.assunto, t.corpo).catch((e) => app.log.warn({ err: e }, 'aviso de exceção não enviado'));
+  });
+  const resumosEnviados = new Set<string>();
+  const tickResumo = setInterval(() => {
+    const agora = Date.now();
+    const hora = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Sao_Paulo', hour: '2-digit', hour12: false }).format(new Date(agora)));
+    if (hora !== backoffice.ajustes().horaResumo) return;
+    const desde = inicioDoDiaSaoPaulo(agora);
+    void (async () => {
+      for (const ws of await store.workspacesComOperadorDesde(desde)) {
+        const chave = `${desde}:${ws}`;
+        if (resumosEnviados.has(chave)) continue;
+        resumosEnviados.add(chave);
+        const r = calcularResumo(await store.paraWorkspace(ws).eventosDoWorkspaceDesde(desde, TIPOS_RESUMO), desde);
+        const t = textoResumoDiario(r, linkOperacao);
+        await enviarAoAnalista(t.assunto, t.corpo);
+      }
+    })().catch((e) => app.log.warn({ err: e }, 'resumo diário não enviado'));
+  }, 5 * 60_000);
+  tickResumo.unref();
+  app.addHook('onClose', async () => {
+    clearInterval(tickResumo);
+    pararAvisos();
+  });
 
   // Fila de revisao (RF7/T035): docs sem pedido ou extracao incerta. A sessao
   // le a propria fila e a da seed, mas so decide os proprios itens.
@@ -1533,6 +1806,9 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
         const texto = typeof req.body?.texto === 'string' ? req.body.texto.slice(0, 2000) : undefined;
         const ev = await s.append(caso.pedidoId, tipo, { casoId: caso.id, ...(texto ? { texto } : {}) });
         canal.evento(ev, s.workspace);
+        // O fluxo do operador deste pedido acorda, vê o caso fechado e
+        // encerra na hora, em vez de esperar o próximo prazo (spec 0019).
+        void operador.fluxo()?.acordarPedido(s.workspace, caso.pedidoId).catch(() => undefined);
       } else {
         if (caso.status !== 'resolvido' && caso.status !== 'contestado') {
           return reply.code(409).send({ erro: 'só se reabre caso resolvido ou contestado' });
@@ -1727,10 +2003,11 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
 // IMAP: polling so liga quando IMAP_HOST esta configurado; canal do
 // operador. Anexo grava no WORKSPACE_SEED compartilhado (store da seed);
 // resposta de cobranca grava no workspace dono da cobranca.
-// Resposta de cobranca lida pelo cliente estruturado (spec 0017, RF18; fatia
-// OpenAI da spec 0026). Sem provedor configurado, o extrator antigo do pipeline continua.
+// Resposta de cobranca lida pela composicao de provedores (spec 0022:
+// ANTHROPIC_API_KEY e OPENAI_API_KEY na ordem OPERADOR_LLM_ORDEM; spec
+// 0017, RF18). Sem provedor configurado, o extrator antigo do pipeline continua.
 function extratorEmailDoEnv(): ((corpo: string) => ReturnType<typeof extrairDeclaracaoEmail>) | null {
-  const cliente = criarClienteEstruturadoDoEnv(process.env, 'extracao');
+  const cliente = clienteLLMDoEnv(process.env, 'extracao');
   if (!cliente.disponibilidade.disponivel) return null;
   const hoje = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
   return (corpo) => extrairDeclaracaoEmail(cliente, corpo, hoje());

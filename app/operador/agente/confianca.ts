@@ -1,8 +1,8 @@
 // Confianca composta da declaracao (spec 0032, RF6; origem Gui
-// operador/agente/confianca.ts). Calculada fora da IA: o numero que o
-// modelo da a si mesmo nao decide nada. A declaracao e forte quando os
-// cinco sinais estao presentes; faltando qualquer um, ela vai para a
-// revisao como na spec 0018. Funcao pura.
+// operador/agente/confianca.ts, RF7 da spec 0019 dela). Calculada fora da
+// IA: o numero que o modelo da a si mesmo nao decide nada. A declaracao e
+// forte quando os cinco sinais estao presentes; faltando qualquer um, ela
+// vai para a revisao como na spec 0018. Funcao pura.
 
 export interface SinaisConfianca {
   dkim: boolean; // assinatura DKIM valida

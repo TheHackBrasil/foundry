@@ -417,6 +417,26 @@ export class LedgerStore {
     });
   }
 
+  // Eventos do proprio workspace desde um instante: todos (memoria da
+  // transportadora, spec 0032) ou so dos tipos dados (resumo do dia e
+  // painel do operador, spec 0020). Só leitura.
+  async eventosDoWorkspaceDesde(desde: string, tipos?: readonly string[]): Promise<Evento[]> {
+    const rows = await this.db.query<EventoRow>(
+      `SELECT * FROM events WHERE workspace_id = $1 AND ts >= $2 ${tipos ? 'AND tipo = ANY($3)' : ''} ORDER BY ts, id`,
+      tipos ? [this.workspace, desde, [...tipos]] : [this.workspace, desde],
+    );
+    return rows.map(paraEvento);
+  }
+
+  // Workspaces com atividade do operador desde um instante (resumo diário).
+  async workspacesComOperadorDesde(desde: string): Promise<string[]> {
+    const rows = await this.db.query<{ workspace_id: string }>(
+      `SELECT DISTINCT workspace_id FROM events WHERE ts >= $1 AND tipo = 'operador_assumiu'`,
+      [desde],
+    );
+    return rows.map((r) => r.workspace_id);
+  }
+
   async eventosDoPedido(pedidoId: string): Promise<Evento[]> {
     const rows = await this.db.query<EventoRow>(
       `SELECT * FROM events WHERE workspace_id = $1 AND pedido_id = $2 ORDER BY seq`,
@@ -447,6 +467,19 @@ export class LedgerStore {
     const rows = await this.db.query(
       `SELECT 1 AS n FROM events WHERE workspace_id = $1 AND pedido_id = $2 AND tipo = $3 AND ${coluna} = $4::jsonb LIMIT 1`,
       [this.workspace, pedidoId, tipo, JSON.stringify(volateis.reduce((p, k) => ({ ...p, [k]: undefined }), payload))],
+    );
+    return rows.length > 0;
+  }
+
+  // Os mesmos bytes de um .eml ja foram processados para o pedido? Todo
+  // caminho de resposta grava o recebimento com o emlHash no payload
+  // (resposta_cobranca ou resposta_classificada), entao reprocessar o mesmo
+  // arquivo e no-op: nenhum evento, revisao nem claim nasce de novo.
+  async respostaEmlProcessada(pedidoId: string, emlHash: string): Promise<boolean> {
+    const rows = await this.db.query(
+      `SELECT 1 AS n FROM events WHERE workspace_id = $1 AND pedido_id = $2
+       AND tipo IN ('resposta_cobranca', 'resposta_classificada') AND payload->>'emlHash' = $3 LIMIT 1`,
+      [this.workspace, pedidoId, emlHash],
     );
     return rows.length > 0;
   }
@@ -843,6 +876,18 @@ export class LedgerStore {
   // sessao nao tem nenhum (mesma regra da agenda visivel). Com mais de um
   // canal aceito vale o contato salvo por ultimo, que e o que a agenda de
   // um contato por parte mostrava antes da chave por canal.
+  // Spec 0020, RF3: workspaces que têm na própria agenda (fora da seed) o
+  // e-mail da transportadora. A caixa global usa para achar o dono de um
+  // e-mail espontâneo; contato só da seed não identifica ninguém.
+  async workspacesComEmailDaTransportadora(email: string): Promise<string[]> {
+    const rows = await this.db.query<{ ws: string }>(
+      `SELECT DISTINCT workspace_id AS ws FROM contatos
+       WHERE parte = 'transportadora' AND canal = 'email' AND lower(destino) = lower($1) AND workspace_id <> $2`,
+      [email, this.seedWorkspace],
+    );
+    return rows.map((r) => r.ws);
+  }
+
   async contatoDaParte(parte: Parte, canais: CanalContato | readonly CanalContato[]): Promise<ContatoDaAgenda | null> {
     const lista = typeof canais === 'string' ? [canais] : [...canais];
     const rows = await this.db.query<ContatoDaAgenda>(
@@ -988,16 +1033,6 @@ export class LedgerStore {
     await this.db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`${this.workspace}:${chave}`]);
   }
 
-  // Todos os eventos do proprio workspace desde um instante (memoria da
-  // transportadora, spec 0032). Sem seed: a memoria e fato da sessao.
-  async eventosDoWorkspaceDesde(desdeIso: string): Promise<Evento[]> {
-    const rows = await this.db.query<EventoRow>(
-      `SELECT * FROM events WHERE workspace_id = $1 AND ts >= $2 ORDER BY ts, id`,
-      [this.workspace, desdeIso],
-    );
-    return rows.map(paraEvento);
-  }
-
   async lerKillSwitch(): Promise<EstadoKillSwitch> {
     const rows = await this.db.query<{ escopo: string; workspace_id: string }>(
       `SELECT escopo, workspace_id FROM operador_controle WHERE acionado ORDER BY workspace_id`,
@@ -1083,7 +1118,7 @@ export class LedgerStore {
     const rows = await this.db.query<Record<string, unknown>>(
       `SELECT workspace_id, payload->>'casoId' AS caso_id, payload->>'canal' AS canal,
               payload->>'contatoId' AS contato_id, payload->>'custoEstimadoBrl' AS custo, ts
-       FROM events WHERE tipo = 'contato_iniciado'
+       FROM events WHERE tipo IN ('contato_iniciado', 'operador_decidiu')
        AND (ts >= $1 OR (workspace_id = $2 AND payload->>'casoId' = $3))`,
       [desde, workspaceId, casoId],
     );
@@ -1141,7 +1176,7 @@ export class LedgerStore {
     const rows = await this.db.query(
       `SELECT 1 AS n FROM review_queue WHERE workspace_id = $1 AND status = 'pendente'
        AND payload->>'pedidoId' = $2 AND payload->>'fonte' = ANY($3::text[]) LIMIT 1`,
-      [this.workspace, pedidoId, ['whatsapp_transportadora', 'ligacao_transportadora', 'email_transportadora']],
+      [this.workspace, pedidoId, ['whatsapp_transportadora', 'ligacao_transportadora', 'email_transportadora', 'portal_transportadora', 'sms_transportadora']],
     );
     return rows.length > 0;
   }

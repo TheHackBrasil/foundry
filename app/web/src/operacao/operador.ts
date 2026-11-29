@@ -74,45 +74,6 @@ export function rotuloMotivoEscalada(motivo: string): string {
   return ROTULO_MOTIVO_ESCALADA[motivo] ?? rotuloCodigo(motivo);
 }
 
-// Verbo em primeira pessoa por ação e canal da decisão. O espelho no
-// servidor mora na frente de domínio: mesma entrada, mesma frase — a
-// decisão não pode sair contada de dois jeitos.
-function verboDaAcao(acao: string | undefined, canal: string | undefined): string {
-  switch (acao) {
-    case 'cobrar':
-      switch (canal) {
-        case 'ligacao':
-          return 'liguei';
-        case 'whatsapp':
-          return 'mandei WhatsApp';
-        case 'portal':
-          return 'consultei o portal';
-        case 'email':
-          return 'mandei e-mail';
-        default:
-          return 'cobrei';
-      }
-    case 'aguardar':
-      return 'esperei';
-    case 'escalar':
-      return 'devolvi o caso para o analista';
-    case 'responder':
-      return 'respondi';
-    default:
-      return `decidi ${rotuloCodigo(acao ?? 'sem ação')}`;
-  }
-}
-
-// Decisão narrada em primeira pessoa com o motivo quando há ("Liguei porque
-// 2 e-mails sem resposta"). Racional que omite dado pessoal fica fora do
-// "porque". Determinística, sem LLM.
-export function narrarDecisao(decisao: { acao?: string; canal?: string; racional?: string }): string {
-  const verbo = verboDaAcao(decisao.acao, decisao.canal);
-  const r = decisao.racional?.trim();
-  const frase = !r ? verbo : r.startsWith('Motivo omitido') ? `${verbo}. ${r}` : `${verbo} porque ${r.charAt(0).toLowerCase()}${r.slice(1)}`;
-  return frase.charAt(0).toUpperCase() + frase.slice(1);
-}
-
 // Mostra só DDI, DDD e os 4 últimos dígitos: "+55 11 •••••-0002".
 export function mascararTelefone(destino: string): string {
   const digitos = destino.replace(/\D/g, '');
@@ -123,6 +84,47 @@ export function mascararTelefone(destino: string): string {
   }
   if (digitos.length >= 10) return `(${digitos.slice(0, 2)}) •••••-${fim}`;
   return `•••• ${fim}`;
+}
+
+// Faixa de canais do caso (spec 0021): o que o operador consegue usar na
+// parte dona. O servidor calcula a disponibilidade com a mesma regra do
+// fluxo; aqui só vira texto de tooltip, honesto sobre o motivo do bloqueio.
+export const ROTULO_CANAL: Record<string, string> = {
+  email: 'e-mail',
+  whatsapp: 'WhatsApp',
+  ligacao: 'ligação',
+  portal: 'portal',
+};
+
+const MOTIVO_CANAL: Record<string, string> = {
+  sem_canal: 'canal não configurado neste ambiente',
+  sem_contato: 'sem contato na agenda',
+  contato_seed: 'contato de exemplo — a política não usa',
+  contato_documento: 'só consta em documento — a política não usa',
+  nao_contatar_ia: 'pediu para não ser contatado pela IA',
+  destino_nao_permitido: 'destino fora da lista permitida',
+};
+
+export interface CanalDisponivel {
+  canal: string;
+  disponivel: boolean;
+  motivo?: string;
+  contato?: { nome: string; destino: string };
+}
+
+// Texto do tooltip do ícone: canal + contato (telefone mascarado) ou o
+// motivo do bloqueio. O canal preferido avisa que o operador começa por ele.
+export function dicaDoCanal(c: CanalDisponivel, preferido?: string): string {
+  const rotulo = ROTULO_CANAL[c.canal] ?? c.canal;
+  if (!c.disponivel) return `${rotulo} — ${MOTIVO_CANAL[c.motivo ?? ''] ?? 'indisponível'}`;
+  const partes = [rotulo];
+  if (c.contato) {
+    const destino =
+      c.canal === 'ligacao' || c.canal === 'whatsapp' ? mascararTelefone(c.contato.destino) : c.contato.destino;
+    partes.push(`${c.contato.nome} · ${destino}`);
+  }
+  if (preferido === c.canal) partes.push('o operador começa por aqui');
+  return partes.join(' — ');
 }
 
 // Roteiro preenchido, lido da evidência pelo hash do plano (RF16 e RF25). Só
@@ -280,6 +282,8 @@ const ROTULO_TIPO: Record<string, string> = {
   operador_assumiu: 'Operador assumiu o caso',
   operador_escalou: 'Operador subiu de degrau',
   operador_encerrou: 'Operador encerrou a escada',
+  operador_decidiu: 'Operador decidiu',
+  resposta_classificada: 'Resposta da transportadora lida',
   contato_optout: 'Pedido para não ser contatado pela IA',
   contato_planejado: 'Plano de contato proposto',
   contato_aprovado: 'Plano aprovado',
@@ -304,3 +308,84 @@ const ROTULO_TIPO: Record<string, string> = {
 };
 
 export const rotuloItemLinha = (item: ItemLinhaTempo): string => ROTULO_TIPO[item.tipo] ?? rotuloCodigo(item.tipo);
+
+// --- Narração da decisão e selo da conferência (spec 0021) ----------------
+
+// Verbo em primeira pessoa por ação e canal da decisão. Espelhado no
+// servidor (agente/toolsLeitura.ts, verboDaAcao): mesma entrada, mesma
+// frase — a decisão não pode sair contada de dois jeitos.
+function verboDaAcao(acao: string | undefined, canal: string | undefined): string {
+  switch (acao) {
+    case 'cobrar':
+      switch (canal) {
+        case 'ligacao':
+          return 'liguei';
+        case 'whatsapp':
+          return 'mandei WhatsApp';
+        case 'portal':
+          return 'consultei o portal';
+        case 'email':
+          return 'mandei e-mail';
+        default:
+          return 'cobrei';
+      }
+    case 'aguardar':
+      return 'esperei';
+    case 'escalar':
+      return 'devolvi o caso para o analista';
+    case 'responder':
+      return 'respondi';
+    case 'consultar_portal':
+      return 'consultei o portal';
+    case 'escada':
+      return 'segui a escada padrão';
+    case undefined:
+      return 'agi';
+    default:
+      return acao.replaceAll('_', ' ');
+  }
+}
+
+// Frase narrada da decisão (spec 0021, RF3): "Liguei porque 2 e-mails sem
+// resposta". O motivo sai como foi gravado; motivo omitido por citar
+// contato fica fora do "porque". Determinística, sem LLM.
+export function narrarDecisao(decisao: { acao?: string; canal?: string; racional?: string }): string {
+  const verbo = verboDaAcao(decisao.acao, decisao.canal);
+  const r = decisao.racional?.trim();
+  const frase = !r ? verbo : r.startsWith('Motivo omitido') ? `${verbo}. ${r}` : `${verbo} porque ${r.charAt(0).toLowerCase()}${r.slice(1)}`;
+  return frase.charAt(0).toUpperCase() + frase.slice(1);
+}
+
+// Título do item na linha do tempo: a decisão sai narrada; o resto segue o
+// rótulo do tipo de evento.
+export const tituloItemLinha = (item: ItemLinhaTempo): string =>
+  item.tipo === 'operador_decidiu'
+    ? narrarDecisao({ acao: item.acao, canal: item.canal, racional: item.racional })
+    : rotuloItemLinha(item);
+
+// Campos divergentes da conferência da entrega. A projeção do item ainda
+// não publica o campo (projeção no ledger é de outra frente): leitura
+// tolerante, lista de strings ou vazio.
+export function divergenciasDoItem(item: ItemLinhaTempo): string[] {
+  const v = (item as unknown as Record<string, unknown>)['divergencias'];
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+}
+
+export interface SeloConferencia {
+  texto: string;
+  classe: string;
+}
+
+// Selo do entrega_conferida (spec 0021, T117): 'diverge' quando o
+// comprovante não confirma a declaração (lista de campos ou resultado que
+// diz diverge), 'conferida' quando bate — o evento só existe depois da
+// conferência rodar.
+export function seloConferencia(item: ItemLinhaTempo): SeloConferencia | null {
+  if (item.tipo !== 'entrega_conferida') return null;
+  const divs = divergenciasDoItem(item);
+  const resultado = `${item.resultado ?? ''} ${item.motivo ?? ''}`;
+  const diverge = divs.length > 0 || /diverg/i.test(resultado);
+  return diverge
+    ? { texto: divs.length > 0 ? `Diverge da declaração (${divs.length} campo(s))` : 'Diverge da declaração', classe: 'pilula-warn' }
+    : { texto: 'Confere com a declaração', classe: 'pilula-ok' };
+}

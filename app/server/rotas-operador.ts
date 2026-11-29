@@ -19,14 +19,15 @@ import { linhaDoTempoCaso, projetarCasos, projetarPlanosContato } from '../share
 import type { Caso, Evento, FonteDocumento, Parte } from '../shared/model.js';
 import { propagar } from '../shared/rules.js';
 import type { AlvoOperador } from '../operador/index.js';
+import { CANAIS_COM_APROVACAO, preferenciaDeTransportadora, type CanalOperador, type PreferenciasTransportadora } from '../operador/politica.js';
+import type { PortasFluxo } from '../operador/fluxo/caso.js';
 import { ajustarRoteiro, hashRoteiro, lerRoteiroGuardado, serializarRoteiro } from '../operador/roteiro.js';
 import { bearerConfere } from './controle.js';
 import { pedidoDoCaso } from './portas-operador.js';
 import type { CanalSSE } from './sse.js';
-import type { LedgerStore } from './store.js';
+import type { ContatoDaAgenda, LedgerStore } from './store.js';
 import { memoriasPorTransportadora, chaveTransportadoraDoPedido, type MemoriaSemantica } from '../operador/memoria.js';
 import { canaisDisponiveisDoCaso } from '../operador/fluxo/caso.js';
-import { CANAIS_COM_APROVACAO } from '../operador/politica.js';
 import { gerarSugestoes, type DecisaoSugestao, type SugestaoPolitica } from '../operador/sugestao.js';
 import { calcularResumo, inicioDoDiaSaoPaulo } from '../operador/resumo.js';
 import { montarContextoDecisao, proporProximaAcao, type CanalDecisao } from '../operador/agente/decisor.js';
@@ -42,6 +43,9 @@ export interface OpcoesRotasOperador {
   // Backoffice: aprovar plano sem senha (demo). O clique continua humano.
   aprovacaoAberta?: () => boolean;
   operador: AlvoOperador;
+  // As mesmas portas do fluxo, quando ele existe: a tela pergunta aqui quais
+  // canais o operador consegue usar no caso (regra identica a lerCanais).
+  portasFluxo?: () => PortasFluxo | null;
   limiteEscrita?: Record<string, unknown>; // config de rate limit das escritas
   retencaoDias?: number;
   agora?: () => number;
@@ -109,6 +113,56 @@ function tipoDeConteudo(tipo: string, conteudo: Buffer): string {
   return 'text/plain; charset=utf-8'; // eml e o resto
 }
 
+export type ResultadoAcionar =
+  | { ok: true; fluxoId: string; parte: Parte }
+  | { ok: false; status: number; erro: string; motivo?: string };
+
+// Acionar o operador num caso (T741). A rota e a ferramenta do Assistente
+// IA (spec 0020, RF6) passam por aqui: mesma regra, mesma política.
+export async function acionarCaso(
+  o: Pick<OpcoesRotasOperador, 'store' | 'seedWs' | 'operador'>,
+  workspace: string,
+  casoId: string,
+): Promise<ResultadoAcionar> {
+  const nao = (status: number, erro: string, motivo?: string): ResultadoAcionar => ({ ok: false, status, erro, ...(motivo ? { motivo } : {}) });
+  const pedidoId = pedidoDoCaso(casoId);
+  if (!pedidoId) return nao(404, 'caso não encontrado');
+  const dono = await o.store.paraWorkspace(workspace).wsDoPedido(pedidoId);
+  if (dono === null) return nao(404, 'caso não encontrado');
+  const s = o.store.paraWorkspace(dono);
+  if (s.workspace === o.seedWs) return nao(403, 'Pedidos de exemplo são somente leitura: não dá para acionar o operador neles.');
+  const eventos = await s.eventosDoPedido(pedidoId);
+  const caso = projetarCasos(eventos).find((c) => c.id === casoId);
+  if (!caso) return nao(404, 'caso não encontrado');
+  if (caso.origem !== 'divergencia' || !caso.divergencia) {
+    return nao(409, 'Só um caso de divergência aciona o operador.', 'caso_nao_divergencia');
+  }
+  const d = caso.divergencia;
+  if (FONTES_DO_OPERADOR.has(d.fonteA) || FONTES_DO_OPERADOR.has(d.fonteB)) {
+    return nao(409, 'Divergência nascida de resposta a um canal do operador não abre escada nova.', 'caso_de_canal_do_operador');
+  }
+  if (caso.status === 'resolvido') return nao(409, 'Caso resolvido: reabra antes de acionar o operador.', 'caso_fechado');
+  if (!o.operador.habilitado(s.workspace)) {
+    return nao(403, 'O operador não está habilitado para este workspace.', 'workspace_nao_habilitado');
+  }
+  const assumido = eventos.some((e) => e.tipo === 'operador_assumiu' && (e.payload as { casoId?: unknown }).casoId === caso.id);
+  if (assumido) return nao(409, 'O operador já foi acionado nesta divergência.', 'ja_acionado');
+  const fluxo = o.operador.fluxo();
+  if (!fluxo) return nao(503, 'O operador não está no ar nesta instância. Tente de novo em instantes.', 'operador_indisponivel');
+  const parte: Parte = propagar(d)[0]?.parte ?? 'transportadora';
+  const r = await fluxo.abrir(o.operador.entradaDoCaso(s.workspace, caso, 'acionar_operador', parte));
+  if (!r.aberto) {
+    return nao(
+      409,
+      r.motivo === 'fluxo_ativo'
+        ? 'Já há um operador trabalhando outro caso deste pedido com a mesma parte. Aguarde ele terminar ou resolva aquele caso.'
+        : 'O operador já foi acionado nesta divergência.',
+      r.motivo,
+    );
+  }
+  return { ok: true, fluxoId: r.fluxoId, parte };
+}
+
 export function registrarRotasOperador(app: FastifyInstance, o: OpcoesRotasOperador): void {
   const agora = (): number => (o.agora ? o.agora() : Date.now());
 
@@ -141,38 +195,36 @@ export function registrarRotasOperador(app: FastifyInstance, o: OpcoesRotasOpera
       }
     };
 
+  // Fontes da leitura da escada. Com as portas do fluxo (a mesma instancia
+  // que executa o caso, injetada tambem pelos testes) contato, adaptadores
+  // e destinos vem delas; sem operador no ar, a agenda do store e o mapa de
+  // canais do ambiente respondem pela mesma regra.
+  const fontesDaEscada = (
+    s: LedgerStore,
+  ): {
+    portas: PortasFluxo | null;
+    canais: readonly string[];
+    contato: (workspace: string, parte: Parte, canal: CanalOperador) => Promise<ContatoDaAgenda | null>;
+    destinosPermitidos: () => Promise<readonly string[]>;
+  } => {
+    const portas = o.portasFluxo?.() ?? null;
+    return {
+      portas,
+      canais: portas ? Object.keys(portas.canais) : (o.canaisOperador ?? []),
+      contato: portas ? (ws, p, c) => portas.contato(ws, p, c) : (_ws, p, c) => s.contatoDaParte(p, c),
+      destinosPermitidos: portas ? () => portas.destinosPermitidos() : async () => o.destinosPermitidos?.() ?? [],
+    };
+  };
+
   // --- US3: acionar o operador numa divergencia (T741) ---
 
   app.post<{ Params: { id: string } }>(
     '/api/casos/:id/acionar',
     { config: o.limiteEscrita ?? {} },
     tratar(async (req) => {
-      const { s, pedidoId } = await donoDoCaso(req, req.params.id);
-      if (s.workspace === o.seedWs) throw new Recusa(403, 'Pedidos de exemplo são somente leitura: não dá para acionar o operador neles.');
-      const eventos = await s.eventosDoPedido(pedidoId);
-      const caso = projetarCasos(eventos).find((c) => c.id === req.params.id);
-      if (!caso) throw new Recusa(404, 'caso não encontrado');
-      if (caso.origem !== 'divergencia' || !caso.divergencia) {
-        throw new Recusa(409, 'Só um caso de divergência aciona o operador.', 'caso_nao_divergencia');
-      }
-      const d = caso.divergencia;
-      if (FONTES_DO_OPERADOR.has(d.fonteA) || FONTES_DO_OPERADOR.has(d.fonteB)) {
-        throw new Recusa(409, 'Divergência nascida de resposta a um canal do operador não abre escada nova.', 'caso_de_canal_do_operador');
-      }
-      if (caso.status === 'resolvido') throw new Recusa(409, 'Caso resolvido: reabra antes de acionar o operador.', 'caso_fechado');
-      if (!o.operador.habilitado(s.workspace)) {
-        throw new Recusa(403, 'O operador não está habilitado para este workspace.', 'workspace_nao_habilitado');
-      }
-      const assumido = eventos.some(
-        (e) => e.tipo === 'operador_assumiu' && (e.payload as { casoId?: unknown }).casoId === caso.id,
-      );
-      if (assumido) throw new Recusa(409, 'O operador já foi acionado nesta divergência.', 'ja_acionado');
-      const fluxo = o.operador.fluxo();
-      if (!fluxo) throw new Recusa(503, 'O operador não está no ar nesta instância. Tente de novo em instantes.', 'operador_indisponivel');
-      const parte: Parte = propagar(d)[0]?.parte ?? 'transportadora';
-      const r = await fluxo.abrir(o.operador.entradaDoCaso(s.workspace, caso, 'acionar_operador', parte));
-      if (!r.aberto) throw new Recusa(409, 'O operador já foi acionado nesta divergência.', r.motivo);
-      return { ok: true, fluxoId: r.fluxoId, parte };
+      const r = await acionarCaso(o, req.workspace, req.params.id);
+      if (!r.ok) throw new Recusa(r.status, r.erro, r.motivo);
+      return r;
     }),
   );
 
@@ -189,7 +241,9 @@ export function registrarRotasOperador(app: FastifyInstance, o: OpcoesRotasOpera
   // Canais do caso (spec 0032, RF5): a mesma regra da escada — agenda,
   // adaptador configurado e destino permitido — respondida pela rota, nao
   // estimada pela tela. 'preferido' so aparece quando o canal preferido da
-  // transportadora tambem esta autorizado (preferencia nao cria canal).
+  // transportadora tambem esta autorizado (preferencia nao cria canal): a
+  // preferencia aprovada e procurada pelas mesmas chaves do lerCanais do
+  // fluxo (id e nome dos contatos, transportadora do pedido, parte, '*').
   app.get<{ Params: { id: string } }>(
     '/api/casos/:id/canais',
     tratar(async (req) => {
@@ -197,17 +251,39 @@ export function registrarRotasOperador(app: FastifyInstance, o: OpcoesRotasOpera
       const parte: Parte = caso.divergencia
         ? (propagar(caso.divergencia)[0]?.parte ?? 'transportadora')
         : (caso.donoPapel ?? 'transportadora');
+      const fontes = fontesDaEscada(s);
       const canais = await canaisDisponiveisDoCaso({
-        canais: o.canaisOperador ?? [],
-        contato: (_ws, p, c) => s.contatoDaParte(p, c),
-        destinosPermitidos: async () => o.destinosPermitidos?.() ?? [],
+        canais: fontes.canais,
+        contato: fontes.contato,
+        destinosPermitidos: fontes.destinosPermitidos,
         workspace: s.workspace,
         parte,
       });
-      const prefs = (await s.lerConfigWorkspace(CHAVE_PREFS)) as Record<string, { canalInicial?: unknown }> | null;
+      // O lerCanais da escada le o contato de TODOS os canais — o nome e
+      // chave de preferencia aprovada mesmo sem adaptador. A faixa so
+      // consultou os canais com adaptador; para o resto da escada a agenda
+      // e lida aqui, so para as chaves.
+      const chavesPreferencia: string[] = [];
+      for (const c of canais) {
+        const contato = c.contato ?? (c.motivo === 'sem_canal' ? await fontes.contato(s.workspace, parte, c.canal) : null);
+        if (!contato) continue;
+        chavesPreferencia.push(String(contato.id));
+        const nome = contato.nome.trim();
+        if (nome) chavesPreferencia.push(nome);
+      }
       const chaveT = chaveTransportadoraDoPedido(eventos, caso.pedidoId);
-      const pref = ((chaveT !== null && prefs?.[chaveT]) || prefs?.['*'])?.canalInicial;
-      const preferido = typeof pref === 'string' && canais.some((c) => c.canal === pref && c.disponivel) ? pref : undefined;
+      if (chaveT !== null) chavesPreferencia.push(chaveT);
+      chavesPreferencia.push(parte, '*');
+      // As portas do fluxo ja fundem base/backoffice + workspace config;
+      // sem elas (instancia sem operador) vale a leitura direta do config.
+      const mapa = fontes.portas?.preferenciasTransportadora
+        ? await fontes.portas.preferenciasTransportadora(s.workspace)
+        : ((await s.lerConfigWorkspace(CHAVE_PREFS)) as PreferenciasTransportadora | null);
+      const pref = preferenciaDeTransportadora(mapa ?? undefined, chavesPreferencia);
+      const preferido =
+        pref?.canalInicial && canais.some((c) => c.canal === pref.canalInicial && c.disponivel)
+          ? pref.canalInicial
+          : undefined;
       return {
         parte,
         canais: canais.map((c) => ({
@@ -236,10 +312,11 @@ export function registrarRotasOperador(app: FastifyInstance, o: OpcoesRotasOpera
       const parte: Parte = caso.divergencia
         ? (propagar(caso.divergencia)[0]?.parte ?? 'transportadora')
         : (caso.donoPapel ?? 'transportadora');
+      const fontes = fontesDaEscada(s);
       const canais = await canaisDisponiveisDoCaso({
-        canais: o.canaisOperador ?? [],
-        contato: (_ws, p, c) => s.contatoDaParte(p, c),
-        destinosPermitidos: async () => o.destinosPermitidos?.() ?? [],
+        canais: fontes.canais,
+        contato: fontes.contato,
+        destinosPermitidos: fontes.destinosPermitidos,
         workspace: s.workspace,
         parte,
       });

@@ -247,6 +247,9 @@ export interface AjustesAdmin {
   janelaInicio: number;
   janelaFim: number;
   janelaTodosDias: boolean;
+  nivelAutonomia: number;
+  horaResumo: number;
+  emailAnalista: string;
 }
 
 export interface ConfigAdmin {

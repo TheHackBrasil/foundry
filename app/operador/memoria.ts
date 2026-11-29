@@ -1,20 +1,28 @@
-// Memoria por transportadora (spec 0032, RF2; origem Gui operador/memoria.ts).
-// Projecao pura do ledger do workspace, sem texto: por canal, quantas
-// tentativas aceitas houve, quantas tiveram resposta e o tempo medio ate a
-// resposta. Entra no contexto do decisor para ele escolher o canal que essa
-// transportadora costuma atender.
+// Memoria por transportadora (spec 0032, RF2; origem Gui operador/memoria.ts,
+// specs 0020/RF2 e 0021/RF5 dela). Projecao pura do ledger do workspace, sem
+// texto: por canal, quantas tentativas aceitas houve, quantas tiveram
+// resposta e o tempo medio ate a resposta. Entra no contexto do decisor para
+// ele escolher o canal que essa transportadora costuma atender.
 //
-// Diferenca da origem: no Gui a memoria era do contato unico da agenda;
-// aqui os eventos se agrupam pela chave estavel da transportadora —
+// Agrupamento: os eventos se agrupam pela chave estavel da transportadora —
 // `transp:<id>` do transportadora_vinculada mais recente do pedido,
 // `contato:<contatoId>` quando nao ha vinculo, `pedido:<pedidoId>` sem os
-// dois (identidade desconhecida nao agrega cargas; contrato corrigido). A
-// taxonomia de resposta e a da base: resposta_cobranca com classe
-// informativa conta; automatica e nao_relacionada nao.
+// dois (identidade desconhecida nao agrega cargas; contrato corrigido).
+//
+// Spec 0021: `calcularMemoriaSemantica` devolve, junto com o historico, as
+// notas derivadas dos mesmos eventos — o canal que mais responde, a faixa
+// de horario das respostas por canal e o ultimo contato identificavel que
+// respondeu. So fatos de evento: nenhum nome ou destino sai daqui quando o
+// payload nao o carrega (RF5 da spec, A5).
+//
+// Taxonomias de resposta: as duas convivem no ledger — resposta_cobranca
+// (pipeline da base, classes status_informado/retorno_prometido/...) e
+// resposta_classificada (spec 0019, classes status/promessa_com_prazo/...).
+// automatica e nao_relacionada nunca contam como resposta com conteudo.
 
 import type { Evento } from '../shared/model.js';
 
-export const TIPOS_MEMORIA = ['contato_aceito', 'resposta_cobranca', 'ligacao_concluida'] as const;
+export const TIPOS_MEMORIA = ['contato_aceito', 'resposta_cobranca', 'resposta_classificada', 'ligacao_concluida'] as const;
 
 // A projecao semantica precisa tambem do contato_iniciado: e ele quem liga a
 // chave do contato ao contatoId da agenda. E do transportadora_vinculada:
@@ -27,16 +35,21 @@ export interface MemoriaCanal {
   minutosMedioResposta: number | null;
 }
 
+// Canais que a memoria conta (spec 0021: 'portal' entra junto dos antigos).
 export const CANAIS_MEMORIA = ['email', 'whatsapp', 'ligacao', 'portal'] as const;
 export type CanalMemoria = (typeof CANAIS_MEMORIA)[number];
 
 export type HistoricoTransportadora = Partial<Record<CanalMemoria, MemoriaCanal>>;
 
-// Faixa do dia em que a resposta chegou, no fuso de Brasilia: manha 6h as
-// 12h, tarde 12h as 18h, noite 18h em diante — a madrugada entra na noite.
+// Faixa do dia em que a resposta chegou (spec 0021, RF5), no fuso de
+// Brasilia: manha 6h as 12h, tarde 12h as 18h, noite 18h em diante — a
+// madrugada (0h as 6h) entra na noite.
 export const FAIXAS_HORARIO = ['manha', 'tarde', 'noite'] as const;
 export type FaixaHorario = (typeof FAIXAS_HORARIO)[number];
 
+// O que o payload identifica do contato que respondeu, sem inventar:
+// contatoId quando a chave liga a resposta ao contato_iniciado; nome e
+// destino so quando o proprio evento os carrega.
 export interface ContatoQueRespondeu {
   canal: CanalMemoria;
   em: string; // instante da resposta, ISO
@@ -46,7 +59,10 @@ export interface ContatoQueRespondeu {
 }
 
 export interface NotasTransportadora {
+  // Maior taxa respostas/tentativas entre canais com 2+ tentativas; null sem
+  // base (menos de 2 tentativas em todos os canais ou nenhuma resposta).
   canalMelhor: CanalMemoria | null;
+  // Respostas por faixa, por canal: {ligacao: {tarde: 2}}.
   faixasPorCanal: Partial<Record<CanalMemoria, Partial<Record<FaixaHorario, number>>>>;
   ultimoContatoQueRespondeu: ContatoQueRespondeu | null;
 }
@@ -58,21 +74,37 @@ export interface MemoriaSemantica {
 
 // Ligacao conta como resposta quando alguem atendeu e conversou.
 const LIGACAO_ATENDIDA = new Set(['user_hangup', 'agent_hangup', 'call_transfer']);
-// Classes da taxonomia da base (shared/resposta.ts) que contam como
-// resposta com conteudo. automatica e nao_relacionada ficam fora.
-const CLASSES_COM_RESPOSTA = new Set(['status_informado', 'retorno_prometido', 'pergunta_sem_informacao']);
+// Classes com conteudo nas duas taxonomias do ledger: a da base
+// (status_informado/retorno_prometido/pergunta_sem_informacao, de
+// shared/resposta.ts) e a do Gui (status/promessa_com_prazo/pergunta/
+// sem_conteudo/pedido_de_compromisso/alerta, de agente/classificador.ts).
+// automatica e nao_relacionada ficam fora.
+const CLASSES_COM_RESPOSTA = new Set([
+  'status_informado',
+  'retorno_prometido',
+  'pergunta_sem_informacao',
+  'status',
+  'promessa_com_prazo',
+  'pergunta',
+  'sem_conteudo',
+  'pedido_de_compromisso',
+  'alerta',
+]);
 
-// America/Sao_Paulo sem horario de verao desde 2019: UTC-3 o ano todo.
+// America/Sao_Paulo sem horario de verao desde 2019: UTC-3 o ano todo, como
+// portas-operador.ts ja assume para a janela de contato.
 const OFFSET_SP_MS = -3 * 3_600_000;
 
 function canalDe(c: unknown): CanalMemoria | null {
   return (CANAIS_MEMORIA as readonly string[]).includes(String(c)) ? (c as CanalMemoria) : null;
 }
 
-// Resposta com conteudo ou ligacao atendida com conversa (>= 10s).
+// Resposta com conteudo (resposta_cobranca da base ou resposta_classificada
+// da spec 0019) ou ligacao atendida com conversa (>= 10s).
 function eventoRespondeu(ev: Evento, p: Record<string, unknown>): boolean {
   return (
-    (ev.tipo === 'resposta_cobranca' && CLASSES_COM_RESPOSTA.has(String(p['classe']))) ||
+    ((ev.tipo === 'resposta_cobranca' || ev.tipo === 'resposta_classificada') &&
+      CLASSES_COM_RESPOSTA.has(String(p['classe']))) ||
     (ev.tipo === 'ligacao_concluida' && LIGACAO_ATENDIDA.has(String(p['resultado'])) && Number(p['duracaoS'] ?? 0) >= 10)
   );
 }
@@ -144,6 +176,9 @@ export function canalMelhorDoHistorico(historico: HistoricoTransportadora): Cana
   return melhor !== null && melhorRespostas > 0 ? melhor : null;
 }
 
+// Historico + notas derivadas dos mesmos eventos (spec 0021, RF5). O
+// historico sai do mesmo passe de `calcularMemoria`; as notas leem a hora da
+// resposta (Brasilia) e a identificacao que o payload traz.
 export function calcularMemoriaSemantica(eventos: readonly Evento[]): MemoriaSemantica {
   const historico = calcularMemoria(eventos);
   // chave do contato -> o que o contato_iniciado identifica (contatoId e,
@@ -172,6 +207,7 @@ export function calcularMemoriaSemantica(eventos: readonly Evento[]): MemoriaSem
     const faixas = (faixasPorCanal[canal] ??= {});
     const faixa = faixaDaHora(ev.ts);
     faixas[faixa] = (faixas[faixa] ?? 0) + 1;
+    // Identificacao: o proprio evento primeiro; depois a chave do contato.
     const chave = typeof p['chave'] === 'string' ? contatoPorChave.get(`${ev.pedidoId}:${p['chave']}`) : undefined;
     const contatoIdDireto = Number(p['contatoId']);
     ultimo = {
@@ -252,6 +288,7 @@ export function memoriasPorTransportadora(eventos: readonly Evento[]): Map<strin
       ev.tipo === 'contato_aceito' ||
       ev.tipo === 'contato_iniciado' ||
       ev.tipo === 'resposta_cobranca' ||
+      ev.tipo === 'resposta_classificada' ||
       (ev.tipo === 'ligacao_concluida' && typeof p['canal'] === 'string');
     if (!relevante) continue;
     const chave = chaveTransportadoraDoPedido(eventos, ev.pedidoId);

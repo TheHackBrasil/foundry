@@ -3,7 +3,8 @@
 // cliente LLM que o motor consome (DIP: a implementacao concreta fica em
 // llm.ts; em teste entra um cliente de mentira, sem stub global de fetch).
 
-import type { Evento, ProjecaoPedido, TipoBlocoGenUI } from '../../shared/model.js';
+import type { Evento, Parte, ProjecaoPedido, TipoBlocoGenUI } from '../../shared/model.js';
+import type { ResultadoEfeito, SnapshotPolitica } from '../../operador/fluxo/caso.js';
 import type {
   DefinicaoToolLlm,
   MensagemAgenteLlm,
@@ -12,6 +13,42 @@ import type {
 } from '../llm.js';
 import type { LedgerStore } from '../store.js';
 import type { LeituraReferenciaConversa } from './contextoTipos.js';
+
+// Canais que o acionamento do operador aceita pedir pelo Assistente (spec
+// 0021, RF8): os tres do operador hoje mais o portal da spec em implantação.
+export type CanalAcionamento = 'email' | 'ligacao' | 'whatsapp' | 'portal';
+
+// Preferência do analista no acionamento: o canal que ele pediu e a
+// orientação em texto ("liga agora para a JSL"). O fluxo decide se honra;
+// a tool só valida e repassa.
+export interface PedidoAcionamento {
+  canal?: CanalAcionamento;
+  mensagem?: string;
+}
+
+// Pedido de efeito imediato montado pela tool a partir do ledger: o fluxo
+// que assumiu o caso (fluxoId, parte, politica do operador_assumiu) e a
+// tentativa livre para a chave do contato_iniciado.
+export interface PedidoEfeitoImediato {
+  workspace: string;
+  pedidoId: string;
+  casoId: string;
+  parte: Parte;
+  fluxoId: string;
+  tentativa: number;
+  politica: SnapshotPolitica;
+}
+
+// Retorno agendado: acordar os fluxos do pedido num instante futuro (ms de
+// epoch). O casoId é contexto; o acordar vale para o pedido inteiro.
+export interface PedidoRetorno {
+  workspace: string;
+  pedidoId: string;
+  casoId?: string;
+  emMs: number;
+}
+
+export type ResultadoAgendado = { ok: true } | { ok: false; erro: string };
 
 export interface ContextoTools {
   sessao: LedgerStore;
@@ -36,7 +73,22 @@ export interface ContextoTools {
   // Ferramentas habilitadas so nesta execucao. O registro estatico continua
   // sendo o baseline; o modo truncamento nao recebe extras nem muda schemas.
   toolsExtras?: ToolAgente[];
+  // Spec 0020 (RF6): aciona o operador num caso pela mesma regra e politica
+  // da rota /api/casos/:id/acionar. Spec 0021 (RF8): recebe o canal e a
+  // mensagem pedidos pelo analista. Ausente, a ferramenta responde que o
+  // operador nao esta disponivel.
+  acionarOperador?: (casoId: string, pedido?: PedidoAcionamento) => Promise<ResultadoAcionarOperador>;
+  // Spec 0021 (RF8): e-mail imediato do operador no caso, pelo mesmo
+  // caminho de efeito do fluxo (kill switch, politica, limites e a marca
+  // de intencao), nunca direto no adaptador do canal.
+  enviarEmailOperador?: (pedido: PedidoEfeitoImediato) => Promise<ResultadoEfeito>;
+  // Spec 0021 (RF8): agenda a hora em que o operador volta a olhar o caso.
+  agendarRetornoOperador?: (pedido: PedidoRetorno) => Promise<ResultadoAgendado>;
 }
+
+export type ResultadoAcionarOperador =
+  | { ok: true; fluxoId: string; parte: string }
+  | { ok: false; status: number; erro: string; motivo?: string };
 
 export interface ResultadoTool {
   ok: boolean;

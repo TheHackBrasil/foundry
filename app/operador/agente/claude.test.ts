@@ -381,7 +381,9 @@ describe('custo estimado (RF9, A7)', () => {
 
   it('sem usage nao ha uso; os padroes cobrem os dois modelos do operador', () => {
     expect(lerUso(resposta())).toBeNull();
-    expect(Object.keys(PRECOS_ESTIMADOS_PADRAO).sort()).toEqual([MODELO_AGENTE_PADRAO, MODELO_EXTRACAO_PADRAO].sort());
+    expect(Object.keys(PRECOS_ESTIMADOS_PADRAO).sort()).toEqual(
+      [MODELO_AGENTE_PADRAO, MODELO_EXTRACAO_PADRAO, 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna'].sort(),
+    );
     const haiku = lerUso(resposta({ model: MODELO_EXTRACAO_PADRAO, usage: { input_tokens: 2_000, output_tokens: 300 } }));
     expect(haiku?.custoEstimadoBrl).toBeGreaterThan(0);
     expect(haiku?.custoEstimadoBrl).toBeLessThan(0.01);

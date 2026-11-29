@@ -9,11 +9,13 @@ import type { CampoVigiado } from '../../../shared/model.ts';
 import { formatarConfianca, formatarMomento, formatarValor, rotuloCampo, rotuloFonte } from '../format.ts';
 import { obterEvidencia, type EvidenciaBaixada } from './api.ts';
 import {
+  divergenciasDoItem,
   formatarBrl,
   rotuloCanalOperador,
   rotuloCategoria,
   rotuloCodigo,
-  rotuloItemLinha,
+  seloConferencia,
+  tituloItemLinha,
 } from './operador.ts';
 
 export type CargaLinha =
@@ -249,17 +251,38 @@ function CamposDeclarados({ item }: { item: ItemLinhaTempo }) {
 }
 
 const temFatos = (i: ItemLinhaTempo): boolean =>
-  [i.canal, i.fonte, i.versao, i.aprovador, i.fornecedor, i.motivo, i.resultado, i.custoEstimadoBrl, i.custoBrl, i.confianca].some(
+  [i.canal, i.fonte, i.versao, i.aprovador, i.fornecedor, i.motivo, i.resultado, i.custoEstimadoBrl, i.custoBrl, i.confianca, i.classe, i.sinais].some(
     (v) => v !== undefined,
-  );
+  ) || divergenciasDoItem(i).length > 0;
+
+const ROTULO_CLASSE: Record<string, string> = {
+  status: 'Declarou status ou data',
+  promessa_com_prazo: 'Prometeu retornar',
+  pergunta: 'Fez uma pergunta',
+  sem_conteudo: 'Sem o que foi pedido',
+  pedido_de_compromisso: 'Pediu compromisso (vai ao analista)',
+  alerta: 'Alerta (vai ao analista)',
+  automatica: 'Resposta automática',
+};
+
+const ROTULO_SINAL: Record<string, string> = {
+  dkim: 'assinatura',
+  conversa: 'conversa certa',
+  remetente: 'remetente esperado',
+  schema: 'formato válido',
+  concordancia: 'parser e IA concordam',
+};
 
 function ItemLinha({ casoId, item }: { casoId: string; item: ItemLinhaTempo }) {
   const hashes = item.hashes ?? [];
+  const selo = seloConferencia(item);
+  const divergencias = divergenciasDoItem(item);
   return (
     <li className="op-linha-item" data-categoria={item.categoria}>
       <div className="op-caso-topo">
         <span className={CLASSE_CATEGORIA[item.categoria]}>{rotuloCategoria(item.categoria)}</span>
-        <strong className="op-linha-titulo">{rotuloItemLinha(item)}</strong>
+        <strong className="op-linha-titulo">{tituloItemLinha(item)}</strong>
+        {selo && <span className={selo.classe}>{selo.texto}</span>}
         <time className="meta mono num" dateTime={item.ts}>
           {formatarMomento(item.ts)}
         </time>
@@ -322,13 +345,38 @@ function ItemLinha({ casoId, item }: { casoId: string; item: ItemLinhaTempo }) {
               <dd className="num">{formatarBrl(item.custoBrl)}</dd>
             </div>
           )}
+          {item.classe && (
+            <div>
+              <dt className="meta">Leitura</dt>
+              <dd>{ROTULO_CLASSE[item.classe] ?? rotuloCodigo(item.classe)}</dd>
+            </div>
+          )}
+          {item.sinais && (
+            <div>
+              <dt className="meta">Confiança {item.forte ? '(forte: entrou sem revisão)' : '(foi para a revisão)'}</dt>
+              <dd>{item.sinais.map((s) => ROTULO_SINAL[s] ?? s).join(', ')}</dd>
+            </div>
+          )}
           {item.confianca !== undefined && (
             <div>
               <dt className="meta">Confiança da extração</dt>
               <dd className="num">{formatarConfianca(item.confianca)}</dd>
             </div>
           )}
+          {divergencias.length > 0 && (
+            <div>
+              <dt className="meta">Diverge da declaração em</dt>
+              <dd>{divergencias.map((d) => rotuloCampo(d as CampoVigiado)).join(', ')}</dd>
+            </div>
+          )}
         </dl>
+      )}
+      {/* Decisão narrada no título já leva o motivo: não repete embaixo. */}
+      {item.racional && item.tipo !== 'operador_decidiu' && (
+        <p className="op-racional">
+          <span className="meta">Motivo: </span>
+          {item.racional}
+        </p>
       )}
       {item.categoria === 'declaracao' && <CamposDeclarados item={item} />}
       {hashes.length > 0 && (

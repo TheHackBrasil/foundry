@@ -192,6 +192,7 @@ const ROTULO_PENDENCIA = new Map<string, string>([
   ['sem_atualizacao', 'Pedido sem atualização além do limite'],
   ['cte_sem_nfe', 'CT-e presente sem a NF-e correspondente'],
   ['entrega_sem_confirmacao', 'Previsão passou sem status de entrega'],
+  ['previsao_proxima_sem_confirmacao', 'Previsão chegando sem confirmação'],
 ]);
 
 export const rotuloPendencia = (motivo: string): string =>
@@ -571,7 +572,7 @@ export function proximoPassoCaso(c: CasoLista, ctx: ContextoPasso): PassoCaso {
   return {
     titulo: 'Acione o operador',
     texto:
-      'Ele manda e-mail para quem é responsável pelo valor. Sem resposta no prazo, propõe WhatsApp ou ligação, que só saem com a sua aprovação.',
+      'Ele cobra a transportadora começando pelo canal mais barato e decide os próximos passos sozinho, dentro dos limites do backoffice. O motivo de cada decisão aparece na linha do tempo.',
     acao: 'acionar',
     rotuloAcao: 'Acionar o operador',
     tom: 'acao',

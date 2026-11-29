@@ -1,6 +1,8 @@
 // Evidencia do operador (spec 0017, RF17 e RF25): audio, transcricao e
 // mensagem de WhatsApp ficam na tabela evidencias, enderecados por
 // (workspace_id, hash sha256) e apagados em apagar_em (90 dias por padrao).
+// Spec 0021 (RF3, T131): 'documento' cobre o comprovante de entrega que a
+// visao leu, imagem ou PDF gravado por quem recebeu, sem download.
 // Fora dela circula so o hash. O download aceita so https em host de uma
 // lista fechada, com limite de tamanho e de tipo; o fetch entra por parametro.
 // A gravacao passa pela PortaEvidencias, que a integracao liga ao store.
@@ -12,7 +14,7 @@
 import { createHash } from 'node:crypto';
 import { normalizarTelefoneE164 } from './politica.js';
 
-export const TIPOS_EVIDENCIA = ['audio', 'transcricao', 'whatsapp'] as const;
+export const TIPOS_EVIDENCIA = ['audio', 'transcricao', 'whatsapp', 'documento'] as const;
 
 export type TipoEvidencia = (typeof TIPOS_EVIDENCIA)[number];
 
@@ -24,10 +26,13 @@ const MIB = 1024 * 1024;
 
 // Limites padrao por tipo. Uma ligacao de 10 min em WAV mono de 8 kHz tem
 // perto de 10 MB; o teto de audio deixa folga para estereo ou taxa maior.
+// 'documento' (comprovante lido pela visao, spec 0021): foto de canhoto em
+// JPEG pesa ate alguns MB; o teto cobre PDF de poucas paginas.
 export const LIMITE_BYTES_PADRAO: Readonly<Record<TipoEvidencia, number>> = {
   audio: 25 * MIB,
   transcricao: 2 * MIB,
   whatsapp: 5 * MIB,
+  documento: 10 * MIB,
 };
 
 // Media types aceitos por tipo (sem parametros, em minusculas). O fornecedor
@@ -36,6 +41,7 @@ export const TIPOS_CONTEUDO_PADRAO: Readonly<Record<TipoEvidencia, readonly stri
   audio: ['audio/mpeg', 'audio/mp3', 'audio/wav', 'audio/x-wav', 'audio/wave', 'audio/ogg', 'audio/webm', 'audio/mp4', 'audio/aac', 'audio/flac'],
   transcricao: ['application/json', 'text/plain'],
   whatsapp: ['application/json', 'text/plain', 'audio/ogg'],
+  documento: ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf'],
 };
 
 export const TIMEOUT_DOWNLOAD_PADRAO_MS = 30_000;

@@ -3,24 +3,28 @@
 // do operador/cobranças e o que mudou nas últimas 24 horas — tudo composto
 // client-side dos GETs existentes, com deep link específico por item.
 // A apresentação temporizada de insights foi aposentada de verdade: sem
-// timer, sem storage, sem o GET de métricas que só ela consumia. O CTA de
-// Mandatos fica visível no cabeçalho; demonstração e primeiro uso vêm
-// depois das superfícies operacionais.
+// timer, sem storage, sem auto-abertura. O que sobrou é a sequência
+// manual — abre só pelo botão "Ver a apresentação", com o GET de
+// métricas lazy (uma leitura por sessão). O CTA de Mandatos fica visível
+// no cabeçalho; demonstração e primeiro uso vêm depois das superfícies
+// operacionais.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ItemRevisao } from '../../../shared/model.ts';
+import type { ItemRevisao, Metricas } from '../../../shared/model.ts';
 import type { PlanoContatoProjetado } from '../../../shared/casos.ts';
 import { CASOS_ATIVOS } from '../../../shared/excecoes.ts';
 import type { PedidoResumo } from '../api.ts';
 import { listarRevisao } from '../apiOps.ts';
-import { comporMudancas, type ItemMesa } from '../insights.ts';
+import { comporInsights, comporMudancas, type ItemMesa } from '../insights.ts';
 import { comporFilaTrabalho, atrasoTexto, type ItemTrabalho, type AvisoConfig } from '../prioridade.ts';
 import { chaveCurta, formatarMomento } from '../format.ts';
-import { listarCasos, listarCobrancas, listarCompromissos, listarPlanos } from '../operacao/api.ts';
+import { listarCasos, listarCobrancas, listarCompromissos, listarMetricas, listarPlanos } from '../operacao/api.ts';
 import type { CasoLista, CobrancaLista, CompromissoLista } from '../operacao/dominio.ts';
+import { dataLonga } from '../operacao/briefing.ts';
 import { listarFilaOperacional, type FilaOperacionalResposta } from '../valor/api.ts';
 import { adaptarFilaServidor } from '../valor/fila.ts';
 import { IconeMais, IconeSeta } from './icones.tsx';
+import { StoryOverlay, type SlideHistoria } from './StoryOverlay.tsx';
 import { DemoInterativa } from './DemoInterativa.tsx';
 import { PrimeiroUso } from './PrimeiroUso.tsx';
 import { ResultadosAuditaveis } from './ResultadosAuditaveis.tsx';
@@ -310,6 +314,15 @@ export function EntradaInsights({
   });
   const [recarregando, setRecarregando] = useState(false);
   const fetchSeq = useRef(0);
+  // Apresentação manual de insights (spec 0033): abre só pelo botão "Ver a
+  // apresentação" — sem timer, sem storage, sem auto-abertura. A sessão
+  // remonta o overlay a cada abertura, como no briefing do operador.
+  const [apresentacaoAberta, setApresentacaoAberta] = useState(false);
+  const [apresentacaoSessao, setApresentacaoSessao] = useState(0);
+  // Métricas só servem à apresentação: o GET é lazy e acontece uma vez,
+  // quando a pessoa pede a sequência pela primeira vez.
+  const [metricas, setMetricas] = useState<Metricas | null>(null);
+  const metricasSeq = useRef(0);
 
   // Cinco GETs em paralelo + fanout de planos por caso ativo da sessão.
   // Cada fonte cai no próprio estado: parcial explícito, nunca tela quebrada.
@@ -445,6 +458,78 @@ export function EntradaInsights({
     aoDadosOperacionaisAlterados?.();
   }, [carregar, aoDadosOperacionaisAlterados]);
 
+  const abrirApresentacao = useCallback(() => {
+    setApresentacaoSessao((s) => s + 1);
+    setApresentacaoAberta(true);
+    if (metricasSeq.current === 0) {
+      const seq = ++metricasSeq.current;
+      void listarMetricas()
+        .then((r) => {
+          if (seq === metricasSeq.current) setMetricas(r.metricas);
+        })
+        .catch(() => {
+          // Sem métricas os insights que dependem dela ficam de fora —
+          // degradação por fonte, nunca tela quebrada.
+        });
+    }
+  }, []);
+
+  // Cada insight vira um slide com a figura em corpo gigante (a identidade
+  // editorial da sequência original), título e texto; o CTA navega para o
+  // pedido. Sequência vazia vira capa honesta, nunca números inventados.
+  const slidesApresentacao = useMemo<SlideHistoria[]>(() => {
+    const itens = comporInsights(pedidos, casos, metricas);
+    if (itens.length === 0) {
+      return [
+        {
+          id: 'vazio',
+          titulo: 'Nada para apresentar ainda',
+          escuro: true,
+          corpo: (
+            <div className="bf-capa-corpo">
+              <p className="bf-capa-titulo" id="bf-titulo">Nada para apresentar ainda</p>
+              <p className="bf-capa-data">{dataLonga(new Date())}</p>
+              <p className="bf-texto">
+                Quando pedidos, divergências e casos acumularem leitura, a síntese do que o Forseti já viu aparece aqui.
+              </p>
+            </div>
+          ),
+        },
+      ];
+    }
+    return itens.map((ins) => ({
+      id: ins.id,
+      titulo: ins.titulo,
+      corpo: (
+        <>
+          <div className="bf-slide-cab">
+            <p className="bf-kicker">O que o Forseti já viu</p>
+            <p className="bf-atualizado">{dataLonga(new Date())}</p>
+          </div>
+          <p className="insights-figura num">{ins.figura}</p>
+          <h2 className="bf-titulo" id="bf-titulo">
+            {ins.titulo}
+          </h2>
+          <p className="bf-texto">
+            {ins.texto}
+            {ins.simulacao && (
+              <>
+                {' '}
+                <span className="pilula-sutil insights-sim">simulação</span>
+              </>
+            )}
+          </p>
+        </>
+      ),
+      acao: {
+        texto: 'Ver no pedido',
+        aoClicar: () => {
+          window.location.hash = `#/pedido/${encodeURIComponent(ins.pedidoId)}`;
+        },
+      },
+    }));
+  }, [pedidos, casos, metricas]);
+
   return (
     <section className="mesa" aria-labelledby="mesa-t">
       <header className="mesa-cab">
@@ -467,6 +552,11 @@ export function EntradaInsights({
           </a>
           <button type="button" className="botao-sutil" disabled={recarregando} onClick={recarregarManual}>
             {recarregando ? 'Atualizando…' : 'Atualizar'}
+          </button>
+          {/* Reabertura manual da apresentação de insights: sequência sob
+              demanda, nunca auto-aberta (spec 0033). */}
+          <button type="button" className="botao-sutil" onClick={abrirApresentacao}>
+            Ver a apresentação
           </button>
         </div>
       </header>
@@ -567,6 +657,16 @@ export function EntradaInsights({
       <PrimeiroUso pedidos={pedidos} casos={casos} revisao={revisao} aoEnviarDocumento={aoEnviarDocumento} />
       <DemoInterativa aoAnunciar={aoAnunciar} aoDadosAlterados={dadosDemoAlterados} />
       <ResultadosAuditaveis />
+
+      <StoryOverlay
+        key={apresentacaoSessao}
+        aberto={apresentacaoAberta}
+        slides={slidesApresentacao}
+        aoFechar={() => setApresentacaoAberta(false)}
+        textoTeclas="Setas trocam de insight · Enter segue o botão · Esc fecha"
+        avancoMs={7000}
+        rotuloProgresso="Progresso da apresentação de insights"
+      />
     </section>
   );
 }
