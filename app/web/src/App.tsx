@@ -11,6 +11,7 @@ import { EnvioArquivos } from './components/EnvioArquivos.tsx';
 import {
   IconeAgenda,
   IconeAssistente,
+  IconeChevron,
   IconeFechar,
   IconeMais,
   IconeTorre,
@@ -28,6 +29,7 @@ import {
   rotaRevisao,
   rotaSairRevisao,
 } from './operacao/dominio.ts';
+import { auxiliarAberto, tarefaAuxiliar } from './navegacao.ts';
 import { paginaDoHash, tarefaDoHash } from './rotas.ts';
 import { PaginaPedidos } from './components/PaginaPedidos.tsx';
 import { PaginaParceiros } from './components/PaginaParceiros.tsx';
@@ -117,6 +119,11 @@ export function App() {
   const rotaEfetiva = pagina === 'torre' ? torre.rota : pagina;
   const [tema, setTema] = useState<Tema>(temaInicial);
   const [menuMobileAberto, setMenuMobileAberto] = useState(false);
+  // Grupo auxiliar do rail (spec 0033, RF1): null = sem escolha manual; a
+  // rota ativa dentro do grupo o reabre por cima da preferência anterior.
+  const [auxPreferido, setAuxPreferido] = useState<boolean | null>(null);
+  const auxAtivo = tarefaAuxiliar(tarefaAtual);
+  const auxAberto = auxiliarAberto(tarefaAtual, auxPreferido);
   // Revisão aberta pela URL (deep link) ou por ação manual sem trocar a rota
   // (fora da operação o drawer cobre o pedido sem tirar ele do lugar).
   const [revisaoManual, setRevisaoManual] = useState(false);
@@ -173,6 +180,12 @@ export function App() {
     window.addEventListener('hashchange', aoMudar);
     return () => window.removeEventListener('hashchange', aoMudar);
   }, []);
+
+  // Entrar em rota do grupo auxiliar limpa a escolha manual: a seção reabre
+  // para mostrar o destino ativo em vez de ficar fechada com ele dentro.
+  useEffect(() => {
+    if (auxAtivo) setAuxPreferido(null);
+  }, [auxAtivo]);
 
   // Gerencia foco, Escape e bloqueio de rolagem da gaveta lateral em telas estreitas.
   useEffect(() => {
@@ -488,33 +501,6 @@ export function App() {
                 <span>Casos</span>
               </a>
               <a
-                href="#/pedidos"
-                className="rail-nav-link"
-                aria-current={tarefaAtual === 'pedidos' ? 'page' : undefined}
-                onClick={fecharMenuMobile}
-              >
-                <IconeTorre />
-                <span>Pedidos</span>
-              </a>
-              <a
-                href="#/parceiros"
-                className="rail-nav-link"
-                aria-current={tarefaAtual === 'parceiros' ? 'page' : undefined}
-                onClick={fecharMenuMobile}
-              >
-                <IconeAgenda />
-                <span>Parceiros</span>
-              </a>
-              <a
-                href={hrefIA}
-                className="rail-nav-link"
-                aria-current={tarefaAtual === 'assistente' ? 'page' : undefined}
-                onClick={fecharMenuMobile}
-              >
-                <IconeAssistente />
-                <span>Assistente IA</span>
-              </a>
-              <a
                 href="#/mandatos"
                 className="rail-nav-link"
                 aria-current={tarefaAtual === 'mandatos' ? 'page' : undefined}
@@ -524,14 +510,58 @@ export function App() {
                 <span>Mandatos</span>
               </a>
               <a
-                href="#/laboratorio"
+                href="#/pedidos"
                 className="rail-nav-link"
-                aria-current={tarefaAtual === 'laboratorio' ? 'page' : undefined}
+                aria-current={tarefaAtual === 'pedidos' ? 'page' : undefined}
                 onClick={fecharMenuMobile}
               >
-                <IconeLaboratorio />
-                <span>Laboratório</span>
+                <IconeTorre />
+                <span>Pedidos</span>
               </a>
+
+              {/* Grupo auxiliar recolhível (spec 0033, RF1): URLs preservadas;
+                  abre sozinho quando a rota ativa está dentro dele. */}
+              <div className="rail-nav-aux" data-ativo={auxAtivo ? 'true' : undefined}>
+                <button
+                  type="button"
+                  className="rail-nav-aux-btn"
+                  aria-expanded={auxAberto}
+                  aria-controls="rail-nav-aux-itens"
+                  onClick={() => setAuxPreferido(!auxAberto)}
+                >
+                  <IconeChevron />
+                  <span>Ferramentas</span>
+                </button>
+                <div id="rail-nav-aux-itens" className="rail-nav-aux-itens" hidden={!auxAberto}>
+                  <a
+                    href="#/parceiros"
+                    className="rail-nav-link"
+                    aria-current={tarefaAtual === 'parceiros' ? 'page' : undefined}
+                    onClick={fecharMenuMobile}
+                  >
+                    <IconeAgenda />
+                    <span>Parceiros</span>
+                  </a>
+                  <a
+                    href={hrefIA}
+                    className="rail-nav-link"
+                    aria-current={tarefaAtual === 'assistente' ? 'page' : undefined}
+                    onClick={fecharMenuMobile}
+                  >
+                    <IconeAssistente />
+                    <span>Assistente IA</span>
+                  </a>
+                  <a
+                    href="#/laboratorio"
+                    className="rail-nav-link"
+                    aria-current={tarefaAtual === 'laboratorio' ? 'page' : undefined}
+                    onClick={fecharMenuMobile}
+                  >
+                    <IconeLaboratorio />
+                    <span>Laboratório</span>
+                  </a>
+                </div>
+              </div>
             </nav>
 
             <PedidoLista

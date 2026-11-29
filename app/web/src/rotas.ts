@@ -1,8 +1,10 @@
-// Navegação por tarefas (spec 0020, RF18): resolve o hash em Visão geral,
-// Casos, Pedidos, Parceiros, Assistente, Admin ou Laboratório (spec 0021),
-// com os aliases de rotas antigas lidos aqui uma única vez. Função pura:
-// o App só pergunta e marca aria-current; não há segunda interpretação de
-// hash espalhada na tela.
+// Navegação por tarefas (spec 0020, RF18; agrupamento na spec 0033, RF1):
+// resolve o hash em Visão geral, Casos, Mandatos, Pedidos, Parceiros,
+// Assistente, Admin ou Laboratório, com os aliases de rotas antigas lidos
+// aqui uma única vez. Quais tarefas formam o percurso principal e quais
+// ficam no grupo auxiliar é decisão de navegacao.ts. Função pura: o App
+// só pergunta e marca aria-current; não há segunda interpretação de hash
+// espalhada na tela.
 
 import { ehHashCasos } from './operacao/dominio.ts';
 import { ehHashLaboratorio } from './laboratorio/rotaLab.ts';
