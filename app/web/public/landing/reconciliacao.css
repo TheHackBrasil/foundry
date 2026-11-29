@@ -941,3 +941,96 @@ body.audit-zone .audit-panel:not([hidden]) { opacity: 1; visibility: visible; }
   .audit-note { max-width: 11rem; white-space: normal; min-height: 2.75rem; }
   body.audit-on .audit-note { display: flex; align-items: center; }
 }
+/* --------------------------------------------------------------------------
+   VERSÕES PARCIAIS — epílogo estático do caso
+   Síntese das três fontes do prazo, fora do trilho de pan. Mesma matéria
+   visual dos cards da estrada: mono nos estados, papel escuro, lavanda no
+   desfecho compartilhado.
+   -------------------------------------------------------------------------- */
+
+.versoes-section {
+  position: relative;
+  background: var(--petroleo-fundo-2);
+  padding: clamp(3.5rem, 7vw, 6rem) 0 clamp(4rem, 8vw, 6.5rem);
+}
+
+.versoes-inner { position: relative; }
+
+.versoes-head {
+  position: relative;
+  max-width: 44rem;
+  margin: 0 0 clamp(1.9rem, 3.2vw, 2.7rem);
+  padding-bottom: 1.15rem;
+}
+
+.versoes-head h2 {
+  margin: 0;
+  font-size: clamp(1.9rem, 3.4vw, 3.1rem);
+  line-height: 1.06;
+  letter-spacing: -0.015em;
+  font-weight: 640;
+  color: var(--tinta-clara);
+}
+
+.versoes-head .audit-note { right: 0; bottom: -0.55rem; }
+
+.versoes-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: clamp(0.9rem, 1.6vw, 1.4rem);
+}
+
+.versoes-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  background: rgba(245, 242, 235, 0.045);
+  border: 1px solid rgba(245, 242, 235, 0.1);
+  border-radius: 4px;
+  padding: clamp(1.1rem, 1.6vw, 1.5rem);
+}
+
+.versoes-card--shared {
+  background: rgba(215, 197, 234, 0.09);
+  border-color: rgba(215, 197, 234, 0.38);
+}
+
+.versoes-claim {
+  margin: 0;
+  font-size: clamp(0.74rem, 0.85vw, 0.85rem);
+  font-weight: 650;
+  letter-spacing: 0.045em;
+  line-height: 1.5;
+  color: var(--tinta-clara);
+}
+
+.versoes-claim b {
+  color: var(--lavanda);
+  font-weight: 700;
+}
+
+.versoes-apoio {
+  margin: 0;
+  color: var(--tinta-media);
+  font-size: clamp(0.85rem, 0.95vw, 0.96rem);
+  line-height: 1.58;
+}
+
+.versoes-close {
+  margin: clamp(1.9rem, 3vw, 2.5rem) 0 0;
+  max-width: 44rem;
+  padding-left: 0.9rem;
+  border-left: 2px solid var(--lavanda);
+  color: var(--tinta-media);
+  font-size: clamp(0.92rem, 1.05vw, 1.05rem);
+  line-height: 1.6;
+}
+
+@media (max-width: 860px) {
+  .versoes-list { grid-template-columns: 1fr; }
+  .versoes-close { max-width: none; }
+}

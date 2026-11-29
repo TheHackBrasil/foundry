@@ -570,6 +570,35 @@
         </div>
       </div>
     </section>
+
+    <!-- =================================================================
+         EPÍLOGO ESTÁTICO DO CASO: VERSÕES PARCIAIS
+         Síntese das três versões do prazo; fora do trilho de pan para
+         permanecer estático. Hipótese criativa vencedora (Crivo+Fábula).
+         ================================================================= -->
+    <section class="versoes-section" aria-labelledby="versoes-title">
+      <div class="shell versoes-inner" data-sc-in>
+        <header class="versoes-head">
+          <h2 id="versoes-title">Duas versões do prazo. Uma reconciliada.</h2>
+          <button class="audit-note audit-note--scenario" type="button" aria-pressed="false" data-audit-title="Cenário de demonstração." data-audit-body="Dados e datas ilustram a reconciliação no protótipo; não representam operação homologada nem medição de mercado.">cenário fictício</button>
+        </header>
+        <ol class="versoes-list">
+          <li class="versoes-card">
+            <p class="versoes-claim mono">Previsão inicial na NF-e: <b>20/01</b></p>
+            <p class="versoes-apoio">O faturamento registrou a saída da mercadoria. O documento fiscal não acompanha trânsito, paradas nem trocas de veículo.</p>
+          </li>
+          <li class="versoes-card">
+            <p class="versoes-claim mono">Transportadora informou em 22/01 às 14:02: <b>25/01</b></p>
+            <p class="versoes-apoio">O transportador registrou a reconsolidação da carga. O armazém de destino não recebeu a nova data.</p>
+          </li>
+          <li class="versoes-card versoes-card--shared">
+            <p class="versoes-claim mono">Previsão compartilhada: <b>25/01</b></p>
+            <p class="versoes-apoio">A Forseti compara as duas versões e registra 25/01 como referência compartilhada para o ajuste da doca.</p>
+          </li>
+        </ol>
+        <p class="versoes-close">Cada ponta opera no próprio sistema. A reconciliação evidencia a divergência na comparação das fontes, sem prometer automação fora do recorte documentado.</p>
+      </div>
+    </section>
     <div class="paper-tear paper-tear--into-light" aria-hidden="true"></div>
 
     <!-- =================================================================
