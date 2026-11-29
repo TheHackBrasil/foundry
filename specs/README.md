@@ -28,8 +28,9 @@ imutável (A9).
 | [0019](0019-operador-autonomo/spec.md) | Operador autônomo por política: o agente decide e age sozinho dentro dos limites do backoffice, e só exceções vão ao analista | aprovada | 2026-11-27 |
 | [0020](0020-operador-proativo/spec.md) | Operador proativo: varredura da carteira, memória por transportadora, entrada espontânea por e-mail, aviso de exceções, painel e conversa pelo Assistente IA | aprovada | 2026-11-28 |
 | [0021](0021-operador-openbot/spec.md) | Operador openbot: canal portal por navegador, visão nos comprovantes com conferência cruzada, memória semântica, sugestão de política com aprovação humana, mais ferramentas do Assistente, notificações e narrador | aprovada | 2026-11-28 |
+| [0022](0022-llm-provedor-fallback/spec.md) | Provedor OpenAI na composição de LLM: porta no contrato do Claude, fallback por ordem de env, mesmas quatro pontas (decisor, extrações e visão) | aprovada | 2026-11-29 |
 
-**Próximo número livre:** `0022`
+**Próximo número livre:** `0023`
 
 ## Lacunas conhecidas
 
