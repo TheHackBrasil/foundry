@@ -2,14 +2,12 @@
 // stories): a capa escura com a data, os slides do que aconteceu no dia, o
 // que voltou para o analista navegavel ao caso e o convite para o
 // assistente. Abre sozinho uma vez por dia quando ha o que contar e por
-// botao no painel; teclado completo e prefers-reduced-motion sem autoplay.
+// botao no painel; a mecanica de stories mora no StoryOverlay compartilhado.
 
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import type { ResumoOperador } from './api.ts';
 import { comporSlidesBriefing, dataLonga, haQuanto, type SlideBriefing } from './briefing.ts';
-import { useMovimentoReduzido } from '../shaders/index.ts';
-import { IconePausa, IconeRetomar, IconeSeta } from '../components/icones.tsx';
-import '../briefing.css';
+import { StoryOverlay, type SlideHistoria } from '../components/StoryOverlay.tsx';
 
 const AVANCO_MS = 8000;
 const COMANDO_ASSISTENTE = 'o que o operador fez hoje?';
@@ -29,7 +27,7 @@ export function jaViuHoje(hoje = new Date()): boolean {
   }
 }
 
-function marcarVistoHoje(hoje = new Date()): void {
+export function marcarVistoHoje(hoje = new Date()): void {
   try {
     window.localStorage.setItem(chaveVistoBriefing(hoje), '1');
   } catch {
@@ -100,248 +98,65 @@ export function BriefingOperador({
   aoAbrirAssistente,
   aoAnunciar,
 }: BriefingOperadorProps) {
-  const slides = useMemo(() => comporSlidesBriefing(resumo), [resumo]);
-  const [idx, setIdx] = useState(0);
-  const [pausado, setPausado] = useState(false);
-  const reduzido = useMovimentoReduzido();
-  const fecharRef = useRef<HTMLButtonElement | null>(null);
-  const cartaoRef = useRef<HTMLDivElement | null>(null);
-  const anunciadoRef = useRef<string | null>(null);
-  const focoAntesRef = useRef<HTMLElement | null>(null);
-
-  const total = slides.length;
-  const idxEfetivo = Math.min(idx, Math.max(0, total - 1));
-  const atual = slides[idxEfetivo];
-  const noUltimo = idxEfetivo === total - 1;
-  const noEscuro = atual?.tipo === 'capa' || atual?.tipo === 'cta';
-
   const fechar = useCallback(() => {
     marcarVistoHoje();
     aoFechar();
-    focoAntesRef.current?.focus();
   }, [aoFechar]);
 
-  const irPara = useCallback(
-    (n: number) => {
-      setPausado(true);
-      setIdx(Math.max(0, Math.min(n, total - 1)));
-    },
-    [total],
-  );
-
-  const abrirCasoAtual = useCallback(() => {
-    const casoId = atual?.linhas?.find((l) => l.casoId)?.casoId;
-    if (casoId) {
-      fechar();
-      aoAbrirCaso(casoId);
-      return true;
-    }
-    return false;
-  }, [atual, fechar, aoAbrirCaso]);
-
-  const seguirCta = useCallback(() => {
-    if (atual?.tipo === 'cta') {
-      fechar();
-      if (aoAbrirAssistente) aoAbrirAssistente(COMANDO_ASSISTENTE);
-      return;
-    }
-    if (!abrirCasoAtual() && !noUltimo) irPara(idxEfetivo + 1);
-    else if (noUltimo) fechar();
-  }, [atual, abrirCasoAtual, aoAbrirAssistente, fechar, irPara, idxEfetivo, noUltimo]);
-
-  // Abertura: guarda quem tinha foco para devolver no fechar, marca o dia e
-  // leva o foco ao botao de fechar (controle sempre alcançavel).
+  // Dia marcado ja na abertura: recarregar a pagina no meio da apresentacao
+  // nao reabre o briefing na mesma data.
   useEffect(() => {
-    if (!aberto) return;
-    focoAntesRef.current = document.activeElement as HTMLElement | null;
-    marcarVistoHoje();
-    setIdx(0);
-    setPausado(false);
-    fecharRef.current?.focus();
-    aoAnunciar('Briefing do operador aberto. Setas trocam de slide, Esc fecha.');
-  }, [aberto, aoAnunciar]);
+    if (aberto) marcarVistoHoje();
+  }, [aberto]);
 
-  // Avanco automatico pausavel; reduced-motion nao autoplay.
-  useEffect(() => {
-    if (!aberto || reduzido || pausado || total <= 1 || noUltimo) return;
-    const t = window.setTimeout(() => setIdx((i) => Math.min(i + 1, total - 1)), AVANCO_MS);
-    return () => window.clearTimeout(t);
-  }, [aberto, reduzido, pausado, idxEfetivo, total, noUltimo]);
-
-  // Cada slide anunciado uma vez na regiao viva da torre.
-  useEffect(() => {
-    if (!aberto || !atual) return;
-    const chave = `${idxEfetivo}:${atual.id}`;
-    if (anunciadoRef.current === chave) return;
-    anunciadoRef.current = chave;
-    aoAnunciar(`Slide ${idxEfetivo + 1} de ${total}: ${atual.titulo}.`);
-  }, [aberto, atual, idxEfetivo, total, aoAnunciar]);
-
-  // Teclado no documento enquanto aberto: setas trocam, Enter segue o alvo
-  // do slide, Esc fecha. Tab fica dentro do cartao (trap leve).
-  useEffect(() => {
-    if (!aberto) return;
-    const aoTecla = (e: KeyboardEvent) => {
-      switch (e.key) {
-        case 'ArrowRight':
-        case 'ArrowDown':
-          e.preventDefault();
-          irPara(idxEfetivo + 1);
-          break;
-        case 'ArrowLeft':
-        case 'ArrowUp':
-          e.preventDefault();
-          irPara(idxEfetivo - 1);
-          break;
-        case 'Home':
-          e.preventDefault();
-          irPara(0);
-          break;
-        case 'End':
-          e.preventDefault();
-          irPara(total - 1);
-          break;
-        case 'Escape':
-          e.preventDefault();
-          fechar();
-          break;
-        case 'Enter': {
-          const alvo = e.target as HTMLElement | null;
-          if (alvo?.closest('button, a')) break;
-          e.preventDefault();
-          seguirCta();
-          break;
-        }
-        case 'Tab': {
-          const cartao = cartaoRef.current;
-          if (!cartao) break;
-          const focaveis = Array.from(
-            cartao.querySelectorAll<HTMLElement>('button, a[href], [tabindex]:not([tabindex="-1"])'),
-          ).filter((el) => !el.hasAttribute('disabled'));
-          const primeiro = focaveis[0];
-          const ultimo = focaveis[focaveis.length - 1];
-          if (!primeiro || !ultimo) break;
-          const ativo = document.activeElement as HTMLElement | null;
-          if (e.shiftKey && (ativo === primeiro || !cartao.contains(ativo))) {
-            e.preventDefault();
-            ultimo.focus();
-          } else if (!e.shiftKey && (ativo === ultimo || !cartao.contains(ativo))) {
-            e.preventDefault();
-            primeiro.focus();
-          }
-          break;
-        }
+  const slides = useMemo<SlideHistoria[]>(() => {
+    const agora = new Date();
+    return comporSlidesBriefing(resumo).map((s) => {
+      const escuro = s.tipo === 'capa' || s.tipo === 'cta';
+      const corpo = <CorpoSlide slide={s} agora={agora} desde={resumo.desde} />;
+      if (s.tipo === 'cta') {
+        return {
+          id: s.id,
+          titulo: s.titulo,
+          escuro,
+          corpo,
+          acao: {
+            texto: 'Pergunte ao assistente',
+            aoClicar: () => {
+              fechar();
+              aoAbrirAssistente?.(COMANDO_ASSISTENTE);
+            },
+          },
+        };
       }
-    };
-    document.addEventListener('keydown', aoTecla, true);
-    return () => document.removeEventListener('keydown', aoTecla, true);
-  }, [aberto, idxEfetivo, total, irPara, fechar, seguirCta]);
-
-  if (!aberto || !atual) return null;
+      const casoId = s.linhas?.find((l) => l.casoId)?.casoId;
+      return {
+        id: s.id,
+        titulo: s.titulo,
+        escuro,
+        corpo,
+        acao: casoId
+          ? {
+              texto: 'Abrir o caso',
+              aoClicar: () => {
+                fechar();
+                aoAbrirCaso(casoId);
+              },
+            }
+          : undefined,
+      };
+    });
+  }, [resumo, fechar, aoAbrirCaso, aoAbrirAssistente]);
 
   return (
-    <div className="bf-veu" data-testid="bf-veu">
-      <div
-        ref={cartaoRef}
-        className="bf-cartao"
-        data-escuro={noEscuro ? 'true' : undefined}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="bf-titulo"
-        aria-describedby="bf-teclas"
-      >
-        <div className="bf-topo">
-          <span className="bf-marca" aria-hidden="true">
-            <svg viewBox="0 0 16 16" width="16" height="16" focusable="false">
-              <rect x="1.5" y="1.5" width="13" height="13" rx="3.5" fill="none" stroke="currentColor" strokeWidth="1.6" />
-              <circle cx="8" cy="8" r="2.4" fill="currentColor" />
-            </svg>
-          </span>
-          <ol className="bf-progresso" aria-label="Progresso do briefing">
-            {slides.map((s, i) => (
-              <li key={s.id}>
-                <button
-                  type="button"
-                  className="bf-seg"
-                  data-ativa={i === idxEfetivo ? 'true' : undefined}
-                  data-feita={i < idxEfetivo ? 'true' : undefined}
-                  data-pausada={i === idxEfetivo && (pausado || reduzido) ? 'true' : undefined}
-                  aria-label={`Slide ${i + 1} de ${total}: ${s.titulo}`}
-                  aria-current={i === idxEfetivo ? 'true' : undefined}
-                  onClick={() => irPara(i)}
-                >
-                  <span className="bf-seg-trilho">
-                    <span className="bf-seg-barra" style={{ '--avanco': `${AVANCO_MS}ms` } as CSSProperties} />
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ol>
-          <button ref={fecharRef} type="button" className="bf-x" aria-label="Fechar briefing" onClick={fechar}>
-            <svg viewBox="0 0 16 16" width="16" height="16" focusable="false" aria-hidden="true">
-              <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-            </svg>
-          </button>
-        </div>
-
-        <div className="bf-corpo" key={atual.id}>
-          <CorpoSlide slide={atual} agora={new Date()} desde={resumo.desde} />
-        </div>
-
-        <div className="bf-acoes">
-          {atual.tipo === 'cta' ? (
-            <button type="button" className="botao bf-cta" onClick={seguirCta}>
-              <span>Pergunte ao assistente</span>
-              <IconeSeta />
-            </button>
-          ) : atual.linhas?.some((l) => l.casoId) ? (
-            <button type="button" className="botao bf-cta" onClick={seguirCta}>
-              <span>Abrir o caso</span>
-              <IconeSeta />
-            </button>
-          ) : noUltimo ? (
-            <button type="button" className="botao bf-cta" onClick={fechar}>
-              <span>Ver a operação</span>
-              <IconeSeta />
-            </button>
-          ) : null}
-          <div className="bf-nav">
-            {!reduzido && (
-              <button
-                type="button"
-                className="bf-seta-lado"
-                aria-label={pausado ? 'Retomar avanço automático' : 'Pausar avanço automático'}
-                onClick={() => setPausado((p) => !p)}
-              >
-                {pausado ? <IconeRetomar /> : <IconePausa />}
-              </button>
-            )}
-            <button
-              type="button"
-              className="bf-seta-lado"
-              aria-label="Slide anterior"
-              disabled={idxEfetivo === 0}
-              onClick={() => irPara(idxEfetivo - 1)}
-            >
-              <span className="insights-flip">
-                <IconeSeta />
-              </span>
-            </button>
-            <button
-              type="button"
-              className="bf-seta-lado"
-              aria-label="Próximo slide"
-              disabled={noUltimo}
-              onClick={() => irPara(idxEfetivo + 1)}
-            >
-              <IconeSeta />
-            </button>
-          </div>
-        </div>
-        <p id="bf-teclas" className="bf-teclas">
-          Setas trocam de slide · Enter segue o botão · Esc fecha
-        </p>
-      </div>
-    </div>
+    <StoryOverlay
+      aberto={aberto}
+      slides={slides}
+      aoFechar={fechar}
+      textoTeclas="Setas trocam de slide · Enter segue o botão · Esc fecha"
+      avancoMs={AVANCO_MS}
+      aoAnunciar={aoAnunciar}
+      rotuloProgresso="Progresso do briefing"
+    />
   );
 }

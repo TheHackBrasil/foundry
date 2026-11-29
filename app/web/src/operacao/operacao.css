@@ -921,6 +921,34 @@
 
 .op-painel-op > summary { font-weight: 650; }
 
+/* "Personal recap" do briefing: pill persistente abaixo do acordeao, sempre
+   visivel enquanto ha o que contar — reabre a apresentacao por demanda. */
+.op-briefing-abrir {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  width: 100%;
+  margin-top: 0.375rem;
+  padding: 0.625rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-slab);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.op-briefing-abrir:hover { border-color: color-mix(in srgb, var(--primary) 40%, var(--border)); }
+
+.op-briefing-abrir:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.op-briefing-abrir > svg { margin-left: auto; color: var(--text2); }
+
 .op-painel-op-pilula { margin-inline-start: 0.5rem; vertical-align: middle; }
 
 .op-painel-op-corpo {

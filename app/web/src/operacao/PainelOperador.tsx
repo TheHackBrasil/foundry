@@ -10,6 +10,7 @@ import { lerResumoOperador, type ResumoOperador } from './api.ts';
 import { narrarDecisao } from './operador.ts';
 import { briefingTemConteudo } from './briefing.ts';
 import { BriefingOperador, jaViuHoje } from './BriefingOperador.tsx';
+import { IconeSeta } from '../components/icones.tsx';
 import {
   iniciarNotificacoesOperador,
   pedirPermissaoNotificacao,
@@ -54,13 +55,11 @@ export function CorpoPainelOperador({
   aoAbrirCaso,
   permissao,
   aoPedir,
-  aoVerBriefing,
 }: {
   resumo: ResumoOperador;
   aoAbrirCaso: (casoId: string) => void;
   permissao: PermissaoNotificacao;
   aoPedir: () => void;
-  aoVerBriefing?: () => void;
 }) {
   const paraVoce = resumo.escaladas.length;
   const cartoes: Array<{ rotulo: string; valor: string; ajuda?: string }> = [
@@ -83,13 +82,6 @@ export function CorpoPainelOperador({
 
   return (
     <div className="op-painel-op-corpo">
-      {aoVerBriefing && briefingTemConteudo(resumo) && (
-        <p className="meta op-painel-op-notif">
-          <button type="button" className="botao-sutil" onClick={aoVerBriefing}>
-            Ver seu briefing de hoje
-          </button>
-        </p>
-      )}
       <LinhaNotificacoes permissao={permissao} aoPedir={aoPedir} />
 
       <dl className="op-painel-op-numeros" aria-label="Números do operador hoje">
@@ -213,9 +205,18 @@ export function PainelOperador({ pulso, aoAbrirCaso, aoAnunciar, aoAbrirAssisten
           aoAbrirCaso={aoAbrirCaso}
           permissao={permissao}
           aoPedir={aoPedir}
-          aoVerBriefing={() => setBriefingAberto(true)}
         />
       </details>
+
+      {/* Personal recap: fora do <details> para ficar visivel mesmo com o
+          acordeao fechado; reabre o briefing quando o analista quiser. */}
+      {briefingTemConteudo(resumo) && (
+        <button type="button" className="op-briefing-abrir" onClick={() => setBriefingAberto(true)}>
+          <span className="op-briefing-abrir-t">Seu briefing de hoje</span>
+          <span className="meta">{resumo.decisoes} decisão(ões) do operador</span>
+          <IconeSeta />
+        </button>
+      )}
 
       {/* Fora do <details>: dentro dele o overlay ficaria escondido com o
           acordeão fechado. */}

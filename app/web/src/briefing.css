@@ -294,6 +294,8 @@
 
 .bf-seta-lado:disabled { opacity: 0.35; cursor: default; }
 
+.bf-flip { display: inline-flex; transform: scaleX(-1); }
+
 .bf-teclas {
   margin: 0;
   padding: 0.5rem 1rem 0.875rem;
