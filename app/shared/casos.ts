@@ -232,6 +232,7 @@ interface PayloadOperador {
   custoBrl?: unknown;
   hashAudio?: unknown;
   hashTranscricao?: unknown;
+  docId?: unknown; // spec 0021: hash do comprovante lido
 }
 
 const texto = (v: unknown): string | undefined => (typeof v === 'string' && v.length > 0 && v.length <= 200 ? v : undefined);
@@ -452,12 +453,25 @@ export interface ItemLinhaTempo {
   classe?: string;
   sinais?: string[];
   forte?: boolean;
+  // Spec 0021 (RF3, RF4): leitura do comprovante pela visao e o selo da
+  // conferencia contra a declaracao. docId e o hash do arquivo, a mesma
+  // chave da evidencia (entra em hashes para o link de download).
+  docId?: string;
+  assinatura?: boolean;
+  dataEntrega?: string;
+  recebedor?: string;
+  ressalva?: string;
+  conferida?: 'conferida' | 'diverge'; // selo na declaracao conferida
+  divergencias?: string[]; // eixos que divergiram, quando o selo e 'diverge'
 }
 
+// Fontes em que a transportadora declara status (spec 0021 inclui a coleta
+// do portal): so elas viram item 'declaracao' na linha do tempo do caso.
 const FONTES_DECLARACAO: ReadonlySet<string> = new Set<FonteDocumento>([
   'email_transportadora',
   'whatsapp_transportadora',
   'ligacao_transportadora',
+  'portal_transportadora',
 ]);
 
 const CATEGORIA_OPERADOR: Partial<Record<Evento['tipo'], CategoriaLinhaTempo>> = {
@@ -565,7 +579,7 @@ export function linhaDoTempoCaso(eventos: readonly Evento[], casoId: string): It
           (idExterno !== undefined && idsExternos.has(idExterno)) ||
           (planoId === undefined && chave === undefined && idExterno === undefined && assumido === casoId);
     if (!ligado) continue;
-    const hs = hashesDe(p.hashAudio, p.hashTranscricao, p.hashRoteiro);
+    const hs = hashesDe(p.hashAudio, p.hashTranscricao, p.hashRoteiro, p.docId);
     out.push({
       ...base,
       categoria,
@@ -581,7 +595,28 @@ export function linhaDoTempoCaso(eventos: readonly Evento[], casoId: string): It
       ...(numero(p.custoBrl) !== undefined ? { custoBrl: numero(p.custoBrl)! } : {}),
       ...(hs ? { hashes: hs } : {}),
       ...extrasAutonomo(ev.payload),
+      ...extrasVisao(ev.payload),
     });
+  }
+
+  // Spec 0021, RF4: o entrega_conferida marca a declaracao conferida com o
+  // selo, na que o payload aponta (seqDeclaracao) ou na mais recente antes
+  // do evento no caso. 'diverge' expoe a lista de eixos que divergiram.
+  for (const ev of doPedido) {
+    if (ev.tipo !== 'entrega_conferida') continue;
+    const p = ev.payload as PayloadOperador & { seqDeclaracao?: unknown; divergencias?: unknown };
+    const casoEv = texto(p.casoId);
+    const ligado = casoEv === casoId || (casoEv === undefined && assumido === casoId);
+    const resultado = p.resultado === 'conferida' || p.resultado === 'diverge' ? p.resultado : undefined;
+    if (!ligado || !resultado) continue;
+    const seqDecl = numero(p.seqDeclaracao);
+    const alvo =
+      (seqDecl !== undefined ? out.find((i) => i.categoria === 'declaracao' && i.seq === seqDecl) : undefined) ??
+      [...out].reverse().find((i) => i.categoria === 'declaracao' && i.seq < (ev.seq ?? 0));
+    if (!alvo) continue;
+    alvo.conferida = resultado;
+    const divs = extrasVisao(p).divergencias;
+    if (divs) alvo.divergencias = divs;
   }
   return out;
 }
@@ -596,5 +631,26 @@ function extrasAutonomo(payload: unknown): Partial<ItemLinhaTempo> {
     ...(codigo(p['classe']) ? { classe: codigo(p['classe'])! } : {}),
     ...(sinais.length ? { sinais } : {}),
     ...(typeof p['forte'] === 'boolean' ? { forte: p['forte'] } : {}),
+  };
+}
+
+// Campos da spec 0021 no item da linha do tempo: leitura do comprovante
+// (documento_lido) e o desfecho da conferencia (entrega_conferida). Lista
+// fechada de tipos; data so entra no formato curto ISO.
+const RE_DATA_CURTA = /^\d{4}-\d{2}-\d{2}$/;
+const RE_CODIGO_DIV = /^[a-z][a-z0-9_]{0,47}$/;
+
+function extrasVisao(payload: unknown): Partial<ItemLinhaTempo> {
+  const p = (payload ?? {}) as Record<string, unknown>;
+  const divs = Array.isArray(p['divergencias'])
+    ? p['divergencias'].filter((s): s is string => typeof s === 'string' && RE_CODIGO_DIV.test(s)).slice(0, 8)
+    : [];
+  return {
+    ...(hashHex(p['docId']) ? { docId: hashHex(p['docId'])! } : {}),
+    ...(typeof p['assinatura'] === 'boolean' ? { assinatura: p['assinatura'] } : {}),
+    ...(typeof p['dataEntrega'] === 'string' && RE_DATA_CURTA.test(p['dataEntrega']) ? { dataEntrega: p['dataEntrega'] } : {}),
+    ...(texto(p['recebedor']) ? { recebedor: texto(p['recebedor'])! } : {}),
+    ...(texto(p['ressalva']) ? { ressalva: texto(p['ressalva'])! } : {}),
+    ...(divs.length > 0 ? { divergencias: divs } : {}),
   };
 }
