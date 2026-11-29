@@ -38,9 +38,23 @@ a direção visual já autorizada. Não redesenhar a aplicação inteira.
   só o servidor conhece: sem_canal, destino_nao_permitido). Copy diz canal
   operacional/proposto, nunca autorização de contato. Chips são botões que
   abrem a linha de motivo: alcançável por teclado e toque, não só por
-  hover. Faixa derivada da agenda diz "contatos da agenda" e etiqueta
-  "agenda" nos canais livres; disponibilidade de política só aparece com
-  a rota.
+  hover. Alvo mínimo de toque 32px; o chip desligado leva borda tracejada
+  e texto em `--text2` (contraste AA medido por `check_contrast.py`, nunca
+  opacidade reduzida). Faixa derivada da agenda diz "contatos da agenda"
+  e etiqueta "agenda" nos canais livres; disponibilidade de política só
+  aparece com a rota. Estado vazio por origem (`textoFaixaVazia`):
+  derivada diz "a agenda não tem contato usável da parte X"; servidor diz
+  "a parte X não tem canal disponível" e aponta os motivos nos chips,
+  nunca promete escalada.
+- **Comprovante na revisão**: `GET /api/revisao/:id/evidencia` abre a
+  evidência quando o item carrega `docId` no payload. `EvidenciaBotao`
+  (LinhaTempoCaso) serve os dois pontos: áudio, imagem inline, PDF em
+  iframe `sandbox="allow-same-origin"`, fallback texto/transcrição, link
+  "abrir em nova aba" e revogação da URL de blob ao fechar ou desmontar.
+  `ROTULO_MOTIVO` cobre os motivos de comprovante (visão desligada, sem
+  permissão, não lido, sem pedido, diverge, leitura inconclusiva) e
+  `ROTULO_TIPO` aceita `documento_lido`, `entrega_conferida` e
+  `comprovante_revisado` como rótulos de evento.
 - **Briefing do operador** (adaptado de `37185b1`/`2eb05cc`/`ba9763a`):
   `StoryOverlay` compartilhado (véu, cartão, segmentos de progresso,
   teclado completo, trap de foco, reduced-motion sem autoplay), compositor
@@ -60,7 +74,9 @@ a direção visual já autorizada. Não redesenhar a aplicação inteira.
   com coleta em andamento: o slide de resolução distingue os três casos
   ("indisponível", "custo parcial", "custo estimado") em vez de quebrar
   no `null`. Sem a rota o overlay mostra o estado de erro honesto; a
-  pilula some.
+  pilula some. `escopo` (opcional enquanto o servidor não envia) declara a
+  fronteira da contagem (trilha legada, mandatos fora): a capa mostra a
+  frase do servidor verbatim, nunca uma soma inventada.
 - `GET /api/casos/:id/canais` → `CanaisDoCaso` (shape em `operacao/canais.ts`).
   Sem a rota a faixa deriva da agenda; preferido e motivos de política só
   aparecem com ela.
