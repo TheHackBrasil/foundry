@@ -138,16 +138,23 @@ Rotas:
   responde 403 (`workspace_divergente`) e um valor que não é UUID 400.
 
 Integração no ingest (`processarArquivo`): imagem ou PDF com cara de
-canhoto passa primeiro por `conferirComprovante`. A identificação vem
-antes dos gates de visão: pedido resolvido (por `pedidoId` explícito ou
-pelo nome do arquivo, chave de 44 dígitos ou número da nota) mais marca
-de comprovante no nome ou contexto de entrega (declaração no caso ou
+canhoto passa primeiro por `conferirComprovante`, depois das cotas do
+envio: `exigirCabe(1)` (a mídia é um documento do envio) e, para PDF,
+`antesDoPdf` correm antes de qualquer armazenamento de evidência ou
+inferência, e uma única vez mesmo quando o arquivo cai no parse textual
+(sem cobrança dupla no fallback). A identificação vem antes dos gates de
+visão: pedido resolvido (por `pedidoId` explícito ou pelo nome do
+arquivo, chave de 44 dígitos ou número da nota) mais marca de
+comprovante no nome ou contexto de entrega (declaração no caso ou
 pendência `entrega_sem_confirmacao`). Identificado, o arquivo é sujeito
 à política e nunca volta ao caminho textual: visão desligada, permissão
 negada ou leitura falha viram revisão `comprovante_visao_desligada`,
 `comprovante_sem_permissao` ou `comprovante_nao_lido`, com a evidência
-guardada por hash; nem `parsePdf` nem outra chamada externa roda. Só
-`sem_pedido` e `fora_de_escopo` seguem para o parser normal.
+guardada por hash; nem `parsePdf` nem outra chamada externa roda. Marca
+de comprovante no nome sem pedido resolvido também não cai no parse:
+falta de vínculo não é permissão, a revisão sai `comprovante_sem_pedido`
+com `pedidoId` nulo e a evidência guardada. Só `fora_de_escopo` e
+`sem_pedido` sem marca seguem para o parser normal.
 
 Conferência determinística cruza `dataEntrega` (>1 dia de diferença da
 declarada) e `ressalva` lida sem ressalva declarada; divergência abre
@@ -165,6 +172,30 @@ não prova nada: `entrega_conferida` sai `inconclusiva` e abre revisão
 `ehComprovante !== true`, indisponível, recusa ou JSON quebrado devolvem
 null e viram `nao_lido` quando o arquivo é comprovante identificado;
 nenhum fato nasce da inferência.
+
+Revisão humana e evidência (RF8): o item `comprovante` da fila carrega
+`docId` (hash da evidência guardada), `arquivo`, `mimeType`, `pedidoId`
+(nulo em `comprovante_sem_pedido`) e `casoId` quando há vínculo com caso
+aberto. O arquivo é servido por `GET /api/revisao/:id/evidencia`,
+somente no workspace dono do item; fora isso responde 404. O `docId` dos
+eventos `documento_lido`, `entrega_conferida` e `comprovante_revisado`
+entra em `hashes` na linha do tempo do caso e abre também por
+`GET /api/casos/:id/evidencias/:hash`, na mesma regra de sessão dona.
+
+A decisão humana sobre o item nunca promove documento nem leitura:
+`POST /api/revisao/:id/decisao` com `aprovado` ou `descartado` grava no
+pedido, quando há vínculo, o evento novo de veredito:
+
+```ts
+// 'comprovante_revisado': { docId, revisaoId, casoId?, motivo,
+//   decisao: 'aceito' | 'descartado',
+//   resultadoLeitura?: 'diverge' | 'inconclusiva' }
+```
+
+`resultadoLeitura` só existe quando houve leitura (motivos
+`documento_diverge` e `leitura_inconclusiva`). Item sem pedido
+(`comprovante_sem_pedido`) resolve a fila sem evento: não existe ledger
+de pedido onde registrar o veredito.
 
 ## 5. Parser, confiança, classificador e decisor (RF4, RF6)
 
@@ -237,10 +268,14 @@ positivo). O registro usa o evento novo `operador_decidiu` com
 `recv` o fluxo relê a autoridade antes de retentar
 (`autoridadeParaReligar`): kill switch global ou do workspace, caso
 fechado e opt-out durante a espera encerram o fluxo em vez de retentar;
-a nova tentativa também relê mandato, contadores e destinos no passo do
-efeito. Resultado incerto nunca entra na espera. Eventos novos desta
-fatia entram em `TipoEvento` e `TIPOS_OPERADOR` com a mesma regra de
-sigilo: só ids, chaves, códigos e hashes no payload.
+a nova tentativa também relê plano aprovado, contadores e destinos no
+passo do efeito. Escopo declarado da releitura: kill switch e estado do
+caso; mandatos do MandateStore (spec 0024) têm fluxo próprio e não
+passam por aqui. `invalid_destination` não entra na família de rede:
+número inválido é falha definitiva de dado e segue a escada na hora, sem
+espera nem retentativa. Resultado incerto nunca entra na espera.
+Eventos novos desta fatia entram em `TipoEvento` e `TIPOS_OPERADOR` com
+a mesma regra de sigilo: só ids, chaves, códigos e hashes no payload.
 
 ## 7. Resumo do operador (RF5)
 
@@ -250,6 +285,11 @@ projetado do ledger do workspace da sessão:
 ```ts
 interface ResumoOperador {
   desde: string;
+  // Fronteira declarada: a projecao cobre so a trilha do operador legado
+  // (TIPOS_RESUMO do ledger de pedidos). Efeitos de mandato (spec 0024)
+  // vivem no MandateStore, fora deste ledger; a UI exibe `rotulo` para
+  // comunicar a fronteira em vez de somar os dois mundos.
+  escopo: { cobertura: 'trilha_operador_legada'; excluidos: ['mandatos']; rotulo: string };
   casosAssumidos: number;
   decisoes: number;          // operador_decidiu
   emails: number;            // cobranca_enviada
