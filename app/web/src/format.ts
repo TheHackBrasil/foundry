@@ -22,6 +22,7 @@ const ROTULO_FONTE = new Map<string, string>(
     email_transportadora: 'Resposta da transportadora',
     whatsapp_transportadora: 'Resposta da transportadora por WhatsApp',
     ligacao_transportadora: 'Ligação com a transportadora',
+    portal_transportadora: 'Portal da transportadora',
   } satisfies Record<FonteDocumento, string>),
 );
 
@@ -79,6 +80,7 @@ const ROTULO_CANAL = new Map<string, string>(
     ligacao: 'Ligação',
     email: 'E-mail',
     webhook: 'Webhook',
+    portal: 'Portal',
   } satisfies Record<CanalContato, string>),
 );
 

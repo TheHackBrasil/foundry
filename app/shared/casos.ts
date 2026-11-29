@@ -478,6 +478,8 @@ const CATEGORIA_OPERADOR: Partial<Record<Evento['tipo'], CategoriaLinhaTempo>> =
   ligacao_concluida: 'evidencia',
   operador_decidiu: 'operador',
   resposta_classificada: 'evidencia',
+  documento_lido: 'evidencia',
+  entrega_conferida: 'evidencia',
 };
 
 function camposDeclarados(v: unknown): CamposObservados | undefined {
