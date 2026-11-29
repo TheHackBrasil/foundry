@@ -161,3 +161,7 @@ porque o polling não pode apagar a recusa de uma transição nem o conflito 409
 antes da leitura. Editar o formulário marca o painel como tocado; a seleção
 ativa ganha `aria-current`; a sugestão ignora casos resolvidos e contatos
 marcados como não contatar pela IA.
+
+D12. Integração, 2026-11-29: o recibo externo do loopback fica só nos
+dados técnicos expansíveis. A leitura principal diz que o recibo foi
+registrado, sem expor hash completo fora do detalhe.

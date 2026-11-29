@@ -149,11 +149,7 @@ function ItemIntencao({ intencao: i, nomes }: { intencao: IntencaoMandato; nomes
         </p>
       )}
       {i.motivo && <p className="meta">Motivo: {rotuloMotivos(i.motivo)}.</p>}
-      {i.idExterno && (
-        <p className="meta">
-          Recibo do transporte simulado: <span className="mono">{i.idExterno}</span>
-        </p>
-      )}
+      {i.idExterno && <p className="meta">Recibo do transporte simulado registrado.</p>}
       <details className="mand-tec">
         <summary className="meta">Dados técnicos da operação</summary>
         <dl className="mand-tec-lista">
@@ -169,6 +165,12 @@ function ItemIntencao({ intencao: i, nomes }: { intencao: IntencaoMandato; nomes
             <dt>hash do payload</dt>
             <dd className="mono">{i.payloadHash}</dd>
           </div>
+          {i.idExterno && (
+            <div>
+              <dt>recibo externo</dt>
+              <dd className="mono">{i.idExterno}</dd>
+            </div>
+          )}
           <div>
             <dt>tentativa</dt>
             <dd className="num">{i.tentativa}</dd>
