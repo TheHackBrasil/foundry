@@ -100,3 +100,29 @@ A UI não tem botão por efeito coberto. O clique de aprovação é a única int
 - O canal real SMTP, WhatsApp, ligação e ingestão documental não foram migrados.
 - Mandatos dinâmicos por predicado e ampliação versionada ainda não existem; fora de escopo só produz proposta de ampliação registrada.
 - O caso controlado usa alvos sintéticos explícitos, não seleção dinâmica da projeção operacional.
+
+## Aditamento M2: ponte `/api/notificar` sob mandato em loopback (2026-11-29)
+
+Aditamento datado que preserva o histórico acima e registra a segunda fatia implementada.
+
+### Identidade de efeito v2
+
+- A chave canônica do efeito passa a incluir o episódio explícito: `sha256(pedidoId:casoId:acao:canal:destinatario:episodio)`. A tentativa fica fora da chave; o payload nunca entra na chave. Payload divergente para efeito vivo é conflito por operação, nunca dedupe silencioso. Como o conteúdo mandatado é template determinístico puro da ordem, payload divergente para a mesma chave é impossível por construção nesta fatia.
+- O episódio é campo opcional do alvo autorizado e da ordem (`episodio`, charset `[A-Za-z0-9._-]{1,64}`). Ausente dos dois lados significa episódio único implícito. A tupla exata de escopo passa a incluir o episódio: alvo com episódio divergente do autorizado é ampliação com zero efeito.
+- A operação determinística passa a ser `op_hash(mandatoId:efeitoKey:tentativaEfetiva)`. Repetição da mesma submissão com efeito vivo cai na mesma operação e responde `repetida`. Terminal sem efeito (`falhou`, `bloqueado`, `cancelado`) numera tentativa nova até `maxTentativasPorEfeito`; além do teto a decisão é `bloquear` com motivo `limite_tentativas`. Estado `incerto` é vivo e nunca tenta de novo sozinho.
+- Migração explícita v1 para v2: `ALTER TABLE mandato_intencoes ADD COLUMN IF NOT EXISTS episodio TEXT NOT NULL DEFAULT ''`. O marco é local e controlado, sem produção; dados de demonstração anteriores não se deduplicam com ordens novas.
+
+### Contabilidade de reserva
+
+- `aguardando`/`reservada` reservam; `despachando`/`incerto` retêm conservadoramente; `aceito` consome; `falhou`/`bloqueado`/`cancelado` antes de efeito liberam. `usoDoMandato` conta somente os cinco estados vivos. Adaptador indisponível antes da chamada é falha sem efeito e libera. Exceção depois de possível transporte é `incerto` e nunca vira retry automático.
+
+### Pré-condições operacionais por porta
+
+- O executor aceita a porta injetável `precondicoes(ordem, workspaceId)`, avaliada na decisão inicial e na revalidação imediata antes do despacho. Retorno não nulo vira `bloquear` com motivo `precondicao_operacional`, terminal com zero efeito. Sem injeção vale a validação sintética da decisão de escopo; a fiação de `/api/notificar` injeta a verificação de domínio sintético como defesa em profundidade.
+
+### Modo mandatado em `/api/notificar`
+
+- O corpo com objeto `mandato` completo (`id`, `versao`, `casoId`, `destinatario`, `episodio` opcional) ativa o modo mandatado, restrito a `solicitar_status` + `email_loopback` + destinatário sintético + `parte` igual a `transportadora`. A rota chama `EffectExecutorMandato.processarOrdem` e nunca `notificarTarefa`; nenhum evento legado `notificacao_intencao`/`notificacao` é gravado nesse modo.
+- `mensagem` editada no modo mandatado é recusada com HTTP 422 `mensagem_proibida_modo_mandato`, zero intenção e zero efeito; a edição humana permanece somente no fluxo legado (RF10 aberto). Mandato parcial, `parte` divergente ou destinatário fora dos domínios sintéticos é recusado com HTTP 400 sem fallback silencioso. Mandato inexistente recebe 404; versão divergente recebe 409; mandato proposto ou fora de escopo segue a decisão pura sem criar intenção legada. Em `sem_executor` a recusa é HTTP 503 antes de qualquer validação de domínio, intenção ou efeito.
+- O modo legado sem objeto `mandato` permanece inalterado como autorização manual transitória sob RF16, fora da cobertura de autonomia.
+- `/api/notificar/revogar` continua apenas no fluxo legado; pausa e revogação de intenções de mandato seguem as rotas de mandato com credencial.
