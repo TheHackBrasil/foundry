@@ -160,11 +160,19 @@
   }
 
   function unpack(encoded, stride, positionScale) {
-    const str = atob(encoded);
-    const bytes = new Uint8Array(str.length);
-    for (let i = 0; i < str.length; i++) bytes[i] = str.charCodeAt(i);
-    const binary = new DataView(bytes.buffer);
-    const values = new Float32Array(str.length / 2);
+    let binary;
+    let byteLength;
+    if (typeof encoded === 'string') {
+      const str = atob(encoded);
+      const bytes = new Uint8Array(str.length);
+      for (let i = 0; i < str.length; i++) bytes[i] = str.charCodeAt(i);
+      binary = new DataView(bytes.buffer);
+      byteLength = str.length;
+    } else {
+      binary = new DataView(encoded.buffer, encoded.offset, encoded.length);
+      byteLength = encoded.length;
+    }
+    const values = new Float32Array(byteLength / 2);
     for (let i = 0; i < values.length; i++) {
       const value = binary.getInt16(i * 2, true);
       const attribute = i % stride;

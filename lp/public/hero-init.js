@@ -12,13 +12,47 @@
     });
   }
 
+  async function loadSceneData() {
+    if (!('DecompressionStream' in window) || !window.fetch) return null;
+    try {
+      const [manifest, gzResponse] = await Promise.all([
+        fetch(new URL('assets/hero-logistics-manifest.json', base)).then((r) => {
+          if (!r.ok) throw new Error('manifesto da cena');
+          return r.json();
+        }),
+        fetch(new URL('assets/hero-logistics.bin.gz', base)),
+      ]);
+      if (!gzResponse.ok || !gzResponse.body) throw new Error('binário da cena');
+      const stream = gzResponse.body.pipeThrough(new DecompressionStream('gzip'));
+      const binary = await new Response(stream).arrayBuffer();
+      for (const model of Object.values(manifest.models)) {
+        model.vertices = { buffer: binary, ...model.vertices };
+        if (model.splats) model.splats = { buffer: binary, ...model.splats };
+      }
+      return manifest;
+    } catch (error) {
+      console.info('Forseti: cena binária indisponível, usando formato legado.', error.message);
+      return null;
+    }
+  }
+
   async function start() {
     const context = document.createElement('canvas').getContext('webgl2');
     if (!context) return;
     context.getExtension('WEBGL_lose_context')?.loseContext();
 
     try {
-      await Promise.all([load('assets/three-r187.min.js'), load('assets/hero-logistics-data.js')]);
+      await Promise.all([
+        load('assets/three-r187.min.js'),
+        loadSceneData().then(async (binary) => {
+          if (binary) {
+            window.ForsetiLogisticsData = binary;
+            return;
+          }
+          await load('assets/hero-logistics-data.js');
+        }),
+      ]);
+      if (!window.ForsetiLogisticsData) throw new Error('dados da cena indisponíveis');
       await load('logistics-three.js');
       await load('hero-logistica.js');
     } catch (error) {
