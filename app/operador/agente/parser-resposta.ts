@@ -64,14 +64,22 @@ export function lerData(textoNorm: string, hoje: string): string | undefined {
   const completa = /\b(\d{1,2})\/(\d{1,2})\/(\d{2,4})\b/.exec(textoNorm);
   if (completa) {
     const ano = completa[3]!.length === 2 ? 2000 + Number(completa[3]) : Number(completa[3]);
-    const d = new Date(Date.UTC(ano, Number(completa[2]) - 1, Number(completa[1]), 12));
-    return d.getUTCDate() === Number(completa[1]) ? iso(d) : undefined;
+    const mes = Number(completa[2]);
+    const dia = Number(completa[1]);
+    const d = new Date(Date.UTC(ano, mes - 1, dia, 12));
+    // Date.UTC rola mes e ano quando um componente passa do limite
+    // (01/13/2026 -> jan/2027): dia, mes e ano voltam a conferir juntos.
+    if (d.getUTCFullYear() !== ano || d.getUTCMonth() !== mes - 1 || d.getUTCDate() !== dia) return undefined;
+    return iso(d);
   }
   const diaMes = /\b(\d{1,2})\/(\d{1,2})\b/.exec(textoNorm);
   if (diaMes) {
-    let d = new Date(Date.UTC(base.getUTCFullYear(), Number(diaMes[2]) - 1, Number(diaMes[1]), 12));
-    if (d.getUTCDate() !== Number(diaMes[1])) return undefined;
-    if (d.getTime() < somarDias(base, -1).getTime()) d = new Date(Date.UTC(base.getUTCFullYear() + 1, Number(diaMes[2]) - 1, Number(diaMes[1]), 12));
+    const mes = Number(diaMes[2]);
+    const dia = Number(diaMes[1]);
+    let d = new Date(Date.UTC(base.getUTCFullYear(), mes - 1, dia, 12));
+    // Mesma conferencia: 31/02 e 01/13 nao corroboram nada.
+    if (d.getUTCMonth() !== mes - 1 || d.getUTCDate() !== dia) return undefined;
+    if (d.getTime() < somarDias(base, -1).getTime()) d = new Date(Date.UTC(base.getUTCFullYear() + 1, mes - 1, dia, 12));
     return iso(d);
   }
   if (/\bdepois de amanha\b/.test(textoNorm)) return iso(somarDias(base, 2));
@@ -101,13 +109,20 @@ export function lerData(textoNorm: string, hoje: string): string | undefined {
   return undefined;
 }
 
-// Status declarado por palavra-chave. Negacao simples ("nao foi entregue")
-// derruba "entregue".
+// Status declarado por palavra-chave. "entregue" so vale como fato
+// realizado: futuro, condicional e hipotese ("sera entregue", "quando for
+// entregue", "a ser entregue") e negacao ("nao foi entregue", "ainda nao
+// entregou") nao corroboram entrega feita — a leitura fica sem status e a
+// extracao da LLM vai a revisao se declarar entregue sozinha.
 export function lerStatus(textoNorm: string): string | undefined {
   if (/\bcancelad[oa]s?\b/.test(textoNorm)) return 'cancelada';
   const entregue = /\b(foi entregue|entregue|entregamos|entrega (foi )?realizada|ja entregou)\b/.test(textoNorm);
-  const negado = /\b(nao|ainda nao)\s+(foi\s+)?(entregue|entregamos|entregou)\b/.test(textoNorm);
-  if (entregue && !negado) return 'entregue';
+  const hipotese =
+    /\b(sera|ser|for|fora|seria)\s+entregue\b/.test(textoNorm) ||
+    /\b(vai|vao|ira|deve|pode|podera|deveria|poderia)\s+(ser\s+)?entregue\b/.test(textoNorm) ||
+    /\b(quando|se|caso|assim que)\s+(for\s+|estiver\s+)?entregue\b/.test(textoNorm);
+  const negado = /\b(nao|ainda nao|nunca|jamais)\s+(foi\s+|esta\s+|estava\s+|ja\s+)?(entregue|entregamos|entregou)\b/.test(textoNorm);
+  if (entregue && !hipotese && !negado) return 'entregue';
   if (/\b(atrasad[oa]s?|atraso|atrasou)\b/.test(textoNorm)) return 'atrasada';
   if (/\b(em transito|a caminho|em rota|saiu para entrega|em viagem|na estrada|seguindo viagem|carregad[oa])\b/.test(textoNorm)) return 'em_transito';
   return undefined;
