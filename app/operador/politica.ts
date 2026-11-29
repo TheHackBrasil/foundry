@@ -82,8 +82,9 @@ export function saiSozinho(nivel: number | undefined, canal: CanalOperador): boo
 
 // Preferência por transportadora (spec 0021, RF6/T143): escrita por outra
 // frente em operador_config.ajustes.preferenciasTransportadora e so vale
-// depois de aprovada no backoffice. Chave: id do contato da agenda daquela
-// transportadora, o nome da parte ou '*'.
+// depois de aprovada no backoffice. A sugestao aprovada grava pela chave
+// transportadora da sugestao — o nome do contato da agenda —, entao o fluxo
+// tenta id e nome de cada contato, o nome da parte ou '*'.
 export const JANELAS_PREFERIDAS = ['manha', 'tarde', 'noite'] as const;
 
 export type JanelaPreferida = (typeof JANELAS_PREFERIDAS)[number];

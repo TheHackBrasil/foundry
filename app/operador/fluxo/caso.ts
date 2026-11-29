@@ -318,9 +318,11 @@ export function registrarFluxoCaso(portas: PortasFluxo): FluxoCaso {
     portas.ledger.registrar(nome, entrada.workspace, entrada.pedidoId, eventos);
 
   // Canais com contato utilizavel, sem telefone na saida (vai para checkpoint).
-  // Junta os ids dos contatos achados e resolve a preferencia aprovada da
-  // transportadora (T143): canalInicial valido e disponivel vira `preferido`,
-  // a tentativa extra que o fluxo faz antes da ordem normal da escada.
+  // Junta ids e nomes dos contatos achados e resolve a preferencia aprovada
+  // da transportadora (T143): a sugestao grava a preferencia pelo nome do
+  // contato, entao o nome e tao chave quanto o id. canalInicial valido e
+  // disponivel vira `preferido`, a tentativa extra que o fluxo faz antes da
+  // ordem normal da escada.
   async function lerCanais(entrada: EntradaFluxoCaso): Promise<{
     canaisDisponiveis: CanalEscada[];
     motivosPulo: Partial<Record<CanalEscada, MotivoPulo>>;
@@ -330,10 +332,14 @@ export function registrarFluxoCaso(portas: PortasFluxo): FluxoCaso {
     const permitidos = new Set(destinos.map(normalizarTelefoneE164));
     const canaisDisponiveis: CanalEscada[] = [];
     const motivosPulo: Partial<Record<CanalEscada, MotivoPulo>> = {};
-    const contatoIds: string[] = [];
+    const chavesPreferencia: string[] = [];
     for (const canal of CANAIS_ESCADA) {
       const c = portas.canais[canal] ? await portas.contato(entrada.workspace, entrada.parte, canal) : null;
-      if (c) contatoIds.push(String(c.id));
+      if (c) {
+        chavesPreferencia.push(String(c.id));
+        const nome = c.nome.trim();
+        if (nome) chavesPreferencia.push(nome);
+      }
       let motivo: MotivoPulo | null = null;
       if (!c) motivo = 'sem_contato';
       else if (c.fonte === 'seed') motivo = 'contato_seed';
@@ -347,7 +353,7 @@ export function registrarFluxoCaso(portas: PortasFluxo): FluxoCaso {
       else canaisDisponiveis.push(canal);
     }
     const mapa = portas.preferenciasTransportadora ? await portas.preferenciasTransportadora(entrada.workspace) : null;
-    const pref = preferenciaDeTransportadora(mapa ?? undefined, [...contatoIds, entrada.parte, '*']);
+    const pref = preferenciaDeTransportadora(mapa ?? undefined, [...chavesPreferencia, entrada.parte, '*']);
     const preferido = pref?.canalInicial && canaisDisponiveis.includes(pref.canalInicial) ? pref.canalInicial : undefined;
     return preferido ? { canaisDisponiveis, motivosPulo, preferido } : { canaisDisponiveis, motivosPulo };
   }

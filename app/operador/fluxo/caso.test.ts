@@ -413,6 +413,24 @@ describe.skipIf(!URL_TESTE)('fluxo do caso no DBOS (Postgres)', () => {
     expect(evs.map((x) => x.tipo)).toEqual(['operador_assumiu', 'contato_iniciado', 'contato_aceito', 'resposta_classificada', 'operador_encerrou']);
   }, 60_000);
 
+  // A sugestao aprovada no backoffice grava a preferencia pelo nome do
+  // contato da transportadora — nao pelo id numerico. O fluxo casa o nome
+  // de qualquer contato achado, mesmo de outro canal (a preferencia da
+  // RodoVia veio do contato de WhatsApp, pedindo ligacao).
+  it('preferencia aprovada pelo nome do contato tambem antecipa o degrau', async () => {
+    novoMundo();
+    agenda = { email: contatoEmail, portal: contatoPortal };
+    preferencias = { 'Equipe (teste)': { canalInicial: 'portal' } };
+    const e = entrada();
+    const r = await fluxo.abrir(e);
+    if (!r.aberto) throw new Error('fluxo nao abriu');
+    expect(await r.handle.getResult()).toEqual({ motivo: 'declaracao_em_revisao', degrau: 'portal' });
+    expect(portalCanal.efeitos).toHaveLength(1);
+    expect(canal.efeitos).toHaveLength(0);
+    const evs = await eventos(e);
+    expect(evs[0]!.payload).toMatchObject({ degrau: 'portal', preferencia: 'portal' });
+  }, 60_000);
+
   // Bonus da preferencia que falhou: a escada nao esgota no portal, volta
   // ao primeiro degrau normal e o portal nao se repete na posicao natural.
   it('portal preferido que falha volta ao inicio da escada, sem repetir', async () => {

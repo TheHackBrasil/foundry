@@ -145,6 +145,7 @@ export function PainelOperador({ pulso, aoAbrirCaso, aoAnunciar, aoAbrirAssisten
   const [permissao, setPermissao] = useState<PermissaoNotificacao>(() => permissaoNotificacoes());
   const [briefingAberto, setBriefingAberto] = useState(false);
   const seq = useRef(0);
+  const primeiraLeitura = useRef(true);
 
   useEffect(() => {
     // Rajada de eventos vira uma leitura só.
@@ -156,9 +157,11 @@ export function PainelOperador({ pulso, aoAbrirCaso, aoAnunciar, aoAbrirAssisten
           setResumo(r);
           setErro(null);
           // Anticipation: com algo para contar e briefing ainda não visto
-          // hoje, o overlay abre sozinho. O resumo que chega depois (SSE)
-          // atualiza os slides sem reabrir.
-          if (briefingTemConteudo(r) && !jaViuHoje()) setBriefingAberto(true);
+          // hoje, o overlay abre sozinho — só na chegada. O resumo que
+          // chega depois (SSE) atualiza os slides sem interromper.
+          const naChegada = primeiraLeitura.current;
+          primeiraLeitura.current = false;
+          if (naChegada && briefingTemConteudo(r) && !jaViuHoje()) setBriefingAberto(true);
         })
         .catch((e: unknown) => {
           if (meu === seq.current) setErro(e instanceof Error ? e.message : 'Não deu para ler o resumo do operador.');
