@@ -1737,3 +1737,260 @@ body.audit-on .versoes-head .audit-note { display: inline-flex; align-items: cen
     padding-bottom: 14.5rem;
   }
 }
+
+
+/* ==========================================================================
+   EXP-02: Inspetor tátil "Sem × Com versão compartilhada" + Modo Auditor P3
+   Respeita integralmente a paleta Forseti (#0B211D, #F5F2EB, #D7C5EA),
+   tipografia (Manrope + Geist Mono), foco visível e reduced-motion.
+   ========================================================================== */
+
+.versoes-section {
+  padding-top: clamp(2.25rem, 4vw, 3rem);
+  padding-bottom: clamp(3rem, 5.5vw, 4.2rem);
+}
+
+.versoes-head {
+  max-width: 58rem;
+  margin-bottom: clamp(1.1rem, 1.8vw, 1.45rem);
+  padding-bottom: 0.75rem;
+}
+
+.versoes-head h2 {
+  font-size: clamp(1.75rem, 2.9vw, 2.65rem);
+}
+
+.versoes-close {
+  margin-top: clamp(0.9rem, 1.5vw, 1.2rem);
+}
+
+.versoes-inspector {
+  margin-top: clamp(1rem, 1.8vw, 1.35rem);
+  padding: clamp(0.9rem, 1.5vw, 1.2rem) clamp(1rem, 1.8vw, 1.35rem);
+  background: rgba(245, 242, 235, 0.035);
+  border: 1px solid rgba(245, 242, 235, 0.14);
+  border-radius: 4px;
+  transition: border-color 180ms ease, background-color 180ms ease;
+}
+
+.versoes-inspector[data-vi-state="shared"] {
+  border-color: rgba(215, 197, 234, 0.34);
+}
+
+.vi-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem 1.25rem;
+  padding-bottom: 0.8rem;
+  border-bottom: 1px solid rgba(245, 242, 235, 0.11);
+}
+
+.vi-heading {
+  min-width: 0;
+  max-width: 34rem;
+}
+
+.vi-kicker {
+  margin: 0 0 0.25rem;
+  font-size: 0.64rem;
+  letter-spacing: 0.14em;
+  color: var(--lavanda);
+}
+
+.vi-sub {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.45;
+  color: var(--tinta-media);
+}
+
+.vi-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  padding: 0.25rem;
+  background: rgba(6, 20, 17, 0.72);
+  border: 1px solid rgba(245, 242, 235, 0.14);
+  border-radius: 4px;
+}
+
+.vi-tab {
+  min-height: 2.75rem;
+  padding: 0.5rem 0.9rem;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--tinta-media);
+  font-family: "Manrope", sans-serif;
+  font-size: 0.82rem;
+  font-weight: 650;
+  line-height: 1.2;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease, transform 100ms ease;
+}
+
+.vi-tab:hover:not([aria-pressed="true"]) {
+  color: var(--tinta-clara);
+  background: rgba(245, 242, 235, 0.06);
+}
+
+.vi-tab:active {
+  transform: translateY(1px) scale(0.985);
+}
+
+.vi-tab:focus-visible {
+  outline: 2px solid var(--lavanda);
+  outline-offset: 2px;
+}
+
+.vi-tab[aria-pressed="true"][data-vi-mode="shared"] {
+  background: var(--lavanda);
+  border-color: var(--lavanda);
+  color: var(--petroleo-fundo);
+}
+
+.vi-tab[aria-pressed="true"][data-vi-mode="isolated"] {
+  background: #E8D9B8;
+  border-color: #E8D9B8;
+  color: #0B211D;
+}
+
+.vi-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem 0.75rem;
+  margin: 0.75rem 0 0.8rem;
+  color: var(--tinta-clara);
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.vi-pill {
+  display: inline-block;
+  padding: 0.16rem 0.45rem;
+  border-radius: 2px;
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  background: rgba(215, 197, 234, 0.16);
+  border: 1px solid rgba(215, 197, 234, 0.42);
+  color: var(--lavanda);
+}
+
+.versoes-inspector[data-vi-state="isolated"] .vi-pill {
+  background: rgba(232, 217, 184, 0.14);
+  border-color: rgba(232, 217, 184, 0.45);
+  color: #E8D9B8;
+}
+
+.vi-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: clamp(0.75rem, 1.3vw, 1rem);
+}
+
+.vi-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.9rem 0.95rem;
+  background: rgba(11, 33, 29, 0.62);
+  border: 1px solid rgba(245, 242, 235, 0.1);
+  border-radius: 3px;
+  transition: border-color 180ms ease, background-color 180ms ease;
+}
+
+.versoes-inspector[data-vi-state="shared"] .vi-cell {
+  border-color: rgba(215, 197, 234, 0.28);
+  background: rgba(215, 197, 234, 0.06);
+}
+
+.versoes-inspector[data-vi-state="isolated"] .vi-cell {
+  border-color: rgba(232, 217, 184, 0.24);
+  background: rgba(232, 217, 184, 0.035);
+}
+
+.vi-cell-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.vi-sector {
+  font-size: 0.62rem;
+  letter-spacing: 0.1em;
+  color: var(--tinta-media);
+}
+
+.vi-status {
+  font-size: 0.56rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  padding: 0.12rem 0.36rem;
+  border-radius: 2px;
+  color: var(--lavanda);
+  background: rgba(215, 197, 234, 0.14);
+}
+
+.versoes-inspector[data-vi-state="isolated"] .vi-status {
+  color: #E8D9B8;
+  background: rgba(232, 217, 184, 0.14);
+}
+
+.vi-cell-title {
+  margin: 0.1rem 0 0;
+  color: var(--tinta-clara);
+  font-size: 0.92rem;
+  font-weight: 680;
+  line-height: 1.3;
+}
+
+.vi-cell-body {
+  margin: 0;
+  color: var(--tinta-media);
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+@media (max-width: 64rem) {
+  .vi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 38rem) {
+  .vi-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .vi-tabs {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+
+  .vi-tab {
+    width: 100%;
+    text-align: center;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .versoes-inspector,
+  .vi-tab,
+  .vi-cell {
+    transition: none;
+  }
+
+  .vi-tab:active {
+    transform: none;
+  }
+}

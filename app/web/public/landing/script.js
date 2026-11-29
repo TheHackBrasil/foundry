@@ -232,4 +232,103 @@
       if (inAudit) auditToggle.focus();
     });
   }
+  const inspector = document.getElementById('versoes-inspector');
+  if (inspector) {
+    const tabs = Array.from(inspector.querySelectorAll('.vi-tab'));
+    const summaryTag = document.getElementById('vi-summary-tag');
+    const summaryText = document.getElementById('vi-summary-text');
+
+    const states = {
+      isolated: {
+        tag: 'SEM VERSÃO COMPARTILHADA',
+        summary: 'Sem reconciliação no cenário Krona: cada setor age sobre uma data ou peso diferente, sem alerta cruzado.',
+        sectors: {
+          fiscal: {
+            status: 'SEM ALERTA',
+            title: 'NF-e marca 510 kg isolados',
+            body: 'O faturamento segue com 510 kg e 10 volumes na NF-e 3526 enquanto o CT-e 5211 declara 520 kg e 12 volumes.'
+          },
+          transporte: {
+            status: 'DISPERSO',
+            title: 'Retorno preso em mensagem',
+            body: 'A reconsolidação em Jundiaí (22/01 às 14:02) circula fora do pedido e não atualiza as demais áreas.'
+          },
+          doca: {
+            status: 'DESALINHADO',
+            title: 'CD espera carga em 20/01',
+            body: 'Sem o aviso da nova previsão (25/01), a janela da doca fica bloqueada na data antiga (no cenário).'
+          },
+          financeiro: {
+            status: 'SEM PROVA',
+            title: 'Diária sem linha do tempo',
+            body: 'Quando surge cobrança adicional, falta registro único ligando fonte fiscal, horário e confirmação.'
+          }
+        }
+      },
+      shared: {
+        tag: 'VERSÃO COMPARTILHADA',
+        summary: 'No cenário Krona, os quatro setores passam a agir sobre a mesma previsão (25/01), com fonte e horário em cada campo.',
+        sectors: {
+          fiscal: {
+            status: 'COM FONTE',
+            title: 'Divergência de peso sinalizada',
+            body: 'NF-e 3526 (510 kg) e CT-e 5211 (520 kg) aparecem lado a lado com origem registrada.'
+          },
+          transporte: {
+            status: 'REGISTRADO',
+            title: 'Retorno ligado ao pedido',
+            body: 'A atualização de 22/01 às 14:02 fica associada ao trecho, sem exigir portal na transportadora.'
+          },
+          doca: {
+            status: 'ALINHADO',
+            title: 'Janela ajustada para 25/01',
+            body: 'O armazém recebe a nova data antes do caminhão chegar e evita fila ou espera ociosa (no cenário).'
+          },
+          financeiro: {
+            status: 'RASTREÁVEL',
+            title: 'Cronologia pronta para conferência',
+            body: 'Cada correção preserva autor, canal e horário para eventual contestação de prazo ou diária.'
+          }
+        }
+      }
+    };
+
+    function applyState(mode) {
+      const data = states[mode];
+      if (!data) return;
+      inspector.dataset.viState = mode;
+      tabs.forEach((btn) => {
+        btn.setAttribute('aria-pressed', String(btn.dataset.viMode === mode));
+      });
+      if (summaryTag) summaryTag.textContent = data.tag;
+      if (summaryText) summaryText.textContent = data.summary;
+
+      inspector.querySelectorAll('.vi-cell').forEach((cell) => {
+        const key = cell.dataset.viSector;
+        const info = data.sectors[key];
+        if (!info) return;
+        const sEl = cell.querySelector('[data-vi-status]');
+        const tEl = cell.querySelector('[data-vi-title]');
+        const bEl = cell.querySelector('[data-vi-body]');
+        if (sEl) sEl.textContent = info.status;
+        if (tEl) tEl.textContent = info.title;
+        if (bEl) bEl.textContent = info.body;
+      });
+    }
+
+    tabs.forEach((tab, idx) => {
+      tab.addEventListener('click', () => applyState(tab.dataset.viMode));
+      tab.addEventListener('keydown', (e) => {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        e.preventDefault();
+        const nextIdx = e.key === 'ArrowRight'
+          ? (idx + 1) % tabs.length
+          : (idx - 1 + tabs.length) % tabs.length;
+        const nextTab = tabs[nextIdx];
+        nextTab.focus();
+        applyState(nextTab.dataset.viMode);
+      });
+    });
+  }
+
 })();

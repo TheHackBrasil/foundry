@@ -639,6 +639,59 @@
             <p class="versoes-apoio">A Forseti compara as duas versões e registra 25/01 como referência compartilhada para o ajuste da doca.</p>
           </li>
         </ol>
+        <div class="versoes-inspector" id="versoes-inspector" data-vi-state="isolated">
+          <div class="vi-bar">
+            <div class="vi-heading">
+              <p class="vi-kicker mono">SIMULAÇÃO DE IMPACTO · CENÁRIO FICTÍCIO KRONA</p>
+              <p class="vi-sub">Alterne o estado para comparar o efeito da divergência nos quatro setores.</p>
+            </div>
+            <div class="vi-tabs" role="group" aria-label="Comparar operação sem e com versão compartilhada">
+              <button class="vi-tab" type="button" data-vi-mode="isolated" aria-pressed="true">Sem versão compartilhada</button>
+              <button class="vi-tab" type="button" data-vi-mode="shared" aria-pressed="false">Com versão compartilhada</button>
+            </div>
+          </div>
+
+          <p class="vi-summary" id="vi-summary" aria-live="polite">
+            <span class="vi-pill mono" id="vi-summary-tag">SEM VERSÃO COMPARTILHADA</span>
+            <span id="vi-summary-text">Sem reconciliação no cenário Krona: cada setor age sobre uma data ou peso diferente, sem alerta cruzado.</span>
+          </p>
+
+          <ul class="vi-grid" aria-label="Efeito por setor no cenário ilustrado">
+            <li class="vi-cell" data-vi-sector="fiscal">
+              <div class="vi-cell-head">
+                <span class="vi-sector mono">01 · FISCAL</span>
+                <span class="vi-status mono" data-vi-status>SEM ALERTA</span>
+              </div>
+              <p class="vi-cell-title" data-vi-title>NF-e marca 510 kg isolados</p>
+              <p class="vi-cell-body" data-vi-body>O faturamento segue com 510 kg e 10 volumes na NF-e 3526 enquanto o CT-e 5211 declara 520 kg e 12 volumes.</p>
+            </li>
+            <li class="vi-cell" data-vi-sector="transporte">
+              <div class="vi-cell-head">
+                <span class="vi-sector mono">02 · TRANSPORTE</span>
+                <span class="vi-status mono" data-vi-status>DISPERSO</span>
+              </div>
+              <p class="vi-cell-title" data-vi-title>Retorno preso em mensagem</p>
+              <p class="vi-cell-body" data-vi-body>A reconsolidação em Jundiaí (22/01 às 14:02) circula fora do pedido e não atualiza as demais áreas.</p>
+            </li>
+            <li class="vi-cell" data-vi-sector="doca">
+              <div class="vi-cell-head">
+                <span class="vi-sector mono">03 · CD / DOCA</span>
+                <span class="vi-status mono" data-vi-status>DESALINHADO</span>
+              </div>
+              <p class="vi-cell-title" data-vi-title>CD espera carga em 20/01</p>
+              <p class="vi-cell-body" data-vi-body>Sem o aviso da nova previsão (25/01), a janela da doca fica bloqueada na data antiga (no cenário).</p>
+            </li>
+            <li class="vi-cell" data-vi-sector="financeiro">
+              <div class="vi-cell-head">
+                <span class="vi-sector mono">04 · FINANCEIRO</span>
+                <span class="vi-status mono" data-vi-status>SEM PROVA</span>
+              </div>
+              <p class="vi-cell-title" data-vi-title>Diária sem linha do tempo</p>
+              <p class="vi-cell-body" data-vi-body>Quando surge cobrança adicional, falta registro único ligando fonte fiscal, horário e confirmação.</p>
+            </li>
+          </ul>
+        </div>
+
         <p class="versoes-close">Cada ponta opera no próprio sistema. A reconciliação evidencia a divergência na comparação das fontes, sem prometer automação fora do recorte documentado.</p>
       </div>
     </section>
