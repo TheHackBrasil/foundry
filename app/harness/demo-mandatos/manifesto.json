@@ -1,0 +1,64 @@
+{
+  "nome": "demo-ensaio-mandatos",
+  "versao": 1,
+  "descricao": "Ensaio local de mandatos autonomos (spec 0024): um pedido sintetico, dois casos de pendencia, dois contatos loopback, uma aprovacao humana e dois efeitos capturados no transporte persistido.",
+  "fixture": {
+    "seedDemo": "logistica-ensaio",
+    "padraoNamespace": "demo-<seed>-<hash>-g<N> gerado por POST /api/demo/sessoes; o namespace real da execucao e o HEAD sao gravados no manifesto.local.json",
+    "pedidoId": "35261199988888000111550010000000011000000013",
+    "documento": {
+      "nome": "carteira-ensaio.csv",
+      "cabecalhoCsv": "chave_nf,data_prevista,status",
+      "status": "em_transito",
+      "previsaoOffsetDias": -2
+    },
+    "contatos": [
+      { "parte": "transportadora", "nome": "Rodotrans Sintetica (demo)", "canal": "email", "destino": "ops.rodotrans@loopback.test" },
+      { "parte": "fornecedor", "nome": "Metalurgica Vale do Aco (demo)", "canal": "email", "destino": "expedicao.valedoaco@loopback.test" }
+    ],
+    "pendenciasEsperadas": ["sem_atualizacao", "entrega_sem_confirmacao"],
+    "narrativa": "Carga de insumos da Metalurgica Vale do Aco em transito pela Rodotrans Sintetica; previsao de entrega vencida e nenhuma fonte declarou entrega nem atualizou o pedido."
+  },
+  "mandato": {
+    "versaoSchema": 1,
+    "objetivo": "Pedir a posicao da carga 352611...013: parada sem atualizacao e sem confirmacao de entrega",
+    "acoes": ["solicitar_status"],
+    "canais": ["email_loopback"],
+    "regraDestinatarios": { "tipo": "destinatarios_explicitos" },
+    "horasVigencia": 4,
+    "limites": { "maxEfeitos": 2, "maxTentativasPorEfeito": 1, "tetoCustoBrl": 1 },
+    "parada": { "pararEmPrimeiroBloqueio": true }
+  },
+  "mandatoPausa": {
+    "objetivo": "Segundo pedido de posicao com vigencia futura (pausa, retomada e revogacao sem efeito)",
+    "segundosAteInicio": 45,
+    "horasVigencia": 4,
+    "limites": { "maxEfeitos": 2, "maxTentativasPorEfeito": 1, "tetoCustoBrl": 1 },
+    "nota": "A vigencia inicia em segundos, nao horas: a intencao fica 'aguardando' na janela curta e, com o mandato revogado antes do inicio, a revalidacao a cancela quando a janela abre. Janela longa (horas) adiaria o cancelamento pelo mesmo motivo."
+  },
+  "env": {
+    "HOST": "127.0.0.1",
+    "OPERADOR_ATIVO": "1",
+    "OPERADOR_VERSAO": "demo-ensaio-1",
+    "OPERADOR_APROVADOR_TOKEN": "demo-ensaio-aprovador",
+    "MANDATOS_FALLBACK_LOCAL": "1",
+    "PENDENCIA_TICK_MS": "3000",
+    "PENDENCIA_HORAS": "0.001",
+    "comentario": "Credencial de ensaio nao secreta: so existe na instancia local descartavel desta frente. PENDENCIA_TICK_MS curto e PENDENCIA_HORAS minimo fazem o tick real abrir os dois casos em segundos. OPERADOR_WORKSPACES fica vazio de proposito: o operador de casos nao age no workspace da demo."
+  },
+  "comandos": {
+    "iniciar": "node scripts/demo-mandatos/iniciar.mjs",
+    "saude": "node scripts/demo-mandatos/saude.mjs",
+    "preparar": "node scripts/demo-mandatos/preparar.mjs",
+    "ensaio": "node scripts/demo-mandatos/ensaio.mjs",
+    "resetar": "node scripts/demo-mandatos/resetar.mjs",
+    "parar": "node scripts/demo-mandatos/parar.mjs",
+    "testes": "cd app && npx vitest run --config harness/demo-mandatos/vitest.config.ts",
+    "typecheck": "cd app && npx tsc -p harness/demo-mandatos/tsconfig.json --noEmit"
+  },
+  "estadoLocal": {
+    "diretorio": "app/harness/demo-mandatos/.local",
+    "arquivos": ["demo.env", "servidor.pid", "servidor.log", "manifesto.local.json", "ensaio-*.json"],
+    "comentario": "Estado efemero por execucao, ignorado pelo git. O manifesto.local.json tem namespace real, casoId reais, portas e HEAD da execucao."
+  }
+}

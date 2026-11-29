@@ -1,0 +1,24 @@
+# Postgres dedicado do ensaio demo-mandatos. Projeto proprio
+# (foundry-demo-ensaio), container e volume proprios: nunca toca nos bancos
+# das outras frentes. Sobe com DEMO_PG_PORT no ambiente:
+#   DEMO_PG_PORT=5563 docker compose -p foundry-demo-ensaio -f compose.postgres.yml up -d
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: foundry-pg-demo-ensaio
+    environment:
+      POSTGRES_USER: foundry
+      POSTGRES_PASSWORD: foundry
+      POSTGRES_DB: foundry
+    ports:
+      - "127.0.0.1:${DEMO_PG_PORT:-5563}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U foundry -d foundry"]
+      interval: 2s
+      timeout: 3s
+      retries: 25
+    restart: unless-stopped
+volumes:
+  pgdata:
