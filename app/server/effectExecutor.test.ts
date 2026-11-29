@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createLiteDb, type Db } from './db.js';
 import { MandateStore } from './mandateStore.js';
+import { LedgerStore } from './store.js';
 import { AdaptadorLoopbackPersistido, EffectExecutorMandato } from './effectExecutor.js';
 import { definicaoMandatoTeste } from '../shared/mandatePolicy.test.js';
 import type { OrdemEfeitoMandato } from '../shared/mandatePolicy.js';
@@ -27,6 +28,7 @@ describe('executor durável de mandatos', () => {
     db = await createLiteDb();
     store = new MandateStore(db, WS);
     await store.init();
+    await new LedgerStore(db, WS).init();
   });
 
   afterEach(async () => {
