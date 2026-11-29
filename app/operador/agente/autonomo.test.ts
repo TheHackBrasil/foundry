@@ -117,6 +117,19 @@ describe('decisor', () => {
       motivo: 'motivo_com_compromisso',
     });
   });
+  // Spec 0021 (RF1, T142): consultar_portal so vale com 'portal' na lista.
+  it('consultar_portal exige o canal portal em canaisDisponiveis', () => {
+    expect(validarDecisao({ acao: 'consultar_portal', canal: 'portal', minutos: null, motivo: 'Escritos falharam, leio o portal.' }, ctx())).toMatchObject({
+      ok: false,
+      motivo: 'canal_indisponivel',
+    });
+    expect(
+      validarDecisao(
+        { acao: 'consultar_portal', canal: 'portal', minutos: null, motivo: 'Escritos falharam, leio o portal.' },
+        ctx({ canaisDisponiveis: ['email', 'ligacao', 'portal'] }),
+      ),
+    ).toEqual({ ok: true, decisao: { acao: 'consultar_portal', canal: 'portal', motivo: 'Escritos falharam, leio o portal.' } });
+  });
   it('chama o Opus e devolve a decisão com o modelo; sem chave, ia_indisponivel', async () => {
     const enviados: unknown[] = [];
     const porta: PortaMensagensClaude = {

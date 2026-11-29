@@ -1058,7 +1058,7 @@ export class LedgerStore {
     const rows = await this.db.query(
       `SELECT 1 AS n FROM review_queue WHERE workspace_id = $1 AND status = 'pendente'
        AND payload->>'pedidoId' = $2 AND payload->>'fonte' = ANY($3::text[]) LIMIT 1`,
-      [this.workspace, pedidoId, ['whatsapp_transportadora', 'ligacao_transportadora']],
+      [this.workspace, pedidoId, ['whatsapp_transportadora', 'ligacao_transportadora', 'portal_transportadora', 'sms_transportadora']],
     );
     return rows.length > 0;
   }

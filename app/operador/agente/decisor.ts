@@ -10,10 +10,10 @@
 import type { ClienteClaude, UsoClaude } from './claude.js';
 import { filtrarCompromisso } from './filtro-compromisso.js';
 
-export const ACOES_DECISAO = ['cobrar', 'aguardar', 'escalar'] as const;
+export const ACOES_DECISAO = ['cobrar', 'aguardar', 'escalar', 'consultar_portal'] as const;
 export type AcaoDecisao = (typeof ACOES_DECISAO)[number];
 
-export const CANAIS_DECISAO = ['email', 'whatsapp', 'ligacao'] as const;
+export const CANAIS_DECISAO = ['email', 'whatsapp', 'ligacao', 'portal'] as const;
 export type CanalDecisao = (typeof CANAIS_DECISAO)[number];
 
 export const AGUARDAR_MIN_MINUTOS = 5;
@@ -22,6 +22,7 @@ export const MAX_MOTIVO = 200;
 
 export type Decisao =
   | { acao: 'cobrar'; canal: CanalDecisao; motivo: string }
+  | { acao: 'consultar_portal'; canal: 'portal'; motivo: string }
   | { acao: 'aguardar'; minutos: number; motivo: string }
   | { acao: 'escalar'; motivo: string };
 
@@ -58,6 +59,7 @@ export const SISTEMA_DECISOR =
   'o prazo de resposta de cada canal é definido pela empresa (prazoRespostaMin) e vale mais que a sua intuição de tempo: quando minutosDesdeUltimoContato passou desse prazo, a transportadora não respondeu no tempo combinado, então não aguarde de novo sem motivo forte; ' +
   'aguarde só quando o prazo configurado ainda não venceu ou quando não houver outro canal útil; ' +
   'em ultimosResultados, "ligacao:invalid_destination", "ligacao:dial_failed" e parecidos são falhas da rede telefônica, não recusa da transportadora: vale tentar de novo depois de alguns minutos antes de escalar; ' +
+  'quando "portal" estiver em canaisDisponiveis, a transportadora tem portal web: a ação "consultar_portal" lê o status da nota direto no portal dela — não é conversa e não espera resposta; use quando os canais escritos falharam ou antes de gastar a ligação; ' +
   'use historicoTransportadora quando houver: prefira o canal em que essa transportadora costuma responder (mais respostas por tentativa) e cite isso no motivo; ' +
   'escale quando não houver canal útil ou quando já houve muitas decisões sem progresso. ' +
   'O motivo é uma frase curta, em português, citando os fatos do contexto. Nunca prometa nada a ninguém.';
@@ -99,6 +101,10 @@ export function validarDecisao(valor: Record<string, unknown>, ctx: ContextoDeci
     return { ok: true, decisao: { acao, minutos, motivo: motivoCurto } };
   }
   if (acao === 'escalar') return { ok: true, decisao: { acao, motivo: motivoCurto } };
+  if (acao === 'consultar_portal') {
+    if (!ctx.canaisDisponiveis.includes('portal')) return { ok: false, motivo: 'canal_indisponivel' };
+    return { ok: true, decisao: { acao, canal: 'portal', motivo: motivoCurto } };
+  }
   return { ok: false, motivo: 'acao_desconhecida' };
 }
 

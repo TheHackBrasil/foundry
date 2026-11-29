@@ -132,6 +132,9 @@ export interface OpcoesAgente {
   // DIP: cliente LLM injetavel; sem ele, a implementacao de llm.ts.
   llm?: ClienteLlmAgente;
   acionarOperador?: ContextoTools['acionarOperador'];
+  // Spec 0021 (RF8): efeito imediato e retorno agendado pelas tools novas.
+  enviarEmailOperador?: ContextoTools['enviarEmailOperador'];
+  agendarRetornoOperador?: ContextoTools['agendarRetornoOperador'];
 }
 
 // ResultadoAgente do fim + o RespostaMandato sintetizado do evento
@@ -158,6 +161,8 @@ export async function executarAgente(op: OpcoesAgente): Promise<SaidaAgente> {
     ...(op.signal ? { signal: op.signal } : {}),
     ...(op.pedidoId ? { pedidoIdPadrao: op.pedidoId } : {}),
     ...(op.acionarOperador ? { acionarOperador: op.acionarOperador } : {}),
+    ...(op.enviarEmailOperador ? { enviarEmailOperador: op.enviarEmailOperador } : {}),
+    ...(op.agendarRetornoOperador ? { agendarRetornoOperador: op.agendarRetornoOperador } : {}),
   };
   const schemas: DefinicaoToolLlm[] = TOOLS_AGENTE.map((t) => ({
     nome: t.nome,

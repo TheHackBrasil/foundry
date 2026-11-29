@@ -62,6 +62,8 @@ describe('rotuloFonte', () => {
       email_transportadora: 'resposta da transportadora',
       whatsapp_transportadora: 'resposta da transportadora por WhatsApp',
       ligacao_transportadora: 'ligação com a transportadora',
+      portal_transportadora: 'portal da transportadora',
+      sms_transportadora: 'resposta da transportadora por SMS',
     };
     for (const [fonte, rotulo] of Object.entries(esperado)) {
       expect(rotuloFonte(fonte as FonteDocumento)).toBe(rotulo);

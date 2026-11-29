@@ -23,10 +23,13 @@ export interface CamposRoteiro {
   chaveNota: string; // so leitura: identifica a nota na conversa
   pergunta: PerguntaRoteiro;
   empresa: string; // nome da empresa contratante dito pelo agente
+  // Pessoa ou setor na transportadora (quando a agenda sabe): a abertura da
+  // ligacao pede por ela; sem ela a triagem pergunta "com quem eu falo".
+  pessoa?: string;
 }
 
 // Campos que o analista pode mudar no ajuste. chaveNota fica de fora.
-export const CAMPOS_AJUSTAVEIS = ['pergunta', 'empresa'] as const;
+export const CAMPOS_AJUSTAVEIS = ['pergunta', 'empresa', 'pessoa'] as const;
 
 export interface RoteiroPlano {
   versao: 1; // versao do formato, nao do plano
@@ -48,10 +51,12 @@ export function montarRoteiro(entrada: {
   contato: { nome: string; destino: string };
   empresa?: string | null;
   pergunta?: PerguntaRoteiro;
+  pessoa?: string | null;
 }): RoteiroPlano {
   const empresa = entrada.empresa && RE_EMPRESA.test(entrada.empresa.trim()) ? entrada.empresa.trim() : EMPRESA_PADRAO;
   const pergunta = entrada.pergunta ?? (entrada.motivo === 'divergencia' ? 'confirmar_valor' : 'status_entrega');
-  const campos: CamposRoteiro = { chaveNota: entrada.chaveNota, pergunta, empresa };
+  const pessoa = entrada.pessoa && RE_EMPRESA.test(entrada.pessoa.trim()) ? entrada.pessoa.trim() : undefined;
+  const campos: CamposRoteiro = { chaveNota: entrada.chaveNota, pergunta, empresa, ...(pessoa ? { pessoa } : {}) };
   return {
     versao: 1,
     canal: entrada.canal,
@@ -104,6 +109,7 @@ export function lerRoteiroGuardado(conteudo: Buffer): RoteiroPlano | null {
     contato: r.contato,
     empresa: c.empresa,
     pergunta: c.pergunta as PerguntaRoteiro,
+    pessoa: typeof c.pessoa === 'string' ? c.pessoa : null,
   });
 }
 
@@ -120,6 +126,7 @@ export function ajustarRoteiro(atual: RoteiroPlano, campos: unknown): ResultadoA
   if (fora.length > 0) return { ok: false, erro: `campo não ajustável: ${fora.join(', ')}` };
   let pergunta = atual.campos.pergunta;
   let empresa = atual.campos.empresa;
+  let pessoa = atual.campos.pessoa;
   if ('pergunta' in entrada) {
     if (!(PERGUNTAS_ROTEIRO as readonly unknown[]).includes(entrada['pergunta'])) {
       return { ok: false, erro: `pergunta deve ser uma de: ${PERGUNTAS_ROTEIRO.join(', ')}` };
@@ -131,7 +138,17 @@ export function ajustarRoteiro(atual: RoteiroPlano, campos: unknown): ResultadoA
     if (typeof v !== 'string' || !RE_EMPRESA.test(v.trim())) return { ok: false, erro: 'empresa deve ter de 1 a 80 caracteres, sem quebra de linha' };
     empresa = v.trim();
   }
-  if (pergunta === atual.campos.pergunta && empresa === atual.campos.empresa) return { ok: false, erro: 'nenhum campo mudou' };
+  if ('pessoa' in entrada) {
+    const v = entrada['pessoa'];
+    // Texto vazio limpa o campo: a ligacao volta a abrir com a triagem.
+    if (typeof v !== 'string' || (v.trim() !== '' && !RE_EMPRESA.test(v.trim()))) {
+      return { ok: false, erro: 'pessoa deve ter de 1 a 80 caracteres, sem quebra de linha, ou vir vazia' };
+    }
+    pessoa = v.trim() || undefined;
+  }
+  if (pergunta === atual.campos.pergunta && empresa === atual.campos.empresa && pessoa === atual.campos.pessoa) {
+    return { ok: false, erro: 'nenhum campo mudou' };
+  }
   return {
     ok: true,
     roteiro: montarRoteiro({
@@ -141,6 +158,7 @@ export function ajustarRoteiro(atual: RoteiroPlano, campos: unknown): ResultadoA
       contato: atual.contato,
       empresa,
       pergunta,
+      pessoa,
     }),
   };
 }

@@ -4,6 +4,9 @@
 // da tarefa propagada (T141), mapeamento de layout desconhecido (T124) e
 // bootstrap da agenda por fone fiscal (T142). Todos degradam: sem LLM,
 // sem provedora ou sem env, o fluxo fica igual ao da spec 0004.
+// Spec 0021 (Frente C): o comprovante de entrega (imagem ou PDF) passa pela
+// visao quando a heuristica deterministica o marca como canhoto; a
+// conferencia contra a declaracao fica na secao "comprovante" mais abaixo.
 
 import { classificarResposta, CLASSES_QUE_ESCALAM } from '../operador/agente/classificador.js';
 import { emitirExcecao } from './resumo.js';
@@ -13,13 +16,14 @@ import { avaliarConfianca, enderecoDe, NOMES_SINAIS } from '../operador/agente/c
 import { citaOutraNota, concordam, lerRespostaTransportadora, notasCitadas } from '../operador/agente/parser-resposta.js';
 import { createHash, randomUUID } from 'node:crypto';
 import Papa from 'papaparse';
-import { fechamentosDoMotor } from '../shared/casos.js';
+import { fechamentosDoMotor, projetarCasos } from '../shared/casos.js';
 import { divergenciasDaNovaFonte, mudancasDaFonte } from '../shared/divergence.js';
 import { propagarTodas } from '../shared/rules.js';
 import {
   CANAIS_CONTATO,
   TIPOS_DOCUMENTO,
   type CamposObservados,
+  type Caso,
   type Cobranca,
   type DocData,
   type Evento,
@@ -37,6 +41,9 @@ import { ErroRequisicao, mensagens } from './protecao.js';
 import { extrairSinais } from './sinal.js';
 import type { LedgerStore } from './store.js';
 import type { ResultadoExtracao } from '../operador/agente/extracao.js';
+import { MODELO_EXTRACAO_PADRAO, portaAnthropic, type PortaMensagensClaude } from '../operador/agente/claude.js';
+import { lerComprovante, type LeituraComprovante, type MimeComprovante } from '../operador/agente/visao.js';
+import { calcularApagarEm, sha256Hex } from '../operador/evidencia.js';
 import type { CanalSSE } from './sse.js';
 import { detectarTipo } from './ingest/detect.js';
 import { ErroParser, parseNFe } from './ingest/nfe.js';
@@ -623,7 +630,12 @@ export async function aprovarRevisao(
 // --- Operador (spec 0017, RF18; T727) ---
 
 // Fontes do operador: canal sem assinatura, sempre pela revisao.
-const FONTES_OPERADOR: ReadonlySet<string> = new Set(['whatsapp_transportadora', 'ligacao_transportadora']);
+const FONTES_OPERADOR: ReadonlySet<string> = new Set([
+  'whatsapp_transportadora',
+  'ligacao_transportadora',
+  'portal_transportadora',
+  'sms_transportadora',
+]);
 
 export const ORIGEM_REVISAO_OPERADOR = 'operador';
 
@@ -675,6 +687,283 @@ function avisarOperador(aviso: AvisoOperador): void {
   }
 }
 
+// --- Comprovante de entrega por visao (spec 0021, RF3 e RF4; T131, T132) ---
+//
+// Heuristica deterministica de "parece comprovante de entrega" (documentada
+// como o brief pede): um arquivo so chega a visao quando as duas valem:
+//   a) o conteudo e midia aceita — imagem png/jpeg/gif/webp ou PDF, pela
+//      extensao do nome ou pelos magic bytes (mimeDeArquivo);
+//   b) o nome traz marca de canhoto (RE_MARCA_COMPROVANTE) OU o pedido
+//      resolvido tem caso aberto de entrega: declaracao da transportadora
+//      dentro do caso, ou pendencia 'entrega_sem_confirmacao' esperando
+//      justamente este comprovante.
+// O pedido vem do nome do arquivo: a chave de 44 digitos, ou o numero da
+// nota quando casa um e um so pedido do workspace (pedidoDoNomeArquivo).
+// Sem pedido ou sem a marca/contexto o arquivo segue o caminho atual —
+// parse normal para PDF, 422 de tipo desconhecido para imagem. Sem
+// ANTHROPIC_API_KEY, com falha na leitura ou com o modelo dizendo que o
+// documento nao e canhoto, idem: caminho atual, nenhum evento gravado.
+// A visao so descreve; a conferencia deterministicamente cruza a leitura
+// com a ultima declaracao do caso e decide conferida/diverge — a
+// divergencia nunca fica so no evento: abre revisao e avisa o analista.
+
+// Fontes que declaram status da transportadora (a coleta do portal, frente
+// D, tambem e declaracao do entregador).
+const FONTES_DECLARADORA: ReadonlySet<string> = new Set([
+  'email_transportadora',
+  'whatsapp_transportadora',
+  'ligacao_transportadora',
+  'portal_transportadora',
+  'sms_transportadora',
+]);
+
+const RE_MARCA_COMPROVANTE = /comprovante|canhoto|recebimento|recebid|\bpod\b|entrega/i;
+const RE_CHAVE_NO_NOME = /(?<!\d)(\d{44})(?!\d)/;
+const RE_NUMERO_NO_NOME = /\d{1,9}/g;
+const DIA_MS = 86_400_000;
+
+function normalizarNome(nome: string): string {
+  return nome.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+}
+
+// Marca de canhoto no nome do arquivo (acentos removidos antes).
+export function marcaComprovante(nome: string): boolean {
+  return RE_MARCA_COMPROVANTE.test(normalizarNome(nome));
+}
+
+// Mime da midia aceita pela visao: extensao ou magic bytes do conteudo.
+export function mimeDeArquivo(nome: string, buf: Buffer): MimeComprovante | null {
+  const ext = normalizarNome(nome).split('.').pop() ?? '';
+  const cab = buf.subarray(0, 12);
+  if (ext === 'pdf' || cab.toString('latin1', 0, 4) === '%PDF') return 'application/pdf';
+  if (ext === 'png' || (cab[0] === 0x89 && cab[1] === 0x50 && cab[2] === 0x4e && cab[3] === 0x47)) return 'image/png';
+  if (ext === 'jpg' || ext === 'jpeg' || (cab[0] === 0xff && cab[1] === 0xd8 && cab[2] === 0xff)) return 'image/jpeg';
+  if (ext === 'gif' || (cab[0] === 0x47 && cab[1] === 0x49 && cab[2] === 0x46)) return 'image/gif';
+  if (ext === 'webp' || (cab.toString('latin1', 0, 4) === 'RIFF' && cab.toString('latin1', 8, 12) === 'WEBP')) return 'image/webp';
+  return null;
+}
+
+// O pedido do comprovante vem do nome do arquivo: a chave de 44 digitos de
+// um pedido do workspace, ou o numero da nota quando casa um e um so.
+export async function pedidoDoNomeArquivo(store: LedgerStore, nome: string): Promise<string | null> {
+  const chave = RE_CHAVE_NO_NOME.exec(nome)?.[1];
+  if (chave && (await store.pedidoExiste(chave))) return chave;
+  const numeros = new Set((normalizarNome(nome).match(RE_NUMERO_NO_NOME) ?? []).map((n) => String(Number(n))));
+  if (numeros.size === 0) return null;
+  let achado: string | null = null;
+  for (const p of await store.listarPedidos()) {
+    if (p.workspaceId !== store.workspace) continue;
+    const nota = notaDaChave(p.pedidoId);
+    if (!nota || !numeros.has(nota.numero)) continue;
+    if (achado !== null && achado !== p.pedidoId) return null; // ambiguo
+    achado = p.pedidoId;
+  }
+  return achado;
+}
+
+function temCampoDeclarado(campos: unknown): boolean {
+  return !!campos && typeof campos === 'object' && Object.values(campos as Record<string, unknown>).some((v) => v !== undefined && v !== null);
+}
+
+// A declaracao conferida: o ultimo status_declarado da transportadora com
+// campo declarado, dentro do caso (depois da abertura) — o mesmo escopo da
+// linha do tempo do caso.
+export function ultimaDeclaracaoDoCaso(eventos: readonly Evento[], origemSeq: number): Evento | null {
+  for (let i = eventos.length - 1; i >= 0; i -= 1) {
+    const ev = eventos[i]!;
+    if (ev.tipo !== 'status_declarado' || (ev.seq ?? 0) <= origemSeq) continue;
+    const p = ev.payload as { fonte?: unknown; campos?: unknown };
+    if (typeof p.fonte !== 'string' || !FONTES_DECLARADORA.has(p.fonte) || !temCampoDeclarado(p.campos)) continue;
+    return ev;
+  }
+  return null;
+}
+
+// O caso do comprovante: o caso aberto do pedido que tem declaracao no seu
+// escopo, o mais recente primeiro; sem declaracao em nenhum, o caso aberto
+// mais recente; sem caso aberto, nenhum.
+export function casoDoComprovante(eventos: Evento[]): { caso: Caso | null; declaracao: Evento | null } {
+  const abertos = projetarCasos(eventos)
+    .filter((c) => c.status !== 'resolvido')
+    .sort((a, b) => b.origemSeq - a.origemSeq);
+  let primeiro: Caso | null = null;
+  for (const c of abertos) {
+    primeiro ??= c;
+    const decl = ultimaDeclaracaoDoCaso(eventos, c.origemSeq);
+    if (decl) return { caso: c, declaracao: decl };
+  }
+  return { caso: primeiro, declaracao: null };
+}
+
+// Ressalva declarada: a observacao ou a ressalva explicita da declaracao
+// traz palavra de avaria/falta. A comparacao e "declarou algo", nunca por
+// conteudo igual — texto livre nunca casa exato.
+const RE_RESSALVA = /ressalv|avari|falt|dano|danific|quebrad|deterior|molhad|recus/i;
+
+function ressalvaDeclarada(dados: Record<string, unknown>): boolean {
+  for (const chave of ['ressalva', 'observacao', 'local']) {
+    const v = dados[chave];
+    if (typeof v === 'string' && RE_RESSALVA.test(normalizarNome(v))) return true;
+  }
+  return false;
+}
+
+export interface ResultadoConferencia {
+  resultado: 'conferida' | 'diverge';
+  divergencias: string[]; // codigos curtos: os eixos que divergiram
+}
+
+// Conferencia deterministica (RF4): cruza a leitura da visao com a
+// declaracao do caso. Diverge quando a data lida differe da declarada em
+// mais de um dia, ou quando a visao viu ressalva que a transportadora nao
+// declarou. Sem valor declarado naquele eixo: sem divergencia — ausencia
+// de declaracao nao e contradicao.
+export function conferirEntrega(
+  leitura: Pick<LeituraComprovante, 'dataEntrega' | 'ressalva'>,
+  declaracao: Evento,
+): ResultadoConferencia {
+  const divergencias: string[] = [];
+  const p = declaracao.payload as { campos?: unknown; dados?: unknown };
+  const campos = (p.campos ?? {}) as CamposObservados;
+  const dados = (p.dados ?? {}) as Record<string, unknown>;
+  const declarada = typeof campos.previsaoEntrega === 'string' ? campos.previsaoEntrega.slice(0, 10) : null;
+  if (leitura.dataEntrega && declarada) {
+    const diff = Math.abs(Date.parse(`${leitura.dataEntrega}T00:00:00Z`) - Date.parse(`${declarada}T00:00:00Z`));
+    if (diff > DIA_MS) divergencias.push('data_entrega');
+  }
+  if (leitura.ressalva && !ressalvaDeclarada(dados)) divergencias.push('ressalva');
+  return { resultado: divergencias.length > 0 ? 'diverge' : 'conferida', divergencias };
+}
+
+// Deps da visao: a porta falsa do teste ou o SDK real do env. Sem porta a
+// leitura nem tenta (desligada). agora e o relogio do apagar_em da evidencia.
+export interface DepsVisao {
+  porta?: PortaMensagensClaude | null;
+  modelo?: string;
+  agora?: () => number;
+}
+
+// Default do env: sem ANTHROPIC_API_KEY a visao fica desligada e tudo segue
+// o caminho atual (RF3). O modelo e o da extracao (OPERADOR_MODELO_EXTRACAO).
+export function visaoDoEnv(env: Record<string, string | undefined> = process.env): DepsVisao {
+  const key = env['ANTHROPIC_API_KEY']?.trim();
+  return { porta: key ? portaAnthropic(key) : null, modelo: env['OPERADOR_MODELO_EXTRACAO']?.trim() || MODELO_EXTRACAO_PADRAO };
+}
+
+export type DesfechoComprovante =
+  | 'escrito' // documento_lido no ledger (e entrega_conferida, quando houve declaracao)
+  | 'visao_desligada' // sem porta configurada
+  | 'sem_pedido' // o nome nao amarra a um pedido do workspace
+  | 'fora_de_escopo' // pedido tem, mas nem marca no nome nem contexto de entrega
+  | 'nao_lido'; // a visao nao leu (indisponivel, recusa, nao-comprovante, JSON quebrado)
+
+export interface ResultadoComprovante {
+  desfecho: DesfechoComprovante;
+  pedidoId: string | null;
+  eventos: Evento[];
+  revisaoId: number | null;
+}
+
+// Le o comprovante pela visao e grava o que a leitura achou (documento_lido
+// + entrega_conferida). O arquivo fica em evidencias por hash; so o hash
+// entra nos eventos. Idempotente por (pedido, docId): o mesmo comprovante
+// para o mesmo pedido nao le o modelo de novo nem duplica evento.
+export async function conferirComprovante(
+  store: LedgerStore,
+  canal: CanalSSE,
+  deps: DepsVisao | null,
+  entrada: { nome: string; buf: Buffer; mimeType: MimeComprovante; pedidoId?: string | null },
+): Promise<ResultadoComprovante> {
+  const vazio = (desfecho: DesfechoComprovante, pedidoId: string | null = null): ResultadoComprovante => ({
+    desfecho,
+    pedidoId,
+    eventos: [],
+    revisaoId: null,
+  });
+  if (!deps?.porta) return vazio('visao_desligada');
+  const { nome, buf, mimeType } = entrada;
+  const pedidoId = entrada.pedidoId ?? (await pedidoDoNomeArquivo(store, nome));
+  if (!pedidoId) return vazio('sem_pedido');
+  const eventos = await store.eventosDoPedido(pedidoId);
+  const docId = sha256Hex(buf);
+  const lidoJa = eventos.some((e) => e.tipo === 'documento_lido' && (e.payload as { docId?: unknown }).docId === docId);
+  const { caso, declaracao } = casoDoComprovante(eventos);
+  const conferidaJa =
+    caso !== null &&
+    eventos.some(
+      (e) =>
+        e.tipo === 'entrega_conferida' &&
+        (e.payload as { docId?: unknown; casoId?: unknown }).docId === docId &&
+        (e.payload as { casoId?: unknown }).casoId === caso.id,
+    );
+  // Ja lido e, quando ha declaracao, ja conferido: nem a visao repete.
+  if (lidoJa && (!declaracao || conferidaJa)) return vazio('escrito', pedidoId);
+  const contexto = declaracao !== null || caso?.pendencia?.motivo === 'entrega_sem_confirmacao';
+  if (!marcaComprovante(nome) && !contexto) return vazio('fora_de_escopo', pedidoId);
+  const leitura = await lerComprovante(deps.porta, { mimeType, bytes: buf, nomeArquivo: nome }, { modelo: deps.modelo });
+  if (!leitura) return vazio('nao_lido', pedidoId);
+
+  // T131: o arquivo fica em evidencias por (workspace, hash), com retencao;
+  // so o hash entra nos eventos. Sem leitura nao ha o que guardar.
+  await store.guardarEvidencia(docId, 'documento', buf, calcularApagarEm(deps.agora?.() ?? Date.now()));
+  const arquivo = nomeAnexoSeguro(nome);
+  const payloadLido: Record<string, unknown> = {
+    docId,
+    pedidoId,
+    ...(caso ? { casoId: caso.id } : {}),
+    mimeType,
+    arquivo,
+    assinatura: leitura.assinatura,
+    dataEntrega: leitura.dataEntrega,
+    recebedor: leitura.recebedor,
+    ressalva: leitura.ressalva,
+    modelo: leitura.modelo,
+  };
+  let conferencia: ResultadoConferencia | null = null;
+  const novos: Array<{ tipo: 'documento_lido' | 'entrega_conferida'; payload: Record<string, unknown> }> = [];
+  if (!lidoJa) novos.push({ tipo: 'documento_lido', payload: payloadLido });
+  if (caso && declaracao && !conferidaJa) {
+    conferencia = conferirEntrega(leitura, declaracao);
+    novos.push({
+      tipo: 'entrega_conferida',
+      payload: {
+        docId,
+        pedidoId,
+        casoId: caso.id,
+        seqDeclaracao: declaracao.seq ?? 0,
+        resultado: conferencia.resultado,
+        divergencias: conferencia.divergencias,
+      },
+    });
+  }
+  const inseridos = novos.length > 0 ? await store.appendVarios(pedidoId, novos) : [];
+  for (const ev of inseridos) canal.evento(ev, store.workspace);
+
+  // RF4: a divergencia nunca fica so no evento — abre revisao e avisa o
+  // analista (o mesmo par da resposta escalada da 0019).
+  let revisaoId: number | null = null;
+  if (conferencia?.resultado === 'diverge' && caso && declaracao) {
+    const pd = declaracao.payload as { fonte?: unknown; campos?: unknown };
+    revisaoId = await store.enfileirarRevisao('comprovante', 'documento_diverge', {
+      pedidoId,
+      casoId: caso.id,
+      docId,
+      arquivo,
+      divergencias: conferencia.divergencias,
+      leitura: {
+        assinatura: leitura.assinatura,
+        dataEntrega: leitura.dataEntrega,
+        recebedor: leitura.recebedor,
+        ressalva: leitura.ressalva,
+        modelo: leitura.modelo,
+      },
+      declaracao: { seq: declaracao.seq ?? 0, fonte: typeof pd.fonte === 'string' ? pd.fonte : null, campos: pd.campos ?? {} },
+    });
+    emitirExcecao({ workspaceId: store.workspace, pedidoId, casoId: caso.id, motivo: 'documento_diverge' });
+  }
+  return { desfecho: 'escrito', pedidoId, eventos: inseridos, revisaoId };
+}
+
 // Aprovacao do item de layout desconhecido (RF11/T124): a proposta aceita
 // roda o parser deterministico linha a linha (a LLM propos coluna -> campo,
 // nunca valor) e vira template por (workspace, remetente) — o proximo
@@ -724,6 +1013,9 @@ export interface OpcoesIngest {
   uso?: { eventos: number; documentos: number };
   // Chamado antes de cada PDF: a extracao usa LLM externo com cota.
   antesDoPdf?: () => void;
+  // Spec 0021 (RF3): visao do comprovante. Sem a opcao, resolve do env
+  // (ANTHROPIC_API_KEY); null desliga de vez — o arquivo segue o caminho atual.
+  visao?: DepsVisao | null;
 }
 
 // Entrada unica: nome+conteudo -> detecta -> parse -> store.
@@ -741,6 +1033,8 @@ export async function ingerir(
   let docs = 0;
   const { limites } = opcoes;
   const uso = { eventos: opcoes.uso?.eventos ?? 0, documentos: opcoes.uso?.documentos ?? 0 };
+  // Spec 0021: deps da visao do comprovante — a opcao vence; sem ela, o env.
+  const visaoDeps: DepsVisao | null = opcoes.visao === null ? null : (opcoes.visao ?? visaoDoEnv());
 
   // A conta e por documento, dentro do laco: uma planilha ou um .eml carregam
   // muitos. Planilha e anexos sao contados antes de gravar o primeiro.
@@ -771,6 +1065,23 @@ export async function ingerir(
   };
 
   const processarArquivo = async (nomeArq: string, buf: Buffer, dentroDeEml = false): Promise<void> => {
+    // Spec 0021: imagem e PDF com cara de canhoto passam pela visao primeiro.
+    // Qualquer "nao" dela (desligada, sem pedido, fora de escopo, nao lido)
+    // devolve o arquivo ao caminho normal dele.
+    let tentativaComprovante: ResultadoComprovante | null = null;
+    const midia = mimeDeArquivo(nomeArq, buf);
+    if (midia !== null) {
+      tentativaComprovante = await conferirComprovante(store, canal, visaoDeps, { nome: nomeArq, buf, mimeType: midia });
+      if (tentativaComprovante.desfecho === 'escrito') {
+        docs += 1;
+        uso.documentos += 1;
+        uso.eventos += tentativaComprovante.eventos.length;
+        todos.push(...tentativaComprovante.eventos);
+        pedidoId ??= tentativaComprovante.pedidoId;
+        revisaoId ??= tentativaComprovante.revisaoId;
+        return;
+      }
+    }
     switch (detectarTipo(nomeArq, buf)) {
       case 'nfe':
         await processar(parseNFe(buf.toString('utf8')));
@@ -848,6 +1159,28 @@ export async function ingerir(
         if (r.revisao) {
           uso.documentos += 1;
           revisaoId = await store.enfileirarRevisao('pdf', r.revisao.motivo, r.revisao.payload);
+        }
+        // Spec 0021 (contexto): o PDF gravou doc num pedido que pode ter
+        // entrega declarada — o arquivo pode ser o proprio canhoto que
+        // falta. So repete a visao quando a primeira tentativa nao chegou
+        // nela (sem pedido pelo nome ou fora de escopo); 'nao_lido' e
+        // 'visao_desligada' nao mudam com o pedido do parse.
+        if (
+          r.doc &&
+          tentativaComprovante !== null &&
+          (tentativaComprovante.desfecho === 'sem_pedido' || tentativaComprovante.desfecho === 'fora_de_escopo')
+        ) {
+          const v = await conferirComprovante(store, canal, visaoDeps, {
+            nome: nomeArq,
+            buf,
+            mimeType: 'application/pdf',
+            pedidoId: r.doc.pedidoId,
+          });
+          if (v.desfecho === 'escrito') {
+            uso.eventos += v.eventos.length;
+            todos.push(...v.eventos);
+            revisaoId ??= v.revisaoId;
+          }
         }
         break;
       }

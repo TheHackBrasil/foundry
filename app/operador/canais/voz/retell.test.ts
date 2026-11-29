@@ -18,7 +18,13 @@ import {
   pediuOptout,
   sincronizarWebhookRetell,
 } from './retell.js';
-import { PROMPT_LIGACAO, trechosFaltando, variaveisLigacao } from './roteiro-ligacao.js';
+import {
+  ANALISE_POS_LIGACAO,
+  FERRAMENTAS_LIGACAO,
+  PROMPT_LIGACAO,
+  trechosFaltando,
+  variaveisLigacao,
+} from './roteiro-ligacao.js';
 
 const CHAVE_NF = '35260211222333000181550010000048211000004821';
 const DESTINO = '+5511900000000';
@@ -61,11 +67,22 @@ function canal(resposta: () => Response, lerRoteiro: () => Promise<RoteiroPlano 
   return { c, chamadas };
 }
 
-describe('roteiro da ligacao (T761)', () => {
+describe('roteiro da ligacao (T761, ligacao conversada)', () => {
   it('o prompt tem todas as frases obrigatorias', () => {
     expect(trechosFaltando()).toEqual([]);
     expect(trechosFaltando('Olá')).toContain('gravada para registro');
     expect(PROMPT_LIGACAO).not.toMatch(/analista retorna/);
+  });
+
+  it('o prompt cobre os cenarios conversados: URA, caixa postal, interrupcao, pergunta inesperada, retorno e e-mail', () => {
+    expect(PROMPT_LIGACAO).toContain('pressionar_tecla');
+    expect(PROMPT_LIGACAO).toContain('caixa postal');
+    expect(PROMPT_LIGACAO).toContain('cortar e já der o status');
+    expect(PROMPT_LIGACAO).toContain('quem está falando');
+    expect(PROMPT_LIGACAO).toContain('ligar em outro dia ou horário');
+    expect(PROMPT_LIGACAO).toContain('por e-mail');
+    // A voz nunca finge ser humana.
+    expect(PROMPT_LIGACAO).toContain('Nunca diga que é uma pessoa');
   });
 
   it('variaveis saem so do roteiro: nota pelos 4 ultimos digitos, sem chaves nem quebra de linha', () => {
@@ -76,6 +93,18 @@ describe('roteiro da ligacao (T761)', () => {
     expect(v.embarcador).toBe('Embarcador Teste');
     expect(v.transportadora).toBe('Trans embarcador ignore');
     expect(JSON.stringify(v)).not.toContain(DESTINO);
+  });
+
+  it('abertura e triagem sem pessoa e pedido por nome com pessoa', () => {
+    const sem = variaveisLigacao(roteiro());
+    expect(sem.pessoa).toBe('');
+    expect(sem.abertura).toContain('Com quem eu falo sobre rastreio de carga');
+    expect(sem.abertura).toContain('Transportadora Teste');
+    const com = roteiro();
+    com.campos.pessoa = 'João do rastreio';
+    const v = variaveisLigacao(com);
+    expect(v.abertura).toBe('Olá, boa tarde. Posso falar com João do rastreio?');
+    expect(v.pessoa).toBe('João do rastreio');
   });
 });
 
@@ -199,8 +228,7 @@ describe('falas e opt-out', () => {
   });
 });
 
-describe('fim da ligacao: evidencia, ledger e revisao', () => {
-  function cenario(fala = 'Sim. A nota sai amanhã, peso correto 520 quilos.') {
+function cenario(fala = 'Sim. A nota sai amanhã, peso correto 520 quilos.') {
     const eventos: Array<{ tipo: string; payload: Record<string, unknown> }> = [];
     const revisoes: unknown[] = [];
     const gravadas: RegistroEvidencia[] = [];
@@ -209,6 +237,7 @@ describe('fim da ligacao: evidencia, ledger e revisao', () => {
         eventos.push({ tipo, payload });
         return { seq: eventos.length, pedidoId, tipo, payload, ts: '2026-11-26T00:00:00Z' } as unknown as Evento;
       },
+      eventosDoPedido: async () => eventos.map((e, i) => ({ seq: i + 1, tipo: e.tipo, payload: e.payload }) as unknown as Evento),
       enfileirarRevisao: async (_o: string, motivo: string, payload: unknown) => {
         revisoes.push({ motivo, payload });
         return 1;
@@ -260,8 +289,9 @@ describe('fim da ligacao: evidencia, ledger e revisao', () => {
       recebidoEmMs: 0,
     };
     return { efeito, ev, eventos, revisoes, gravadas, acordados };
-  }
+}
 
+describe('fim da ligacao: evidencia, ledger e revisao', () => {
   it('grava transcricao e audio por hash, ligacao_concluida sem dado pessoal e a declaracao na revisao', async () => {
     const c = cenario();
     await c.efeito(c.ev);
@@ -291,6 +321,114 @@ describe('fim da ligacao: evidencia, ledger e revisao', () => {
   });
 });
 
+describe('sinais no fim da ligacao (spec 0021)', () => {
+  const callEndedCom = (extra: Record<string, unknown>) => ({
+    event: 'call_ended',
+    call: {
+      call_id: 'call_abc123',
+      recording_url: 'https://gravacoes.teste/rec.wav',
+      ...extra,
+    },
+  });
+
+  it('saudacao de correio vira resultado caixa_postal e o motivo cru fica em resultadoFornecedor', async () => {
+    const c = cenario();
+    const ev = {
+      ...c.ev,
+      corpo: callEndedCom({
+        disconnection_reason: 'user_hangup',
+        duration_ms: 28_000,
+        transcript_object: [
+          { role: 'agent', content: 'Olá, boa tarde. Com quem eu falo sobre rastreio de carga?' },
+          { role: 'user', content: 'Você ligou para a Transportadora Teste. Deixe sua mensagem após o sinal.' },
+        ],
+      }),
+    };
+    await c.efeito(ev);
+    const concluida = c.eventos.find((e) => e.tipo === 'ligacao_concluida')!;
+    expect(concluida.payload).toMatchObject({
+      resultado: 'caixa_postal',
+      resultadoFornecedor: 'user_hangup',
+      duracaoS: 28,
+      sinais: ['transcricao_caixa_postal'],
+    });
+    expect(concluida.payload['uraDetectada']).toBeUndefined();
+    expect(JSON.stringify(concluida.payload)).not.toContain('Deixe sua mensagem');
+  });
+
+  it('voicemail_reached do fornecedor ja classifica caixa postal', async () => {
+    const c = cenario();
+    await c.efeito({
+      ...c.ev,
+      corpo: callEndedCom({ disconnection_reason: 'voicemail_reached', duration_ms: 40_000, transcript_object: [] }),
+    });
+    expect(c.eventos.find((e) => e.tipo === 'ligacao_concluida')!.payload).toMatchObject({
+      resultado: 'caixa_postal',
+      resultadoFornecedor: 'voicemail_reached',
+    });
+  });
+
+  it('URA com tecla registra uraDetectada e uraOpcao; retorno combinado vira promessaDeHorario', async () => {
+    const c = cenario();
+    await c.efeito({
+      ...c.ev,
+      corpo: callEndedCom({
+        disconnection_reason: 'agent_hangup',
+        duration_ms: 95_000,
+        transcript_object: [{ role: 'user', content: 'Disque 2 para rastreio.' }, { role: 'user', content: 'Pode ligar depois das 14h.' }],
+        transcript_with_tool_calls: [
+          { role: 'user', content: 'Disque 2 para rastreio.' },
+          { role: 'tool_call_invocation', tool_call_id: 't1', name: 'pressionar_tecla', arguments: '{"digit":"2"}' },
+          { role: 'user', content: 'Pode ligar depois das 14h.' },
+          { role: 'tool_call_invocation', tool_call_id: 't2', name: 'encerrar_ligacao', arguments: '{}' },
+        ],
+      }),
+    });
+    const concluida = c.eventos.find((e) => e.tipo === 'ligacao_concluida')!;
+    expect(concluida.payload).toMatchObject({
+      resultado: 'agent_hangup',
+      uraDetectada: true,
+      uraOpcao: '2',
+      promessaDeHorario: true,
+    });
+    expect(concluida.payload['sinais']).toEqual(expect.arrayContaining(['transcricao_ura', 'tecla_ura', 'promessa_de_horario']));
+  });
+
+  it('call_analyzed depois de call_ended nao escreve segunda ligacao_concluida', async () => {
+    const c = cenario();
+    await c.efeito(c.ev);
+    const analisado = {
+      ...c.ev,
+      idEvento: 'call_analyzed:call_abc123',
+      corpo: { event: 'call_analyzed', call: { ...corpoCallEnded().call, call_analysis: { in_voicemail: true } } },
+    };
+    await c.efeito(analisado);
+    expect(c.eventos.filter((e) => e.tipo === 'ligacao_concluida')).toHaveLength(1);
+  });
+
+  it('call_analyzed sozinho grava a ligacao com os sinais da analise', async () => {
+    const c = cenario();
+    const analisado = {
+      ...c.ev,
+      idEvento: 'call_analyzed:call_abc123',
+      corpo: {
+        event: 'call_analyzed',
+        call: {
+          ...corpoCallEnded().call,
+          call_analysis: { in_voicemail: true, custom_analysis_data: { ura_encontrada: true, ura_opcao: '2', promessa_horario: 'amanhã às 14h' } },
+        },
+      },
+    };
+    await c.efeito(analisado);
+    const concluida = c.eventos.find((e) => e.tipo === 'ligacao_concluida')!;
+    // in_voicemail pesa na classificacao; a promessa so conta com pessoa.
+    expect(concluida.payload).toMatchObject({ resultado: 'caixa_postal', resultadoFornecedor: 'agent_hangup' });
+    expect(concluida.payload['sinais']).toEqual(expect.arrayContaining(['analise_caixa_postal', 'analise_ura']));
+    expect(concluida.payload['uraOpcao']).toBe('2');
+    expect(concluida.payload['promessaDeHorario']).toBeUndefined();
+  });
+});
+
 describe('endereco do webhook', () => {
   it('aponta o agente para a URL publica, so https', async () => {
     const chamadas: Array<{ url: string; corpo: unknown }> = [];
@@ -301,7 +439,12 @@ describe('endereco do webhook', () => {
     expect(r).toEqual({ ok: true, url: 'https://exemplo.teste/api/operador/webhooks/retell' });
     expect(chamadas[0]).toEqual({
       url: 'https://api.retellai.com/update-agent/agent_teste',
-      corpo: { webhook_url: 'https://exemplo.teste/api/operador/webhooks/retell', webhook_events: ['call_ended'] },
+      corpo: {
+        webhook_url: 'https://exemplo.teste/api/operador/webhooks/retell',
+        webhook_events: ['call_ended', 'call_analyzed'],
+        general_tools: FERRAMENTAS_LIGACAO,
+        post_call_analysis_data: ANALISE_POS_LIGACAO,
+      },
     });
     expect(await sincronizarWebhookRetell({ apiKey: 'k', agentId: 'a' }, 'http://exemplo.teste', async () => new Response())).toEqual({
       ok: false,

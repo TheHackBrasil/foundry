@@ -9,11 +9,13 @@ import type { CampoVigiado } from '../../../shared/model.ts';
 import { formatarConfianca, formatarMomento, formatarValor, rotuloCampo, rotuloFonte } from '../format.ts';
 import { obterEvidencia } from './api.ts';
 import {
+  divergenciasDoItem,
   formatarBrl,
   rotuloCanalOperador,
   rotuloCategoria,
   rotuloCodigo,
-  rotuloItemLinha,
+  seloConferencia,
+  tituloItemLinha,
 } from './operador.ts';
 
 export type CargaLinha =
@@ -194,7 +196,7 @@ function CamposDeclarados({ item }: { item: ItemLinhaTempo }) {
 const temFatos = (i: ItemLinhaTempo): boolean =>
   [i.canal, i.fonte, i.versao, i.aprovador, i.fornecedor, i.motivo, i.resultado, i.custoEstimadoBrl, i.custoBrl, i.confianca, i.classe, i.sinais].some(
     (v) => v !== undefined,
-  );
+  ) || divergenciasDoItem(i).length > 0;
 
 const ROTULO_CLASSE: Record<string, string> = {
   status: 'Declarou status ou data',
@@ -216,11 +218,14 @@ const ROTULO_SINAL: Record<string, string> = {
 
 function ItemLinha({ casoId, item }: { casoId: string; item: ItemLinhaTempo }) {
   const hashes = item.hashes ?? [];
+  const selo = seloConferencia(item);
+  const divergencias = divergenciasDoItem(item);
   return (
     <li className="op-linha-item" data-categoria={item.categoria}>
       <div className="op-caso-topo">
         <span className={CLASSE_CATEGORIA[item.categoria]}>{rotuloCategoria(item.categoria)}</span>
-        <strong className="op-linha-titulo">{rotuloItemLinha(item)}</strong>
+        <strong className="op-linha-titulo">{tituloItemLinha(item)}</strong>
+        {selo && <span className={selo.classe}>{selo.texto}</span>}
         <time className="meta mono num" dateTime={item.ts}>
           {formatarMomento(item.ts)}
         </time>
@@ -301,9 +306,16 @@ function ItemLinha({ casoId, item }: { casoId: string; item: ItemLinhaTempo }) {
               <dd className="num">{formatarConfianca(item.confianca)}</dd>
             </div>
           )}
+          {divergencias.length > 0 && (
+            <div>
+              <dt className="meta">Diverge da declaração em</dt>
+              <dd>{divergencias.map((d) => rotuloCampo(d as CampoVigiado)).join(', ')}</dd>
+            </div>
+          )}
         </dl>
       )}
-      {item.racional && (
+      {/* Decisão narrada no título já leva o motivo: não repete embaixo. */}
+      {item.racional && item.tipo !== 'operador_decidiu' && (
         <p className="op-racional">
           <span className="meta">Motivo: </span>
           {item.racional}

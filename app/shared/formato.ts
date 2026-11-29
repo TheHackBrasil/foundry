@@ -16,6 +16,8 @@ const ROTULO_FONTE = {
   email_transportadora: 'resposta da transportadora',
   whatsapp_transportadora: 'resposta da transportadora por WhatsApp',
   ligacao_transportadora: 'ligação com a transportadora',
+  portal_transportadora: 'portal da transportadora',
+  sms_transportadora: 'resposta da transportadora por SMS',
 } satisfies Record<FonteDocumento, string>;
 
 // Map, nao objeto: o status da planilha e texto livre e 'constructor' nao

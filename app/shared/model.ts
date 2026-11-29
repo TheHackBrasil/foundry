@@ -21,7 +21,9 @@ export type FonteDocumento =
   | 'manual'
   | 'email_transportadora'
   | 'whatsapp_transportadora'
-  | 'ligacao_transportadora';
+  | 'ligacao_transportadora'
+  | 'portal_transportadora'
+  | 'sms_transportadora';
 
 export type TipoEvento =
   | 'nfe'
@@ -63,7 +65,10 @@ export type TipoEvento =
   | 'operador_encerrou'
   // Spec 0019: decisão do agente e leitura da resposta da transportadora.
   | 'operador_decidiu'
-  | 'resposta_classificada';
+  | 'resposta_classificada'
+  // Spec 0021: visão no comprovante e conferência contra a declaração.
+  | 'documento_lido'
+  | 'entrega_conferida';
 
 // Tipos que representam um documento recebido (o resto e evento derivado):
 // usados para contar documentos por workspace e para ler o fold da projecao.
@@ -90,6 +95,8 @@ export const TIPOS_OPERADOR = [
   'operador_encerrou',
   'operador_decidiu',
   'resposta_classificada',
+  'documento_lido',
+  'entrega_conferida',
 ] as const satisfies readonly TipoEvento[];
 
 // Todas as fontes que um pedido pode declarar ('manual' so aparece como
@@ -108,6 +115,8 @@ export const FONTES_DOCUMENTO = [
   'email_transportadora',
   'whatsapp_transportadora',
   'ligacao_transportadora',
+  'portal_transportadora',
+  'sms_transportadora',
 ] as const satisfies readonly FonteDocumento[];
 
 // Campos que a camada vigia entre fontes (RF10). Ausente = a fonte nao declara.
@@ -300,10 +309,12 @@ export interface Tarefa {
 }
 
 // Canais que a agenda de contatos aceita; a Nvoip entrega nos tres
-// primeiros, 'webhook' sai por POST direto na URL do destino (spec 0012).
-export type CanalContato = 'whatsapp' | 'sms' | 'ligacao' | 'email' | 'webhook';
+// primeiros, 'webhook' sai por POST direto na URL do destino (spec 0012),
+// 'portal' guarda a URL do portal da transportadora para o agente de
+// navegador (spec 0021).
+export type CanalContato = 'whatsapp' | 'sms' | 'ligacao' | 'email' | 'webhook' | 'portal';
 
-export const CANAIS_CONTATO = ['whatsapp', 'sms', 'ligacao', 'email', 'webhook'] as const;
+export const CANAIS_CONTATO = ['whatsapp', 'sms', 'ligacao', 'email', 'webhook', 'portal'] as const;
 
 // Contato de uma parte num workspace (spec 0007, RF7). fonte: 'manual' (PUT),
 // 'documento' (bootstrap por fone de NF-e/CT-e) ou 'seed' (ficticio da demo).

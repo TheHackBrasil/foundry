@@ -707,3 +707,25 @@ de acessibilidade achou e corrigiu o alvo de 44px do "Abrir caso"
 Pendente fora do repo: trocar `OPERADOR_VERSAO` para `prod-2` na
 Railway, porque o passo do fluxo mudou e a versão antiga não retoma
 fluxos novos.
+
+## Sessão 27: operador openbot, spec 0021 (28/11)
+
+D-069: integração da branch `feat/0021-operador-openbot` na main (9
+commits, revisão do diff sem segredo nem dado pessoal, guard e
+prose-evals verdes, 849 testes do servidor e 290 da interface, 367 do
+operador). O operador ganha um portal do navegador como canal
+(playwright-core sobre o Chrome do host, allowlist e fail-closed,
+DF-22 e DF-23), visão nos comprovantes com conferência cruzada contra
+a declaração (`documento_lido` + `entrega_conferida`, divergência à
+Revisão, DF-25), memória semântica por transportadora e sugestões de
+política que o analista aprova no backoffice (DF-24), webhooks de
+entrada de SMS e portal com token por workspace (DF-28), voz mais
+conversada com URA, caixa postal e sinais determinísticos de fim de
+chamada (DF-27), ferramentas novas do operador no Assistente IA, o
+narrador da decisão na linha do tempo, notificações do navegador e o
+custo por resolução no painel. A bancada com 9 cenários passou no gate
+(83,3% de resolução sem humano, 0% errada, R$ 1,03 por caso; `atraso_cascata`
+escalou e a melhoria ficou no item 56). Duas falhas conhecidas fora do
+repo: confirmar na Retell os formatos de `call_analyzed` e
+`general_tools`, e credenciais de portais reais na Railway.
+WhatsApp segue fora por depender do app da Meta.

@@ -11,6 +11,9 @@
 // - aoFimDaLigacaoRetell: no call_ended grava transcricao e audio como
 //   evidencia por hash, a ligacao_concluida no ledger, o opt-out quando a
 //   transportadora pede, e manda a declaracao extraida para a revisao.
+//   O call_analyzed chega depois com o call_analysis (in_voicemail e os
+//   campos de ANALISE_POS_LIGACAO): e a segunda via quando o call_ended
+//   se perdeu, sem duplicar o evento quando ele ja gravou.
 //
 // Sem credencial o canal nao e registrado e o degrau e pulado, declarado
 // (canal_sem_adaptador). A consulta por chave devolve desconhecido: a API
@@ -35,7 +38,8 @@ import type { AdaptadorCanal, PedidoEnvio, RespostaConsulta, RespostaEnvio } fro
 import { normalizarTelefoneE164 } from '../../politica.js';
 import type { RoteiroPlano } from '../../roteiro.js';
 import type { CabecalhosWebhook, ConfigWebhook, WebhookAceito } from '../../webhooks.js';
-import { variaveisLigacao } from './roteiro-ligacao.js';
+import { ANALISE_POS_LIGACAO, FERRAMENTAS_LIGACAO, variaveisLigacao } from './roteiro-ligacao.js';
+import { RESULTADO_CAIXA_POSTAL, sinaisDaLigacao } from './sinais.js';
 
 export const FORNECEDOR_RETELL = 'retell';
 export const URL_API_RETELL = 'https://api.retellai.com';
@@ -163,7 +167,16 @@ export async function sincronizarWebhookRetell(
   const r = await fetcher(`${URL_API_RETELL}/update-agent/${encodeURIComponent(config.agentId)}`, {
     method: 'PATCH',
     headers: { authorization: `Bearer ${config.apiKey}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ webhook_url: url, webhook_events: ['call_ended'] }),
+    body: JSON.stringify({
+      webhook_url: url,
+      // call_ended fecha a ligacao_concluida; call_analyzed traz o
+      // call_analysis e cobre o caso de o primeiro evento se perder.
+      webhook_events: ['call_ended', 'call_analyzed'],
+      // Config do agente versionada no codigo: ferramentas (encerrar,
+      // tecla DTMF para URA) e extracao pos-ligacao lida pelos sinais.
+      general_tools: FERRAMENTAS_LIGACAO,
+      post_call_analysis_data: ANALISE_POS_LIGACAO,
+    }),
   }).catch(() => null);
   if (!r) return { ok: false, motivo: 'falha_rede' };
   return r.ok ? { ok: true, url } : { ok: false, motivo: `retell_${r.status}` };
@@ -259,10 +272,14 @@ export function aoFimDaLigacaoRetell(deps: DepsFimLigacao): (ev: WebhookAceito) 
   const hoje = deps.hoje ?? hojeSaoPaulo;
   return async (ev) => {
     const corpo = ev.corpo as { event?: unknown; call?: Record<string, unknown> } | null;
-    if (corpo?.event !== 'call_ended' || !corpo.call) return; // outros eventos: so o dedupe
+    if ((corpo?.event !== 'call_ended' && corpo?.event !== 'call_analyzed') || !corpo.call) return; // outros eventos: so o dedupe
     const call = corpo.call;
     const { workspaceId, pedidoId, casoId, chave } = ev.tentativa;
     const store = deps.raiz.paraWorkspace(workspaceId);
+    // call_ended e call_analyzed chegam para a mesma ligacao, um dedupe por
+    // tipo; a segunda copia nao escreve outra ligacao_concluida.
+    const anteriores = await store.eventosDoPedido(pedidoId);
+    if (anteriores.some((e) => e.tipo === 'ligacao_concluida' && (e.payload as { chave?: unknown }).chave === chave)) return;
     const agoraMs = agora();
     const falas = falasDaLigacao(call);
 
@@ -302,14 +319,23 @@ export function aoFimDaLigacaoRetell(deps: DepsFimLigacao): (ev: WebhookAceito) 
 
     const motivoFim = typeof call['disconnection_reason'] === 'string' ? call['disconnection_reason'].toLowerCase() : '';
     const duracaoMs = typeof call['duration_ms'] === 'number' ? call['duration_ms'] : null;
+    // Sinais deterministicos (spec 0021): caixa postal vira o resultado
+    // caixa_postal (o motivo cru do fornecedor fica em resultadoFornecedor);
+    // URA e retorno combinado viram flags para a politica e a memoria.
+    const sinais = sinaisDaLigacao(call, falas);
     const concluida = {
       casoId,
       chave,
       canal: 'ligacao',
       fornecedor: FORNECEDOR_RETELL,
       idExterno: ev.idExterno,
-      ...(RE_CODIGO.test(motivoFim) ? { resultado: motivoFim } : {}),
+      ...(sinais.caixaPostal ? { resultado: RESULTADO_CAIXA_POSTAL } : RE_CODIGO.test(motivoFim) ? { resultado: motivoFim } : {}),
+      ...(RE_CODIGO.test(motivoFim) ? { resultadoFornecedor: motivoFim } : {}),
       ...(duracaoMs !== null && duracaoMs >= 0 ? { duracaoS: Math.round(duracaoMs / 1000) } : {}),
+      ...(sinais.codigos.length > 0 ? { sinais: sinais.codigos } : {}),
+      ...(sinais.uraDetectada ? { uraDetectada: true } : {}),
+      ...(sinais.uraOpcao ? { uraOpcao: sinais.uraOpcao } : {}),
+      ...(sinais.promessaDeHorario ? { promessaDeHorario: true } : {}),
       ...(hashAudio ? { hashAudio } : {}),
       ...(hashTranscricao ? { hashTranscricao } : {}),
     };

@@ -23,12 +23,12 @@ const entrada = (extra: Partial<EntradaEscada> = {}): EntradaEscada => ({
 });
 
 describe('ordem e configuracao', () => {
-  it('a ordem e fixa: e-mail, WhatsApp, ligacao, analista', () => {
-    expect(ORDEM_ESCADA).toEqual(['email', 'whatsapp', 'ligacao', 'analista']);
+  it('a ordem e fixa: e-mail, WhatsApp, ligacao, portal, analista (spec 0021)', () => {
+    expect(ORDEM_ESCADA).toEqual(['email', 'whatsapp', 'ligacao', 'portal', 'analista']);
   });
 
-  it('prazos vem das horas passadas; ligacao sobe logo apos o fim da chamada', () => {
-    expect(config.prazoMs).toEqual({ email: 4 * H, whatsapp: 1 * H, ligacao: 0 });
+  it('prazos vem das horas passadas; ligacao e portal nao esperam no degrau', () => {
+    expect(config.prazoMs).toEqual({ email: 4 * H, whatsapp: 1 * H, ligacao: 0, portal: 0 });
   });
 
   it('prazo negativo ou nao numerico falha cedo', () => {
@@ -98,7 +98,7 @@ describe('canal sem contato', () => {
     expect(passo.pulos).toEqual([{ degrau: 'whatsapp', motivo: 'sem_contato' }]);
   });
 
-  it('sem WhatsApp nem telefone, o e-mail vencido devolve ao analista com os dois pulos', () => {
+  it('sem WhatsApp nem telefone nem portal, o e-mail vencido devolve ao analista com os tres pulos', () => {
     const passo = proximoPasso(
       entrada({ decorridoMs: 4 * H, canaisDisponiveis: ['email'], motivosPulo: { ligacao: 'contato_seed' } }),
       config,
@@ -107,7 +107,26 @@ describe('canal sem contato', () => {
     expect(passo.pulos).toEqual([
       { degrau: 'whatsapp', motivo: 'sem_contato' },
       { degrau: 'ligacao', motivo: 'contato_seed' },
+      { degrau: 'portal', motivo: 'sem_contato' },
     ]);
+  });
+
+  it('portal na lista recebe o degrau da ligacao vencida; fora, e pulo', () => {
+    const comPortal = proximoPasso(
+      entrada({ degrau: 'ligacao', decorridoMs: 0, canaisDisponiveis: ['email', 'whatsapp', 'ligacao', 'portal'] }),
+      config,
+    );
+    expect(comPortal).toMatchObject({ acao: 'subir', de: 'ligacao', para: 'portal', motivo: 'prazo_vencido' });
+    const semPortal = proximoPasso(entrada({ degrau: 'ligacao', decorridoMs: 0 }), config);
+    expect(semPortal.pulos).toEqual([{ degrau: 'portal', motivo: 'sem_contato' }]);
+  });
+
+  it('portal com leitura resolvida nao espera: prazo zero sobe direto', () => {
+    const passo = proximoPasso(
+      entrada({ degrau: 'portal', decorridoMs: 0, canaisDisponiveis: ['portal'] }),
+      config,
+    );
+    expect(passo).toMatchObject({ acao: 'encerrar', de: 'portal', para: 'analista', motivo: 'escada_esgotada' });
   });
 
   it('o degrau inicial pula o e-mail sem contato', () => {
@@ -120,7 +139,7 @@ describe('canal sem contato', () => {
   it('sem nenhum canal, o caso comeca e termina no analista', () => {
     const inicio = degrauInicial({ canaisDisponiveis: [], motivosPulo: { email: 'nao_contatar_ia' } });
     expect(inicio.degrau).toBe('analista');
-    expect(inicio.pulos.map((p) => p.degrau)).toEqual(['email', 'whatsapp', 'ligacao']);
+    expect(inicio.pulos.map((p) => p.degrau)).toEqual(['email', 'whatsapp', 'ligacao', 'portal']);
     expect(inicio.pulos[0]?.motivo).toBe('nao_contatar_ia');
   });
 });

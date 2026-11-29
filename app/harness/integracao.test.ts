@@ -115,14 +115,15 @@ describe('integracao: loop real SMTP -> persona -> resposta .eml', () => {
     };
 
     try {
-      // 1a cobranca: a resposta evasiva fecha a cobranca e vai para revisao
-      // (sem campos declarados, mesmo com DKIM).
+      // 1a cobranca: a resposta evasiva fecha a cobranca sem item de revisao:
+      // desde a spec 0019 (T030) a promessa com prazo so acorda o operador,
+      // que decide esperar ou cobrar de novo.
       const c1 = await rodarCobranca();
       const lida1 = await extrairEml(c1.eml);
       expect(lida1.corpo).toContain('verificar');
       expect(await processarRespostaEml(store, canal, c1.eml, lida1, deps)).toBe(true);
       expect((await store.cobrancaPorId(c1.cobrancaId))!.status).toBe('respondida');
-      expect(await store.listarRevisao()).toHaveLength(1);
+      expect(await store.listarRevisao()).toHaveLength(0);
 
       // 2a cobranca (segundo caso de pendencia na demo): resposta otimista
       // declara hoje+2 e diverge da NF-e (2026-01-30).

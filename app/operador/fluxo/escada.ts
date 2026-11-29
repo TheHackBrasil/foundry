@@ -4,7 +4,10 @@
 
 import type { CanalContato } from '../../shared/model.js';
 
-export const CANAIS_ESCADA = ['email', 'whatsapp', 'ligacao'] as const satisfies readonly CanalContato[];
+// 'portal' (spec 0021) e o ultimo degrau antes do analista: a consulta web
+// tenta quando os escritos e a ligacao nao resolveram — ou primeiro, quando
+// a preferencia aprovada da transportadora o pede.
+export const CANAIS_ESCADA = ['email', 'whatsapp', 'ligacao', 'portal'] as const satisfies readonly CanalContato[];
 
 export type CanalEscada = (typeof CANAIS_ESCADA)[number];
 
@@ -28,6 +31,8 @@ export interface PuloDegrau {
 
 // Prazo de cada degrau em ms, contado desde que o contato saiu (na ligacao,
 // desde o fim da chamada). Ligacao 0: sem declaracao, volta ao analista.
+// Portal 0: a leitura e sincrona (a resposta chega no proprio efeito) — sem
+// leitura aproveitavel nao ha o que esperar no degrau.
 export interface ConfigEscada {
   prazoMs: Readonly<Record<CanalEscada, number>>;
 }
@@ -40,7 +45,7 @@ export function configEscada(horas: { emailH: number; whatsappH: number }): Conf
   for (const [nome, h] of Object.entries(horas)) {
     if (!Number.isFinite(h) || h < 0) throw new RangeError(`prazo invalido em ${nome}: ${h}`);
   }
-  return { prazoMs: { email: horas.emailH * HORA_MS, whatsapp: horas.whatsappH * HORA_MS, ligacao: 0 } };
+  return { prazoMs: { email: horas.emailH * HORA_MS, whatsapp: horas.whatsappH * HORA_MS, ligacao: 0, portal: 0 } };
 }
 
 export interface CanaisEscada {

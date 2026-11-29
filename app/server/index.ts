@@ -61,7 +61,7 @@ import { criarClienteClaude, MODELO_AGENTE_PADRAO, MODELO_EXTRACAO_PADRAO } from
 import { decidirProximaAcao, type ContextoDecisao } from '../operador/agente/decisor.js';
 import { calcularMemoria, TIPOS_MEMORIA } from '../operador/memoria.js';
 import { extrairDeclaracaoEmail } from '../operador/agente/extracao.js';
-import { ConfigBackoffice, registrarRotasBackoffice } from './backoffice.js';
+import { ConfigBackoffice, registrarRotasBackoffice, registrarSugestoes } from './backoffice.js';
 import {
   calcularResumo,
   emitirExcecao,
@@ -73,7 +73,8 @@ import {
   TIPOS_RESUMO,
 } from './resumo.js';
 import { criarRemetente, smtpConfigDoEnv } from './smtp.js';
-import { portaEvidenciasDoStore, portasDoServidor, portasWebhookDoStore } from './portas-operador.js';
+import { efeitoImediatoOperador, portaEvidenciasDoStore, portasDoServidor, portasWebhookDoStore, programarRetornoOperador } from './portas-operador.js';
+import { registrarWebhooksEntrada } from './rotas-webhooks.js';
 import {
   aoFimDaLigacaoRetell,
   CAMINHO_WEBHOOK_RETELL,
@@ -83,7 +84,8 @@ import {
   sincronizarWebhookRetell,
 } from '../operador/canais/voz/retell.js';
 import { lerRoteiroGuardado } from '../operador/roteiro.js';
-import { registrarRotaWebhook } from '../operador/webhooks.js';
+import { registrarRotaWebhook, tokensEntradaDoTexto } from '../operador/webhooks.js';
+import type { PortasFluxo } from '../operador/fluxo/caso.js';
 import { acionarCaso, registrarRotasOperador } from './rotas-operador.js';
 import { ehProcessoPrincipal } from './processo.js';
 import { ErroRequisicao, GuardaEspaco, JanelaFixa, mensagens } from './protecao.js';
@@ -689,6 +691,19 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
           onEvento: emitir,
           signal: ctrl.signal,
           acionarOperador: (casoId) => acionarCaso({ store, seedWs, operador }, sessao.workspace, casoId),
+          // Spec 0021 (RF8): efeito imediato e retorno agendado usam as
+          // mesmas portas do fluxo; sem operador no ar, bloqueado declarado.
+          enviarEmailOperador: (pedido) =>
+            portasFluxoOperador
+              ? efeitoImediatoOperador(portasFluxoOperador, pedido)
+              : Promise.resolve({ tipo: 'bloqueado', motivos: ['operador_indisponivel'] }),
+          agendarRetornoOperador: (pedido) =>
+            Promise.resolve(
+              programarRetornoOperador(
+                (ws, pedidoId) => operador.fluxo()?.acordarPedido(ws, pedidoId) ?? Promise.resolve(0),
+                pedido,
+              ),
+            ),
         });
         for (const e of saida.eventos) canal.evento(e, sessao.workspace);
         const resultado: ResultadoAgente = {
@@ -853,6 +868,9 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
   // lido do banco antes de cada efeito, contadores do ledger, degrau de
   // e-mail sobre a cobranca da spec 0010 e eventos do fluxo no SSE.
   const retell = opts.operador ? null : configRetellDoEnv();
+  // Portas do fluxo guardadas para as tools do Assistente (spec 0021, RF8):
+  // o efeito imediato usa exatamente as mesmas portas que o caso usa.
+  let portasFluxoOperador: PortasFluxo | null = null;
   const operador: AlvoOperador =
     opts.operador ??
     (await registrarOperador(app, {
@@ -894,9 +912,7 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
                 ),
             }
           : {};
-        return {
-          ...decidir,
-          ...portasDoServidor({
+        const portas = portasDoServidor({
           raiz: store,
           base,
           destinosPermitidos: () => backoffice.destinos(),
@@ -930,8 +946,9 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
               emitirExcecao({ workspaceId: ws, pedidoId: ev.pedidoId, motivo, ...(typeof casoId === 'string' ? { casoId } : {}) });
             }
           },
-        }),
-        };
+        });
+        portasFluxoOperador = portas;
+        return { ...decidir, ...portas };
       },
     }));
   // Fim da ligacao (T762): a Retell avisa por webhook assinado com a chave
@@ -976,6 +993,20 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
     aprovacaoAberta: () => backoffice.aprovacaoAberta(),
   });
   registrarRotasBackoffice(app, { store, config: backoffice, senha: cfg.operadorAprovadorToken, limiteEscrita });
+  // Spec 0021 (RF6): sugestoes de politica projetadas da memoria; aprovar
+  // grava em preferenciasTransportadora, recusar registra o motivo.
+  registrarSugestoes(app, { store, config: backoffice, senha: cfg.operadorAprovadorToken, limiteEscrita });
+  // Spec 0021: webhooks de entrada (SMS e declaracao de portal). Sem
+  // OPERADOR_WEBHOOK_TOKEN os endpoints respondem 503. Await aqui: o
+  // register com parser '*' post-ready pode deixar injecoes pendentes.
+  const extratorEntrada = extratorEmailDoEnv();
+  await registrarWebhooksEntrada(app, {
+    store,
+    canal,
+    tokens: () => tokensEntradaDoTexto(process.env['OPERADOR_WEBHOOK_TOKEN'] ?? ''),
+    ...(extratorEntrada ? { extrator: extratorEntrada } : {}),
+    limiteEscrita,
+  });
 
   // Spec 0020 (RF5): painel do operador com o dia da sessão.
   app.get('/api/operador/resumo', async (req) => {
