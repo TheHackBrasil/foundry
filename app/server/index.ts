@@ -57,7 +57,7 @@ import { assuntoECorpo, configCobrancaDoEnv, dentroDaJanela, enviarCobranca } fr
 import { configPendenciaDoEnv, detectarPendencias, iniciarTickPendencias } from './pendencia.js';
 import { assumirCasosPendentes, configOperadorDoEnv, registrarOperador, type AlvoOperador } from '../operador/index.js';
 import { criarCanalEmail } from '../operador/canais/email.js';
-import { criarClienteClaude, MODELO_AGENTE_PADRAO, MODELO_EXTRACAO_PADRAO } from '../operador/agente/claude.js';
+import { clienteLLMDoEnv } from '../operador/agente/provedores.js';
 import { decidirProximaAcao, type ContextoDecisao } from '../operador/agente/decisor.js';
 import { calcularMemoria, TIPOS_MEMORIA } from '../operador/memoria.js';
 import { extrairDeclaracaoEmail } from '../operador/agente/extracao.js';
@@ -899,10 +899,9 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
           });
         });
         // Spec 0019: o Claude Opus decide a próxima ação; sem chave, a escada.
-        const clienteAgente = criarClienteClaude(
-          { apiKey: process.env['ANTHROPIC_API_KEY'], modelo: process.env['OPERADOR_MODELO_AGENTE'] },
-          MODELO_AGENTE_PADRAO,
-        );
+        // Spec 0022: a decisao passa pela composicao de provedores (ordem
+        // OPERADOR_LLM_ORDEM); sem chave de nenhum, nasce degradado igual.
+        const clienteAgente = clienteLLMDoEnv(process.env, 'agente');
         const decidir = clienteAgente.disponibilidade.disponivel
           ? {
               decidir: (ctx: ContextoDecisao) => decidirProximaAcao(clienteAgente, ctx),
@@ -965,10 +964,7 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
   // da API; transcricao e audio viram evidencia e a declaracao vai para a
   // revisao. A URL publica vem do tunel ou da hospedagem.
   if (retell) {
-    const clienteExtracao = criarClienteClaude(
-      { apiKey: process.env['ANTHROPIC_API_KEY'], modelo: process.env['OPERADOR_MODELO_EXTRACAO'] },
-      MODELO_EXTRACAO_PADRAO,
-    );
+    const clienteExtracao = clienteLLMDoEnv(process.env, 'extracao');
     await registrarRotaWebhook(app, {
       caminho: CAMINHO_WEBHOOK_RETELL,
       config: configWebhookRetell(retell.apiKey),
@@ -1317,11 +1313,9 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
 // resposta de cobranca grava no workspace dono da cobranca.
 // Resposta de cobranca lida pelo Claude Haiku (spec 0017, RF18) quando ha
 // ANTHROPIC_API_KEY; sem ela, o extrator antigo do pipeline continua.
+// Spec 0022: mesma composicao de provedores (OPENAI_API_KEY entra na fila).
 function extratorEmailDoEnv(): ((corpo: string) => ReturnType<typeof extrairDeclaracaoEmail>) | null {
-  const cliente = criarClienteClaude(
-    { apiKey: process.env['ANTHROPIC_API_KEY'], modelo: process.env['OPERADOR_MODELO_EXTRACAO'] },
-    MODELO_EXTRACAO_PADRAO,
-  );
+  const cliente = clienteLLMDoEnv(process.env, 'extracao');
   if (!cliente.disponibilidade.disponivel) return null;
   const hoje = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
   return (corpo) => extrairDeclaracaoEmail(cliente, corpo, hoje());

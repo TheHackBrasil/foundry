@@ -41,7 +41,8 @@ import { ErroRequisicao, mensagens } from './protecao.js';
 import { extrairSinais } from './sinal.js';
 import type { LedgerStore } from './store.js';
 import type { ResultadoExtracao } from '../operador/agente/extracao.js';
-import { MODELO_EXTRACAO_PADRAO, portaAnthropic, type PortaMensagensClaude } from '../operador/agente/claude.js';
+import { MODELO_EXTRACAO_PADRAO, portaComFallback, type PortaMensagensClaude } from '../operador/agente/claude.js';
+import { entradasLLMDoEnv } from '../operador/agente/provedores.js';
 import { lerComprovante, type LeituraComprovante, type MimeComprovante } from '../operador/agente/visao.js';
 import { calcularApagarEm, sha256Hex } from '../operador/evidencia.js';
 import type { CanalSSE } from './sse.js';
@@ -845,9 +846,14 @@ export interface DepsVisao {
 
 // Default do env: sem ANTHROPIC_API_KEY a visao fica desligada e tudo segue
 // o caminho atual (RF3). O modelo e o da extracao (OPERADOR_MODELO_EXTRACAO).
+// Spec 0022: a porta e a composicao dos provedores com chave; sem nenhuma,
+// null como antes. O modelo reportado e o do provedor primario da ordem.
 export function visaoDoEnv(env: Record<string, string | undefined> = process.env): DepsVisao {
-  const key = env['ANTHROPIC_API_KEY']?.trim();
-  return { porta: key ? portaAnthropic(key) : null, modelo: env['OPERADOR_MODELO_EXTRACAO']?.trim() || MODELO_EXTRACAO_PADRAO };
+  const entradas = entradasLLMDoEnv(env, 'extracao');
+  return {
+    porta: entradas.length ? portaComFallback(entradas) : null,
+    modelo: entradas[0]?.modelo ?? env['OPERADOR_MODELO_EXTRACAO']?.trim() ?? MODELO_EXTRACAO_PADRAO,
+  };
 }
 
 export type DesfechoComprovante =

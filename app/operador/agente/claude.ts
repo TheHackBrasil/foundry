@@ -104,6 +104,10 @@ function precoDeUsd(entradaUsd: number, saidaUsd: number): PrecoModelo {
 export const PRECOS_ESTIMADOS_PADRAO: TabelaPrecos = {
   'claude-opus-5-5': precoDeUsd(4, 20),
   'claude-haiku-5-5': precoDeUsd(0.1, 0.5),
+  // Spec 0022: mesma estimativa A7 para os modelos OpenAI da composicao.
+  'gpt-6.2-sol': precoDeUsd(2, 10),
+  'gpt-6.1-terra': precoDeUsd(1, 5),
+  'gpt-6-luna': precoDeUsd(0.1, 0.5),
 };
 
 export interface UsoClaude {
@@ -367,6 +371,34 @@ export function portaAnthropic(apiKey: string, opcoes: OpcoesPortaAnthropic = {}
   };
 }
 
+// Fallback por ordem (spec 0022, RF2): chama as portas na sequencia; erro
+// lancado passa para a proxima e a ultima falha relanca. Provedor que
+// respondeu encerra a cadeia, mesmo com recusa ou saida invalida: o
+// fallback cobre quem nao atendeu, nao quem respondeu mal.
+// Cada entrada traz o modelo do seu provedor: params.model e reescrito
+// antes de chamar, entao a composicao nunca manda nome de um provedor para
+// a API do outro.
+export interface EntradaPorta {
+  porta: PortaMensagensClaude;
+  modelo: string;
+}
+
+export function portaComFallback(entradas: readonly EntradaPorta[]): PortaMensagensClaude {
+  return {
+    async create(params, o) {
+      let ultimo: unknown = new Error('sem_porta');
+      for (const { porta, modelo } of entradas) {
+        try {
+          return await porta.create({ ...params, model: modelo }, o);
+        } catch (e) {
+          ultimo = e;
+        }
+      }
+      throw ultimo;
+    },
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Requisicao estruturada
 
@@ -447,9 +479,27 @@ export function lerResposta(resp: RespostaClaude): ResultadoClaude<Record<string
   return { ok: true, valor: valor as Record<string, unknown>, modelo: resp.model };
 }
 
+// Porta que nao usa o SDK (spec 0022: OpenAI via fetch) se reconhece pelo
+// nome da classe e classifica por categoria/status, sem importar o modulo.
+function erroDePortaLivre(e: unknown): ErroClaude | null {
+  const livre = e as { name?: unknown; categoria?: unknown; status?: unknown };
+  if (!(e instanceof Error) || livre.name !== 'ErroOpenAI') return null;
+  const status = typeof livre.status === 'number' ? livre.status : undefined;
+  if (livre.categoria === 'rede') return { tipo: 'indisponivel', motivo: 'rede' };
+  if (livre.categoria === 'timeout') return { tipo: 'indisponivel', motivo: 'timeout' };
+  if (livre.categoria === 'sem_suporte') return { tipo: 'indisponivel', motivo: e.message };
+  if (status === 401 || status === 403) return { tipo: 'indisponivel', motivo: 'credencial_recusada', status };
+  if (status === 429) return { tipo: 'indisponivel', motivo: 'limite_taxa', status };
+  if (status === 400) return { tipo: 'indisponivel', motivo: 'requisicao_recusada', status };
+  if (typeof status === 'number' && status >= 500) return { tipo: 'indisponivel', motivo: 'servidor', status };
+  return { tipo: 'indisponivel', motivo: 'http', ...(typeof status === 'number' ? { status } : {}) };
+}
+
 // Excecao do SDK vira erro tipado; a ordem importa porque as classes de
 // conexao e cancelamento estendem APIError.
 export function erroDaChamada(e: unknown): ErroClaude {
+  const livre = erroDePortaLivre(e);
+  if (livre) return livre;
   if (e instanceof APIUserAbortError) return { tipo: 'indisponivel', motivo: 'cancelada' };
   if (e instanceof APIConnectionTimeoutError) return { tipo: 'indisponivel', motivo: 'timeout' };
   if (e instanceof APIConnectionError) return { tipo: 'indisponivel', motivo: 'rede' };
