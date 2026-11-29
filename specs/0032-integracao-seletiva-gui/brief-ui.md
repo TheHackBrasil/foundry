@@ -36,7 +36,11 @@ a direção visual já autorizada. Não redesenhar a aplicação inteira.
   dos planos (canal previsto). `fundirCanaisDoCaso` sobrepõe a resposta de
   `GET /api/casos/:id/canais` quando a rota existe (preferido + motivos que
   só o servidor conhece: sem_canal, destino_nao_permitido). Copy diz canal
-  operacional/proposto, nunca autorização de contato.
+  operacional/proposto, nunca autorização de contato. Chips são botões que
+  abrem a linha de motivo: alcançável por teclado e toque, não só por
+  hover. Faixa derivada da agenda diz "contatos da agenda" e etiqueta
+  "agenda" nos canais livres; disponibilidade de política só aparece com
+  a rota.
 - **Briefing do operador** (adaptado de `37185b1`/`2eb05cc`/`ba9763a`):
   `StoryOverlay` compartilhado (véu, cartão, segmentos de progresso,
   teclado completo, trap de foco, reduced-motion sem autoplay), compositor
@@ -45,12 +49,18 @@ a direção visual já autorizada. Não redesenhar a aplicação inteira.
   cabeçalho; pilula "N para você" quando o resumo traz escaladas). Sem
   auto-abertura, sem marca de visto, sem notificações. Estados honestos:
   carregando, erro com a mensagem crua, dia zerado com texto e convite.
+  O topo dos slides marca o início do período (`desde HH:MM`), não a
+  hora da coleta.
 
 ### Contratos assumidos (dependência da frente de domínio)
 
 - `GET /api/operador/resumo` → `ResumoOperador` (shape em
-  `operacao/api.ts`, mesmo do Gui). Sem a rota o overlay mostra o estado
-  de erro honesto; a pilula some.
+  `operacao/api.ts`, mesmo do Gui). `custoEstimadoBrl` aceita `null`
+  (custo do dia indisponível, não zero) e `custoParcial` marca estimativa
+  com coleta em andamento: o slide de resolução distingue os três casos
+  ("indisponível", "custo parcial", "custo estimado") em vez de quebrar
+  no `null`. Sem a rota o overlay mostra o estado de erro honesto; a
+  pilula some.
 - `GET /api/casos/:id/canais` → `CanaisDoCaso` (shape em `operacao/canais.ts`).
   Sem a rota a faixa deriva da agenda; preferido e motivos de política só
   aparecem com ela.
