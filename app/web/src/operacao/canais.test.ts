@@ -14,6 +14,7 @@ import {
   dicaDoCanal,
   fundirCanaisDoCaso,
   parteDoCaso,
+  textoFaixaVazia,
   type CanaisDoCaso,
 } from './canais.ts';
 
@@ -209,16 +210,43 @@ describe('FaixaCanais', () => {
     expect(html).toContain('contato cadastrado na agenda');
   });
 
-  it('marca 1º no canal preferido e avisa quando nada é usável', () => {
+  it('marca 1º no canal preferido; o vazio narra o fato, nunca a escalada', () => {
     const comPref: CanaisDoCaso = { ...base, preferido: 'email' };
     const html = renderToStaticMarkup(createElement(FaixaCanais, { canais: comPref }));
     expect(html).toContain('1º');
     const vazio: CanaisDoCaso = derivarCanaisDoCaso(caso(), [], [], []);
-    const htmlVazio = renderToStaticMarkup(createElement(FaixaCanais, { canais: vazio }));
-    expect(htmlVazio).toContain('não tem canal usável');
-    // Na derivação a frase não promete escalada: só o fato da agenda.
+    // Na derivação a frase fala só da agenda — a política não foi consultada.
     const htmlVazioDeriv = renderToStaticMarkup(createElement(FaixaCanais, { canais: vazio, derivada: true }));
     expect(htmlVazioDeriv).toContain('a agenda não tem contato usável');
-    expect(htmlVazioDeriv).not.toContain('escala direto');
+    expect(htmlVazioDeriv).not.toContain('escala');
+  });
+
+  it('vazio do servidor diz canal indisponível e o motivo, sem prometer escalada', () => {
+    // Todos sem_contato: a frase fecha no fato do cadastro.
+    const soSemContato: CanaisDoCaso = {
+      parte: 'transportadora',
+      canais: [
+        { canal: 'email', disponivel: false, motivo: 'sem_contato' },
+        { canal: 'whatsapp', disponivel: false, motivo: 'sem_contato' },
+      ],
+    };
+    expect(textoFaixaVazia(soSemContato, false)).toBe(
+      'a parte Transportadora não tem canal disponível: nenhum contato cadastrado serve para o operador.',
+    );
+    // Motivo de política misto: aponta para os chips, que carregam o porquê.
+    const comPolitica: CanaisDoCaso = {
+      parte: 'fiscal',
+      canais: [
+        { canal: 'email', disponivel: false, motivo: 'destino_nao_permitido' },
+        { canal: 'whatsapp', disponivel: false, motivo: 'nao_contatar_ia' },
+      ],
+    };
+    const texto = textoFaixaVazia(comPolitica, false);
+    expect(texto).toContain('não tem canal disponível');
+    expect(texto).toContain('motivo');
+    expect(texto).not.toContain('escala');
+    const html = renderToStaticMarkup(createElement(FaixaCanais, { canais: comPolitica }));
+    expect(html).toContain('não tem canal disponível');
+    expect(html).not.toContain('escala');
   });
 });

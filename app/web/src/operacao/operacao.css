@@ -485,9 +485,12 @@
   margin: 0;
 }
 
-/* Faixa de canais do caso (spec 0032): chips compactos com ícone; o
-   bloqueado sai em cinza. Cada chip é botão: abre a linha de detalhe com
-   o motivo — informação alcançável por teclado e toque, não só no hover. */
+/* Faixa de canais do caso (spec 0032): cada chip é um botão-pílula real,
+   com altura de alvo confortável (32px) e contorno visível — abre a linha
+   de detalhe com o motivo, informação alcançável por teclado e toque, não
+   só no hover. O bloqueado continua ativo (o clique explica o motivo);
+   a distinção sai por traço tracejado + fundo vazio + tinta secundária,
+   nunca por opacidade — o tom secundário já é texto válido nos dois temas. */
 .op-canais {
   display: flex;
   flex-wrap: wrap;
@@ -501,20 +504,25 @@
   display: inline-flex;
   align-items: center;
   gap: 0.3125rem;
+  min-height: 2rem;
+  padding: 0.1875rem 0.625rem;
   font-size: var(--fs-meta);
   font-weight: 600;
   color: var(--text);
   white-space: nowrap;
   cursor: pointer;
-  background: none;
-  border: 0;
-  padding: 0;
-  border-radius: 0.375rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
 }
-.op-canal:hover { color: var(--primary); }
-.op-canal[aria-expanded='true'] { color: var(--primary); }
+.op-canal:hover { color: var(--primary); border-color: var(--control-border); }
+.op-canal[aria-expanded='true'] { color: var(--primary); border-color: var(--control-border); }
 .op-canal svg { width: 0.875rem; height: 0.875rem; flex: none; }
-.op-canal--off { color: var(--text2); opacity: 0.55; }
+.op-canal--off {
+  color: var(--text2);
+  background: transparent;
+  border-style: dashed;
+}
 .op-canal-nome { font-weight: 500; }
 .op-canal-estado {
   font-size: 0.625rem;
