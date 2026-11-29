@@ -13,6 +13,9 @@ import { memoriasPorTransportadora, chaveTransportadoraDoPedido, CHAVE_SEM_VINCU
 import { gerarSugestoes, sugerirPoliticas } from '../operador/sugestao.js';
 import { calcularResumo } from '../operador/resumo.js';
 import { validarDecisao, proporProximaAcao, type ContextoDecisao } from '../operador/agente/decisor.js';
+import { canaisDisponiveisDoCaso, type CanalDoCaso } from '../operador/fluxo/caso.js';
+import { buildServer } from './index.js';
+import type { ContatoDaAgenda } from './store.js';
 import { lerComprovante, validarLeitura, parteMidia } from '../operador/agente/visao-comprovante.js';
 import type { ClienteClaude } from '../operador/agente/claude.js';
 import type { Evento } from '../shared/model.js';
@@ -59,6 +62,38 @@ describe('parser-resposta: corroboracao por campo', () => {
     expect(citaOutraNota(`nota ${CHAVE} entregue`, CHAVE)).toBe(false);
     const nfe = Number(CHAVE.slice(25, 34));
     expect(citaOutraNota(`a NF ${nfe} foi entregue`, CHAVE)).toBe(false);
+  });
+
+  it('data invalida nao corrobora: mes inexistente, dia sem mes e zero', () => {
+    // Date.UTC rolava mes/ano silenciosamente: 01/13/2026 virava jan/2027.
+    expect(lerRespostaTransportadora('entrega prevista para 01/13/2026', HOJE).campos.previsaoEntrega).toBeUndefined();
+    expect(lerRespostaTransportadora('entrega prevista para 01/00/2026', HOJE).campos.previsaoEntrega).toBeUndefined();
+    expect(lerRespostaTransportadora('entrega prevista para 31/02/2026', HOJE).campos.previsaoEntrega).toBeUndefined();
+    expect(lerRespostaTransportadora('entrega prevista para 31/04', HOJE).campos.previsaoEntrega).toBeUndefined();
+    expect(lerRespostaTransportadora('entrega prevista para 00/02', HOJE).campos.previsaoEntrega).toBeUndefined();
+    // "dia 31" em mes sem 31 tambem nao rola.
+    expect(lerRespostaTransportadora('entrega dia 31', '2026-04-10').campos.previsaoEntrega).toBeUndefined();
+    // Validos seguem valendo, inclusive bissexto e a virada de mes legitima.
+    expect(lerRespostaTransportadora('entrega prevista para 28/02/2026', HOJE).campos.previsaoEntrega).toBe('2026-02-28');
+    expect(lerRespostaTransportadora('entrega prevista para 29/02/2028', HOJE).campos.previsaoEntrega).toBe('2028-02-29');
+    expect(lerRespostaTransportadora('entrega dia 05', '2026-04-10').campos.previsaoEntrega).toBe('2026-05-05');
+    expect(lerRespostaTransportadora('entrega dia 31', '2026-03-10').campos.previsaoEntrega).toBe('2026-03-31');
+  });
+
+  it('futuro, condicional e negacao nao corroboram entregue; foi entregue vale', () => {
+    expect(lerRespostaTransportadora('sera entregue amanha', HOJE).campos.status).toBeUndefined();
+    expect(lerRespostaTransportadora('vai ser entregue na sexta', HOJE).campos.status).toBeUndefined();
+    expect(lerRespostaTransportadora('previsao de ser entregue amanha', HOJE).campos.status).toBeUndefined();
+    expect(lerRespostaTransportadora('quando for entregue avisamos', HOJE).campos.status).toBeUndefined();
+    expect(lerRespostaTransportadora('se entregue, conferimos', HOJE).campos.status).toBeUndefined();
+    expect(lerRespostaTransportadora('a carga esta a ser entregue', HOJE).campos.status).toBeUndefined();
+    expect(lerRespostaTransportadora('nao foi entregue ainda', HOJE).campos.status).toBeUndefined();
+    expect(lerRespostaTransportadora('ainda nao entregou', HOJE).campos.status).toBeUndefined();
+    // Controle positivo e os demais status seguem sendo lidos.
+    expect(lerRespostaTransportadora('foi entregue hoje cedo', HOJE).campos.status).toBe('entregue');
+    expect(lerRespostaTransportadora('entregue', HOJE).campos.status).toBe('entregue');
+    expect(lerRespostaTransportadora('sera entregue amanha, em transito', HOJE).campos.status).toBe('em_transito');
+    expect(lerRespostaTransportadora('seria entregue hoje, mas atrasou', HOJE).campos.status).toBe('atrasada');
   });
 });
 
@@ -136,6 +171,42 @@ describe('resumo do operador', () => {
     const r = calcularResumo([ev('p1', 1, 'operador_assumiu', { casoId: 'p1:1' })], '2026-02-01T00:00:00Z');
     expect(r.custoEstimadoBrl).toBeNull();
     expect(r.custoParcial).toBe(false);
+  });
+
+  it('coletasConcluidas conta so coleta_concluida e todo campo serializa', () => {
+    const r = calcularResumo(
+      [
+        ev('p1', 1, 'operador_encerrou', { casoId: 'p1:1', motivo: 'coleta_concluida' }),
+        ev('p1', 2, 'operador_encerrou', { casoId: 'p1:2', motivo: 'caso_fechado' }),
+        ev('p1', 3, 'status_declarado', { dados: { confiancaComposta: 'forte' } }),
+      ],
+      '2026-02-01T00:00:00Z',
+    );
+    expect(r.coletasConcluidas).toBe(1);
+    expect(r.resolucoes).toBe(2);
+    expect(r.declaracoesAutomaticas).toBe(1);
+    // O contrato da UI le o objeto inteiro: nenhum campo pode faltar ou
+    // sair undefined depois do JSON.
+    const j = JSON.parse(JSON.stringify(r)) as Record<string, unknown>;
+    for (const k of [
+      'desde',
+      'casosAssumidos',
+      'decisoes',
+      'emails',
+      'ligacoes',
+      'ligacoesAtendidas',
+      'respostasLidas',
+      'declaracoesAutomaticas',
+      'coletasConcluidas',
+      'resolucoes',
+      'custoEstimadoBrl',
+      'custoParcial',
+      'custoPorResolucaoBrl',
+      'escaladas',
+      'ultimasDecisoes',
+    ]) {
+      expect(j[k], `campo ${k}`).not.toBeUndefined();
+    }
   });
 });
 
@@ -296,5 +367,140 @@ describe('conferencia de comprovante no pipeline (PGlite)', () => {
     expect(await permissaoVisaoNoWorkspace(a)).toBe(true);
     expect(await permissaoVisaoNoWorkspace(b)).toBe(false);
     expect(await b.lerConfigWorkspace('sugestoes_decididas')).toBeNull();
+  });
+});
+
+// Canal disponivel do caso (RF5): a rota responde pela mesma regra da
+// escada — adaptador, agenda e allowlist — nao pela derivacao local.
+describe('canais do caso', () => {
+  const contato = (over: Partial<ContatoDaAgenda> = {}): ContatoDaAgenda =>
+    ({
+      id: 1,
+      workspaceId: WS,
+      parte: 'transportadora',
+      nome: 'Ops',
+      canal: 'email',
+      destino: 'ops@transp.dev',
+      fonte: 'manual',
+      naoContatarIa: false,
+      ...over,
+    }) as ContatoDaAgenda;
+
+  const porCanal = (canais: CanalDoCaso[]) => new Map(canais.map((c) => [c.canal, c]));
+
+  it('adaptador ausente e sem_canal; allowlist barra destino nao permitido', async () => {
+    const agenda = new Map<string, ContatoDaAgenda>([
+      ['email', contato()],
+      ['whatsapp', contato({ canal: 'whatsapp', destino: 'nao-e164' })],
+    ]);
+    const canais = await canaisDisponiveisDoCaso({
+      canais: ['email', 'whatsapp'], // ligacao sem adaptador neste ambiente
+      contato: async (_w, _p, c) => agenda.get(c) ?? null,
+      destinosPermitidos: async () => [],
+      workspace: WS,
+      parte: 'transportadora',
+    });
+    const por = porCanal(canais);
+    expect(por.get('email')!.disponivel).toBe(true);
+    expect(por.get('whatsapp')!.motivo).toBe('destino_nao_permitido');
+    expect(por.get('ligacao')!.motivo).toBe('sem_canal');
+  });
+
+  it('agenda diz o motivo: sem contato, seed e documento', async () => {
+    const agenda = new Map<string, ContatoDaAgenda>([
+      ['whatsapp', contato({ canal: 'whatsapp', fonte: 'seed', destino: '5511999999999' })],
+      ['ligacao', contato({ canal: 'ligacao', fonte: 'documento', destino: '5511999999999' })],
+    ]);
+    const canais = await canaisDisponiveisDoCaso({
+      canais: ['email', 'whatsapp', 'ligacao'],
+      contato: async (_w, _p, c) => agenda.get(c) ?? null,
+      destinosPermitidos: async () => ['5511999999999'],
+      workspace: WS,
+      parte: 'transportadora',
+    });
+    const por = porCanal(canais);
+    expect(por.get('email')!.motivo).toBe('sem_contato');
+    expect(por.get('whatsapp')!.motivo).toBe('contato_seed');
+    expect(por.get('ligacao')!.motivo).toBe('contato_documento');
+  });
+
+  it('naoContatarIa vence a allowlist; disponivel so com tudo ok', async () => {
+    const agenda = new Map<string, ContatoDaAgenda>([
+      ['ligacao', contato({ canal: 'ligacao', destino: '5511999999999', naoContatarIa: true })],
+      ['whatsapp', contato({ canal: 'whatsapp', destino: '5511988888888' })],
+    ]);
+    const canais = await canaisDisponiveisDoCaso({
+      canais: ['whatsapp', 'ligacao'], // sem adaptador de email
+      contato: async (_w, _p, c) => agenda.get(c) ?? null,
+      destinosPermitidos: async () => ['5511999999999', '5511988888888'],
+      workspace: WS,
+      parte: 'transportadora',
+    });
+    const por = porCanal(canais);
+    expect(por.get('ligacao')!.motivo).toBe('nao_contatar_ia');
+    expect(por.get('whatsapp')!.disponivel).toBe(true);
+    expect(por.get('email')!.motivo).toBe('sem_canal');
+  });
+});
+
+describe('rota /api/casos/:id/canais (PGlite)', () => {
+  const abrir = async (workspace: string) => {
+    const { app, store } = await buildServer(await createLiteDb(), { workspacePadrao: workspace });
+    await app.ready();
+    const s = store.paraWorkspace(workspace);
+    await s.append(CHAVE, 'nfe', { fonte: 'nfe', campos: { status: 'emitida' }, dados: {} });
+    const div = await s.append(CHAVE, 'divergencia', {
+      campo: 'previsaoEntrega',
+      fonteA: 'nfe',
+      fonteB: 'cte',
+      valorA: '2026-02-01',
+      valorB: '2026-02-03',
+      tipo: 'divergente',
+    });
+    return { app, s, casoId: `${CHAVE}:${div.seq}` };
+  };
+
+  it('responde a regra da escada: email disponivel, demais sem adaptador', async () => {
+    const { app, s, casoId } = await abrir(`${WS}-canais`);
+    await s.upsertContato({ parte: 'transportadora', nome: 'Ops', canal: 'email', destino: 'ops@transp.dev', fonte: 'manual' });
+    const r = await app.inject({ method: 'GET', url: `/api/casos/${casoId}/canais` });
+    expect(r.statusCode).toBe(200);
+    const body = r.json() as {
+      parte: string;
+      canais: Array<{ canal: string; disponivel: boolean; motivo?: string; contato?: { nome: string; destino: string } }>;
+      preferido?: string;
+    };
+    expect(body.parte).toBe('transportadora');
+    const por = new Map(body.canais.map((c) => [c.canal, c]));
+    expect(por.get('email')!.disponivel).toBe(true);
+    expect(por.get('email')!.contato).toEqual({ nome: 'Ops', destino: 'ops@transp.dev' });
+    expect(por.get('whatsapp')!.motivo).toBe('sem_canal');
+    expect(por.get('ligacao')!.motivo).toBe('sem_canal');
+    expect(body.preferido).toBeUndefined();
+    await app.close();
+  });
+
+  it('preferido sai so quando o canal preferido tambem esta autorizado', async () => {
+    const { app, s, casoId } = await abrir(`${WS}-pref`);
+    await s.upsertContato({ parte: 'transportadora', nome: 'Ops', canal: 'email', destino: 'ops@transp.dev', fonte: 'manual' });
+    // Preferencia por canal sem adaptador: preferencia nao cria canal.
+    await s.gravarConfigWorkspace('preferencias_transportadora', { '*': { canalInicial: 'ligacao' } });
+    let body = (await app.inject({ method: 'GET', url: `/api/casos/${casoId}/canais` })).json() as { preferido?: string };
+    expect(body.preferido).toBeUndefined();
+    // Preferencia por canal autorizado sai.
+    await s.gravarConfigWorkspace('preferencias_transportadora', { '*': { canalInicial: 'email' } });
+    body = (await app.inject({ method: 'GET', url: `/api/casos/${casoId}/canais` })).json() as { preferido?: string };
+    expect(body.preferido).toBe('email');
+    await app.close();
+  });
+
+  it('caso de outra sessao e da seed nao vazam (403/404)', async () => {
+    const { app, s, casoId } = await abrir(`${WS}-iso`);
+    void s;
+    const r = await app.inject({ method: 'GET', url: '/api/casos/nao-existe:1/canais' });
+    expect(r.statusCode).toBe(404);
+    const outraSessao = await app.inject({ method: 'GET', url: `/api/casos/${casoId}/canais`, headers: { cookie: 'foundry_ws=00000000-0000-4000-8000-00000000ffff' } });
+    expect([403, 404]).toContain(outraSessao.statusCode);
+    await app.close();
   });
 });

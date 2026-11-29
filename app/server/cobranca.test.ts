@@ -337,6 +337,46 @@ describe('spec 0010: resposta vira claim verificavel', () => {
     expect((await store.cobrancaPorId(cobranca.id))!.status).toBe('respondida');
   });
 
+  it('extracao divergente do parser vai a revisao, nao vira claim (spec 0032)', async () => {
+    const s = await storeNova('ws-cob-divergente');
+    await contatoEmail(s);
+    const r = await criarCobrancaParaPendencia(s, CHAVE, 72);
+    await s.atualizarCobranca(r.cobranca.id, { status: 'enviada', messageId: '<div-1@foundry.dev>' });
+    // O corpo diz 30/01/2026 e o extrator diz 2026-02-01 (o mock dos casos
+    // positivos): a divergencia real nao promove, vai a revisao.
+    const raw = await assinarDkim(
+      emlResposta({ inReplyTo: '<div-1@foundry.dev>', corpo: 'entrega prevista para 30/01/2026, em transito' }),
+    );
+    const lido = await extrairEml(raw);
+    expect(await processarRespostaEml(s, new CanalSSE(), raw, lido, { extrator: extratorAlto, resolverDkim })).toBe(true);
+    const eventos = await s.eventosDoPedido(CHAVE);
+    expect(eventos.some((e) => e.tipo === 'resposta_cobranca')).toBe(true);
+    expect(eventos.some((e) => e.tipo === 'status_declarado')).toBe(false);
+    const fila = await s.listarRevisao();
+    expect(fila.some((i) => i.motivo === 'campos_divergentes')).toBe(true);
+    expect((await s.cobrancaPorId(r.cobranca.id))!.status).toBe('enviada');
+  });
+
+  it('extracao que declara entregue em "sera entregue amanha" vai a revisao (spec 0032)', async () => {
+    const s = await storeNova('ws-cob-entregue-futuro');
+    await contatoEmail(s);
+    const r = await criarCobrancaParaPendencia(s, CHAVE, 72);
+    await s.atualizarCobranca(r.cobranca.id, { status: 'enviada', messageId: '<fut-1@foundry.dev>' });
+    // Extracao LLM indevida: declara entregue onde o corpo promete futuro.
+    const extratorEntregue = async () => ({ campos: { status: 'entregue' as const }, confianca: 0.9 });
+    const raw = await assinarDkim(
+      emlResposta({ inReplyTo: '<fut-1@foundry.dev>', corpo: 'sera entregue amanha, motorista a caminho' }),
+    );
+    const lido = await extrairEml(raw);
+    expect(await processarRespostaEml(s, new CanalSSE(), raw, lido, { extrator: extratorEntregue, resolverDkim })).toBe(true);
+    const eventos = await s.eventosDoPedido(CHAVE);
+    // Nada promove: o parser leu "a caminho" (em_transito) e recusou o
+    // futuro; a extracao diverge no mesmo campo e abre revisao.
+    expect(eventos.some((e) => e.tipo === 'status_declarado')).toBe(false);
+    const fila = await s.listarRevisao();
+    expect(fila.some((i) => i.motivo === 'campos_divergentes')).toBe(true);
+  });
+
   it('resposta sem assinatura DKIM vai para revisao, nao vira claim', async () => {
     const store2 = await storeNova('ws-cob-sem-dkim');
     await contatoEmail(store2);
