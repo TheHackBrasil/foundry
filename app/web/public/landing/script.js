@@ -44,6 +44,38 @@
   mobileNav.addEventListener("change", () => setMenu(false));
   setMenu(false);
 
+  // Tema dinâmico do header: a faixa logo abaixo dele define claro/escuro.
+  // Varredura por rect em vez de IntersectionObserver porque as seções
+  // pinadas se sobrepõem no viewport e a ordem das entradas seria ambígua.
+  const headerEl = document.querySelector(".site-header");
+  const darkZones = Array.from(document.querySelectorAll("[data-header-dark]"));
+  let themeFrame = 0;
+
+  function updateHeaderTheme() {
+    themeFrame = 0;
+    const probeY = headerEl.getBoundingClientRect().bottom + 2;
+    // elementFromPoint reflete o que esta visualmente sob a faixa do header,
+    // inclusive estagios pinados cujo rect da secao nao acompanha o scrollcraft.
+    // A pilha inteira e varrida: a primeira secao/footer encontrada define o tema.
+    let dark = false;
+    for (const el of document.elementsFromPoint(innerWidth / 2, Math.min(probeY, innerHeight - 1))) {
+      if (el.closest("[data-header-dark]")) { dark = true; break; }
+      if (el.closest("section, footer")) break;
+    }
+    headerEl.classList.toggle("on-dark", dark);
+  }
+
+  function scheduleHeaderTheme() {
+    if (!themeFrame) themeFrame = requestAnimationFrame(updateHeaderTheme);
+  }
+
+  if (darkZones.length) {
+    window.addEventListener("scroll", scheduleHeaderTheme, { passive: true });
+    window.addEventListener("resize", scheduleHeaderTheme, { passive: true });
+    window.addEventListener("pageshow", scheduleHeaderTheme);
+    updateHeaderTheme();
+  }
+
   const form = document.querySelector("#contact-form");
   const formButton = form.querySelector("#form-send");
   formButton.disabled = false;

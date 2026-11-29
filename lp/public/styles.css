@@ -78,7 +78,15 @@ h4 { font-size: 1.125rem; line-height: 1.25; letter-spacing: -.03em; }
 .skip-link { position: fixed; z-index: 20; inset: 1rem auto auto 1rem; padding: .7rem 1rem; background: var(--white); transform: translateY(-180%); }
 .skip-link:focus { transform: none; }
 
-.site-header { position: sticky; top: 0; z-index: 10; background: linear-gradient(#f5f2eb90, #f5f2eb90), var(--marmore) center top / max(100%, 64rem) var(--papel); border-bottom: 1px solid var(--line); }
+.site-header { position: sticky; top: 0; z-index: 10; background: linear-gradient(#f5f2eb90, #f5f2eb90), var(--marmore) center top / max(100%, 64rem) var(--papel); border-bottom: 1px solid var(--line); transition: color .28s var(--ease), border-color .28s var(--ease); }
+.site-header::before { content: ""; position: absolute; z-index: -1; inset: 0; background: linear-gradient(#0c2723e0, #0c2723e0), var(--deep); opacity: 0; transition: opacity .28s var(--ease); pointer-events: none; }
+.site-header.on-dark { color: var(--white); border-bottom-color: #fcfbf724; }
+.site-header.on-dark::before { opacity: 1; }
+.site-header .logo-on-dark { display: none; }
+.site-header.on-dark .logo-on-light { display: none; }
+.site-header.on-dark .logo-on-dark { display: block; }
+.site-header.on-dark .menu-toggle { border-color: #fcfbf73d; }
+.site-header.on-dark .reading-progress { background: #dcc7f2; }
 .header-inner { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 4.75rem; }
 .brand { display: inline-flex; align-items: center; min-height: 2.75rem; flex: none; }
 .brand img { display: block; width: 8.25rem; height: auto; }
@@ -652,7 +660,7 @@ h4 { font-size: 1.125rem; line-height: 1.25; letter-spacing: -.03em; }
   .js .menu-toggle { order: 2; }
   .site-nav { justify-content: start; gap: 0 .75rem; }
   .site-nav a { padding-inline: .2rem; }
-  .js .site-nav { position: absolute; z-index: 11; top: 100%; inset-inline: 0; background: var(--white); border: 1px solid var(--line); flex-direction: column; align-items: stretch; padding: .35rem; }
+  .js .site-nav { position: absolute; z-index: 11; top: 100%; inset-inline: 0; background: var(--white); border: 1px solid var(--line); color: var(--petroleo); flex-direction: column; align-items: stretch; padding: .35rem; }
   .js .site-nav a { padding-inline: .75rem; }
   .signal-grid, .consequence, .trust-grid, .fit-grid, .proof-grid { grid-template-columns: minmax(0, 1fr); }
   .consequence > a { grid-column: auto; }
@@ -835,7 +843,38 @@ h4 { font-size: 1.125rem; line-height: 1.25; letter-spacing: -.03em; }
   .connection.is-ready .connection-screen {
     opacity: var(--screen-opacity, 0);
     transform-origin: 50% 55%;
-    transform: translateY(calc((1 - var(--screen-open, 0)) * 1rem)) scale(calc(.70 + var(--screen-open, 0) * .30));
+    clip-path: circle(calc(var(--screen-open, 0) * 142%) at 50% 55%);
+    transform: translateY(calc((1 - var(--screen-open, 0)) * .6rem)) scale(calc(.93 + var(--screen-open, 0) * .07));
+  }
+
+  /* Aneis de impacto que emanam do ponto de contato dos dedos, sobre a tela
+     que se revela. Dois aneis dessincronizados mais o flash do glow central. */
+  .connection.is-ready .connection-stage::before,
+  .connection.is-ready .connection-stage::after {
+    content: "";
+    position: absolute;
+    z-index: 3;
+    left: 50%;
+    top: var(--touch-y);
+    width: min(120vw, 74rem);
+    aspect-ratio: 1;
+    border-radius: 50%;
+    translate: -50% -50%;
+    pointer-events: none;
+  }
+
+  .connection.is-ready .connection-stage::before {
+    border: clamp(2px, .45vw, 5px) solid rgb(253 250 244 / .92);
+    box-shadow: 0 0 2.2rem rgb(230 215 244 / .35), inset 0 0 1.6rem rgb(230 215 244 / .22);
+    scale: calc(min(1, var(--screen-open, 0) * 1.28));
+    opacity: calc(max(0, 1 - var(--screen-open, 0) * .82));
+  }
+
+  .connection.is-ready .connection-stage::after {
+    border: clamp(1.5px, .3vw, 3.5px) solid rgb(216 191 240 / .75);
+    box-shadow: 0 0 1.6rem rgb(230 215 244 / .28);
+    scale: calc(min(1, max(0, (var(--screen-open, 0) - .16) / .84)) * 1.12);
+    opacity: calc(max(0, 1 - (var(--screen-open, 0) - .16) / .84 * .88) * .9);
   }
 
   .connection.is-ready .connection-reveal > :not(.connection-screen) {
