@@ -12,7 +12,6 @@ import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { DBOS } from '@dbos-inc/dbos-sdk';
 import { createDb, type Db } from '../server/db.js';
-import { criarCobrancaParaPendencia } from '../server/cobranca.js';
 import { criarRemetente, type Remetente, type SmtpConfig } from '../server/smtp.js';
 import { LedgerStore, type ContatoDaAgenda } from '../server/store.js';
 import type { Evento } from '../shared/model.js';
@@ -153,7 +152,8 @@ export async function executarDemonstracaoRecuperacao(opcoes: OpcoesRecuperacao 
   await writeFile(arquivo, '', 'utf8');
   const runId = `rec-${new Date().toISOString().replace(/[-:.TZ]/g, '').slice(0, 14)}-${randomUUID().slice(0, 8)}`;
   const commit = opcoes.commit ?? process.env['GIT_COMMIT'] ?? commitDoRepositorio();
-  const linhaBase = { formato: FORMATO_RELATORIO_RECUPERACAO, sintetico: true as const, runId, commit };
+  // formato sem widen: o literal precisa chegar intacto a LinhaRelatorio.
+  const linhaBase = { formato: FORMATO_RELATORIO_RECUPERACAO as typeof FORMATO_RELATORIO_RECUPERACAO, sintetico: true as const, runId, commit };
   await escreverLinha(arquivo, {
     ...linhaBase,
     tipo: 'run',
