@@ -1,5 +1,38 @@
-import { cpSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+
+// Importa o build do site The Foundry (site/dist) para lp/public/sobre-nos.
+//
+// O diretório publicado carrega correções manuais que NÃO existem no build do
+// site (SEO/Twitter/JSON-LD, vídeo local + track VTT + transcrição, stickers
+// webp, correções de nav/header mobile, SVGs da logo). Para o import não
+// destruir essas correções, os arquivos listados em OVERRIDES são preservados:
+// o script guarda o conteúdo versionado atual antes de copiar o build e o
+// restaura ao final, por cima do que veio do site.
+//
+// Como evoluir:
+// - corrigiu algo à mão em lp/public/sobre-nos após um import? Adicione o
+//   caminho do arquivo em OVERRIDES com uma linha de motivo, senão o próximo
+//   import apaga a correção.
+// - o build do site mudou de verdade? Os hashes de _astro mudam e o override
+//   fica obsoleto: o script avisa cada override sem correspondente fresco no
+//   build, e cabe a quem importa reavaliar a correção manual sobre a nova base.
+const OVERRIDES = [
+  // HTML publicado: SEO/Twitter/JSON-LD, vídeo local com track VTT e seção de
+  // transcrição, URLs absolutas de produção — nada disso existe no build fonte.
+  'index.html',
+  // JS com URLs resolvidas via new URL(..., import.meta.url) para os assets
+  // locais da página (o build emite caminhos quebrados fora do Vercel).
+  '_astro/Parties.BpL4QkDR.js',
+  '_astro/Pitch.astro_astro_type_script_index_0_lang.CbqNVhqt.js',
+  // Progresso vivo: versão publicada busca o estado em vez do snapshot estático do build.
+  '_astro/Progress.astro_astro_type_script_index_0_lang.DYfP3eiQ.js',
+  // CSS final: correções de nav/header mobile e estilo da transcrição.
+  '_astro/index.OlLXIlrq.css',
+  // SVGs oficiais da logo, diferentes dos emitidos pelo build do site.
+  'assets/forseti-lockup-negativo.svg',
+  'assets/forseti-lockup-petroleo.svg',
+];
 
 const from = new URL('../site/dist/', import.meta.url);
 const to = new URL('./public/sobre-nos/', import.meta.url);
@@ -8,6 +41,13 @@ const canonical = 'https://forseti-production-fcb91f35.up.railway.app/landing/so
 
 if (!source.includes('id="forja"') || !source.includes('Build in public')) {
   throw new Error('O build do site The Foundry está incompleto.');
+}
+
+// 1. Guarda o conteúdo atual dos overrides antes de qualquer cópia.
+const preserved = new Map();
+for (const file of OVERRIDES) {
+  const url = new URL(file, to);
+  if (existsSync(url)) preserved.set(file, readFileSync(url));
 }
 
 mkdirSync(to, { recursive: true });
@@ -40,4 +80,41 @@ const html = source
   .replace('<a href="#topo">Voltar ao topo</a>', '<a href="../">Voltar à Forseti</a><a href="#topo">Voltar ao topo</a>');
 
 writeFileSync(new URL('index.html', to), html);
+
+// 2. Restaura os overrides por cima do build importado.
+const freshFiles = new Set();
+(function collect(dir, base) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const rel = `${base}${entry.name}`;
+    if (entry.isDirectory()) collect(new URL(`${entry.name}/`, dir), `${rel}/`);
+    else freshFiles.add(rel);
+  }
+})(to, '');
+
+const restored = [];
+const firstRun = [];
+const stale = [];
+for (const file of OVERRIDES) {
+  const content = preserved.get(file);
+  if (content === undefined) {
+    firstRun.push(file);
+    continue;
+  }
+  writeFileSync(new URL(file, to), content);
+  restored.push(file);
+  if (!freshFiles.has(file)) stale.push(file);
+}
+
 console.log(`Sobre nós atualizado em ${fileURLToPath(to)}`);
+if (restored.length) {
+  console.log(`Overrides preservados (${restored.length}):`);
+  for (const file of restored) console.log(`  · ${file}`);
+}
+if (firstRun.length) {
+  console.log(`Overrides ainda inexistentes no destino, nada a preservar (${firstRun.length}):`);
+  for (const file of firstRun) console.log(`  · ${file}`);
+}
+if (stale.length) {
+  console.log(`ATENÇÃO: overrides sem correspondente no build fresco — reavalie a correção manual (${stale.length}):`);
+  for (const file of stale) console.log(`  · ${file}`);
+}
