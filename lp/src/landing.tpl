@@ -74,7 +74,7 @@
           "name": "Como a plataforma busca dados de transportadoras sem API nem portal?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "A operação pode configurar cobranças de status por e-mail dentro de mandatos autorizados, com limites de frequência e aprovação. O contato telefônico segue manual, feito pela equipe; a Forseti relaciona o retorno ao pedido e registra a fonte e o horário para conferência."
+            "text": "A operação pode configurar cobranças de status por e-mail dentro de mandatos autorizados, com limites de frequência e aprovação. Ligações de voz existem em recorte controlado e passam por revisão; WhatsApp não é canal ativo. A Forseti relaciona o retorno ao pedido e registra a fonte para conferência."
           }
         },
         {
@@ -82,7 +82,7 @@
           "name": "Os transportadores parceiros precisam instalar novos softwares?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Sem instalação para o parceiro: ele responde nos canais habituais da rotina, dentro do contato autorizado pela operação."
+            "text": "Sem instalação para o parceiro: ele responde no canal autorizado pela operação, sem mudar o sistema que já usa."
           }
         },
         {
@@ -90,7 +90,7 @@
           "name": "O que o histórico auditável da Forseti comprova?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Comprova a cronologia da entrega dentro do recorte implementado: fonte original, canal de contato, horário e evidências associadas ao pedido. Canais adicionais, como voz, entram quando estiverem implementados."
+            "text": "Comprova a cronologia da entrega dentro do recorte implementado: fonte original, canal de contato, horário e evidências associadas ao pedido. E-mail e voz dependem de autorização e revisão; WhatsApp não é canal ativo."
           }
         }
       ]
@@ -428,7 +428,7 @@
               <header class="rec-beat rec-beat--2" data-sc-cue="0.27 0.49">
                 <p class="rec-kicker mono"><span class="rec-chapter">02</span> COMO FUNCIONA · CONECTAR</p>
                 <h2>A Forseti não substitui sistema nenhum.</h2>
-                <p>Ela atravessa os que você já tem. Linhas de coordenação leem NF-e, CT-e, planilhas e mensagens, e acendem em lavanda cada ponto onde as fontes divergem.</p>
+                <p>Ela atravessa os que você já tem. Linhas de coordenação leem NF-e, CT-e, planilhas e retornos autorizados, e acendem em lavanda cada ponto onde as fontes divergem.</p>
               </header>
 
               <header class="rec-beat rec-beat--3" data-sc-cue="0.53 0.73">
@@ -579,7 +579,7 @@
             <div class="caso-post mono"><span>KM 150</span><span>22/01 · 14:06</span></div>
             <div class="caso-card">
               <h3>A decisão chega antes do caminhão</h3>
-              <p>Quatro minutos depois da confirmação, a torre já abriu quinze tarefas entre fiscal, financeiro, transporte e CD. A doca é reagendada antes de virar multa.</p>
+              <p>Quatro minutos depois da confirmação, a torre já abriu quinze tarefas entre fiscal, financeiro, transporte e CD. No cenário, a equipe reagenda a doca antes de virar multa.</p>
               <div class="caso-evidence caso-evidence--tasks">
                 <span class="mono">TORRE FORSETI</span>
                 <span><b>15</b> tarefas abertas</span>
@@ -780,9 +780,9 @@
       </div>
       <div class="faq-list" data-sc-in data-sc-stagger="60">
         <details><summary>A Forseti substitui nosso ERP, TMS ou WMS atual?<svg class="od-icon" aria-hidden="true"><use href="#i-plus"/></svg></summary><p>Não. A Forseti opera como camada de coordenação e busca ativa ao lado dos seus sistemas existentes, consumindo NF-e e CT-e sem exigir substituição nem migrações traumáticas.</p></details>
-        <details><summary>Como a plataforma busca dados de transportadoras sem API nem portal?<svg class="od-icon" aria-hidden="true"><use href="#i-plus"/></svg></summary><p>A operação pode configurar cobranças de status por e-mail dentro de mandatos autorizados, com limites de frequência e aprovação. O contato telefônico segue manual, feito pela equipe; a Forseti relaciona o retorno ao pedido e registra a fonte e o horário para conferência.</p></details>
-        <details><summary>Os transportadores parceiros precisam instalar novos softwares?<svg class="od-icon" aria-hidden="true"><use href="#i-plus"/></svg></summary><p>Sem instalação para o parceiro: ele responde nos canais habituais da rotina, dentro do contato autorizado pela operação.</p></details>
-        <details><summary>O que o histórico auditável da Forseti comprova?<svg class="od-icon" aria-hidden="true"><use href="#i-plus"/></svg></summary><p>Comprova a cronologia da entrega dentro do recorte implementado: fonte original, canal de contato, horário e evidências associadas ao pedido. Canais adicionais, como voz, entram quando estiverem implementados.</p></details>
+        <details><summary>Como a plataforma busca dados de transportadoras sem API nem portal?<svg class="od-icon" aria-hidden="true"><use href="#i-plus"/></svg></summary><p>A operação pode configurar cobranças de status por e-mail dentro de mandatos autorizados, com limites de frequência e aprovação. Ligações de voz existem em recorte controlado e passam por revisão; WhatsApp não é canal ativo. A Forseti relaciona o retorno ao pedido e registra a fonte para conferência.</p></details>
+        <details><summary>Os transportadores parceiros precisam instalar novos softwares?<svg class="od-icon" aria-hidden="true"><use href="#i-plus"/></svg></summary><p>Sem instalação para o parceiro: ele responde no canal autorizado pela operação, sem mudar o sistema que já usa.</p></details>
+        <details><summary>O que o histórico auditável da Forseti comprova?<svg class="od-icon" aria-hidden="true"><use href="#i-plus"/></svg></summary><p>Comprova a cronologia da entrega dentro do recorte implementado: fonte original, canal de contato, horário e evidências associadas ao pedido. E-mail e voz dependem de autorização e revisão; WhatsApp não é canal ativo.</p></details>
       </div>
     </section>
 
