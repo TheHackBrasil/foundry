@@ -660,10 +660,6 @@ export function App() {
                   vazio={vazio}
                   aguardando={torre.pedidos.estado === 'carregando'}
                   pulsoEventoSeq={torre.pulsoEventoSeq}
-                  aoAbrirPedido={(pid, foco) => {
-                    setFocoPendenteTorre(foco ?? null);
-                    torre.irParaTorre(pid);
-                  }}
                   aoEnviarDocumento={() => setEnvioAberto(true)}
                   aoAnunciar={torre.anunciar}
                   aoDadosOperacionaisAlterados={() => {

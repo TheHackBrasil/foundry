@@ -1,9 +1,11 @@
 // Item da mesa: todo acionável é um <a> com deep link específico — abre,
 // recarrega e compartilha como link de verdade (spec 0019, RF16/RF19).
+// A apresentação temporizada foi aposentada (spec 0033, RF3): os testes
+// aqui também garantem a remoção real do gatilho e o CTA de Mandatos.
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { ItemMesaLinha } from './EntradaInsights.tsx';
+import { EntradaInsights, ItemMesaLinha } from './EntradaInsights.tsx';
 
 describe('ItemMesaLinha', () => {
   it('renderiza link com href de deep link, título, detalhe e data', () => {
@@ -38,5 +40,42 @@ describe('ItemMesaLinha', () => {
     );
     expect(html).toContain('exemplo');
     expect(html).toContain('href="#/operacao/caso/P1%3A3"');
+  });
+});
+
+describe('EntradaInsights (spec 0033, RF3)', () => {
+  const html = renderToStaticMarkup(
+    createElement(EntradaInsights, {
+      pedidos: [],
+      vazio: true,
+      aguardando: false,
+      pulsoEventoSeq: 0,
+      aoEnviarDocumento: () => {},
+      aoAnunciar: () => {},
+    }),
+  );
+
+  it('a apresentação não existe mais: sem gatilho, trilho nem autoplay', () => {
+    expect(html).not.toContain('apresentação');
+    expect(html).not.toContain('insights-seg');
+    expect(html).not.toContain('insights-progresso');
+    expect(html).not.toContain('Ver no pedido');
+  });
+
+  it('a fila de trabalho segue montando e o CTA de Mandatos fica visível', () => {
+    expect(html).toContain('Fila de trabalho');
+    expect(html).toContain('href="#/mandatos"');
+    expect(html).toContain('Mandatos');
+  });
+
+  it('demo e onboarding ficam abaixo das superfícies operacionais', () => {
+    const iFila = html.indexOf('Fila de trabalho');
+    const iPedidos = html.indexOf('mesa-pedidos');
+    const iPrimeiroUso = html.indexOf('Primeiro uso');
+    const iDemo = html.indexOf('Demonstração interativa');
+    expect(iFila).toBeGreaterThanOrEqual(0);
+    expect(iPedidos).toBeGreaterThan(iFila);
+    expect(iPrimeiroUso).toBeGreaterThan(iPedidos);
+    expect(iDemo).toBeGreaterThan(iPedidos);
   });
 });
