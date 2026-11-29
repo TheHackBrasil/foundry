@@ -284,10 +284,20 @@
 .pagina-mandatos .linha-efeitos li {
   display: grid;
   gap: 4px;
+  min-width: 0;
   border-left: 4px solid #71857e;
   padding: 10px 12px;
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.05);
+}
+
+/* Recibos e ids de operacao sao hashes longos sem espaco: sem quebra livre
+   eles esticam a linha inteira e forcam overflow horizontal no mobile. */
+.pagina-mandatos .linha-efeitos li > *,
+.pagina-mandatos .lista-simples li,
+.pagina-mandatos .escopo-lista li {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .pagina-mandatos .linha-efeitos li[data-estado='aceito'] {
