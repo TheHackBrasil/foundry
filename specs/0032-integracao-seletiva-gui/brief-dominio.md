@@ -33,3 +33,7 @@ inferência externa real. Commit local; o orquestrador integra.
   por padrão), como no Gui; testes usam corpos com data completa.
 - Permissão de visão vive em `operador_workspace_config`
   (`permissao_visao`), relida por chamada e negada por padrão.
+- `GET /api/casos/:id/canais` responde pela mesma regra da escada
+  (agenda, adaptador e allowlist); `sem_canal` distingue adaptador
+  ausente de agenda vazia e `preferido` só sai quando o canal preferido
+  também está autorizado.

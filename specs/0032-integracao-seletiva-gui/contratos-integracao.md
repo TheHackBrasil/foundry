@@ -213,7 +213,8 @@ interface ResumoOperador {
   ligacoes: number;          // contato_iniciado canal ligacao
   ligacoesAtendidas: number; // ligacao_concluida atendida
   respostasLidas: number;    // resposta_cobranca
-  coletasConcluidas: number;
+  declaracoesAutomaticas: number; // status_declarado com confiancaComposta forte
+  coletasConcluidas: number; // operador_encerrou motivo coleta_concluida
   resolucoes: number;        // encerrado por coleta_concluida ou caso_fechado
   custoEstimadoBrl: number | null;   // null quando nenhum evento trouxe custo
   custoParcial: boolean;             // true quando parte dos eventos tem custo
@@ -227,3 +228,30 @@ Custo ausente nunca vira zero: `custoEstimadoBrl` só é número quando ao
 menos um evento trouxe `custoEstimadoBrl` finito, e `custoParcial` marca
 mistura de eventos com e sem custo. Sem resolução, `custoPorResolucaoBrl`
 é null.
+
+## 8. Canais do caso (RF5)
+
+`GET /api/casos/:id/canais` responde a disponibilidade pela mesma regra da
+escada (agenda de contatos, adaptador configurado no ambiente e destino
+permitido pela política) e não pela derivação da tela. Sessão dona do
+caso; seed é só leitura e segue a regra do caso.
+
+```ts
+interface CanaisDoCaso {
+  parte: Parte;                 // propagar(divergencia) ou donoPapel
+  canais: CanalDoCaso[];
+  preferido?: string;           // só quando o canal preferido também está
+}                               // autorizado (preferência não cria canal)
+
+interface CanalDoCaso {
+  canal: 'email' | 'whatsapp' | 'ligacao';   // ordem CANAIS_ESCADA
+  disponivel: boolean;
+  motivo?: 'sem_canal'           // adaptador inexistente neste ambiente
+         | 'sem_contato' | 'contato_seed' | 'contato_documento'
+         | 'nao_contatar_ia' | 'destino_nao_permitido';
+  contato?: { nome: string; destino: string }; // agenda, mesmo bloqueado
+}
+```
+
+`usado` e `previsto` não saem daqui: a tela os lê da linha do tempo e dos
+planos, que já carrega.
