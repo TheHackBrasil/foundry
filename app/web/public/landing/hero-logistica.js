@@ -339,6 +339,11 @@
         showUnavailable("A cena 3D precisa de um navegador com WebGL 2.");
         return;
       }
+      if (window.ForsetiLogisticsDetail?.then) {
+        window.ForsetiLogisticsDetail.then((detail) => {
+          if (renderer && detail && renderer.addSplats(detail) > 0) requestDraw();
+        }).catch(() => {});
+      }
     } catch (error) {
       console.error("Forseti · cena 3D:", error);
       showUnavailable("Houve uma falha na inicialização da cena 3D.", true);

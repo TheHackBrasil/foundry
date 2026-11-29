@@ -550,8 +550,11 @@
     const solidFragment = surfaceFragment(data.palette.length,false);
     const splatFragment = surfaceFragment(data.palette.length,true);
     const positionScale = data.positionScale ?? 2048;
+    // Splats podem chegar depois (fatiamento base/detalhe): só constroi quem
+    // já tem dados utilizáveis — string base64 legada ou buffer binário.
+    const splatData = (model) => model.splats && (typeof model.splats === 'string' || model.splats.buffer) ? model.splats : null;
     const geometricAssets = Object.fromEntries(Object.entries(data.models).map(([name,model]) => [name, {
-      vertices: makeVertices(model.vertices,positionScale), splats: makeSplats(model.splats,positionScale),
+      vertices: makeVertices(model.vertices,positionScale), splats: splatData(model) ? makeSplats(model.splats,positionScale) : null,
     }]));
     const pieces = Object.fromEntries(Object.keys(geometricAssets).map((name) => [name, []]));
     const shadowPool = [];
@@ -581,6 +584,16 @@
       uniforms.uRaised.value = raised ? 1 : 0;
     }
 
+    function attachSplats(piece, item) {
+      if (!piece || !item.splats || piece.dots) return;
+      const dots = new T.Mesh(item.splats,raw(splatVertex,splatFragment,piece.uniforms,
+        { transparent: true, depthWrite: false, side: T.DoubleSide, forceSinglePass: true }));
+      dots.frustumCulled = false;
+      dots.renderOrder = 8;
+      piece.group.add(dots);
+      piece.dots = dots;
+    }
+
     function pieceFor(name,index) {
       const pool = pieces[name];
       if (pool[index]) return pool[index];
@@ -590,16 +603,26 @@
       const aperture = cutUniforms();
       const uniforms = {...palette,...aperture,uFade:opacity};
       group.add(new T.Mesh(item.vertices,raw(solidVertex,solidFragment,uniforms,{side:T.DoubleSide})));
-      if (item.splats) {
-        const dots = new T.Mesh(item.splats,raw(splatVertex,splatFragment,uniforms,
-          { transparent: true, depthWrite: false, side: T.DoubleSide, forceSinglePass: true }));
-        dots.frustumCulled = false;
-        dots.renderOrder = 8;
-        group.add(dots);
-      }
       scene.add(group);
-      pool[index] = { group,opacity,aperture };
+      pool[index] = { group,opacity,aperture,uniforms };
+      attachSplats(pool[index], item);
       return pool[index];
+    }
+
+    // Segunda fase do fatiamento: os splats chegaram depois do primeiro paint.
+    // Constroi as geometrias que faltam e acopla aos grupos já em cena,
+    // reutilizando os mesmos uniforms — o fade e o recorte valem na hora.
+    function addSplats(detail) {
+      let added = 0;
+      for (const [name,model] of Object.entries(detail.models ?? {})) {
+        const item = geometricAssets[name];
+        if (!item || item.splats || !model.splats) continue;
+        if (!(typeof model.splats === 'string' || model.splats.buffer)) continue;
+        item.splats = makeSplats(model.splats,positionScale);
+        for (const piece of pieces[name] ?? []) attachSplats(piece, item);
+        added++;
+      }
+      return added;
     }
 
     function shadowFor(index) {
@@ -726,7 +749,7 @@
       renderer.dispose();
     }
 
-    return { resize, render, dispose, get aspect() { return aspect; } };
+    return { resize, render, dispose, addSplats, get aspect() { return aspect; } };
   }
 
   window.ForsetiLogistics3D = { create };
