@@ -32,7 +32,7 @@ export const FAMILIAS_EXIGIDAS = [
   'autorizacao',
 ] as const;
 
-export const TOTAL_CASOS_EXIGIDO = 24;
+export const TOTAL_CASOS_EXIGIDO = 26;
 export const MIN_HOLDOUT_EXIGIDO = 6;
 
 // Predicados nomeados de estado_final implementados no runner
@@ -264,7 +264,7 @@ function parecidosDemais(a: CasoEval, b: CasoEval): boolean {
 }
 
 // Devolve a lista de problemas; corpus valido produz lista vazia. As
-// checagens numericas (24 casos, 6 holdout) valem para o corpus inicial da
+// checagens numericas (26 casos, 6 holdout) valem para o corpus inicial da
 // spec: versoes futuras do envelope podem afrouxar, nunca endurecer alem do
 // contrato.
 export function validarCorpus(corpus: CorpusV1): string[] {
