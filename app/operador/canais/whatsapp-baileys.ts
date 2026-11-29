@@ -25,6 +25,7 @@ import makeWASocket, {
   initAuthCreds,
   jidNormalizedUser,
   makeCacheableSignalKeyStore,
+  fetchLatestBaileysVersion,
 } from '@whiskeysockets/baileys';
 import qrcodeTerminal from 'qrcode-terminal';
 import type {
@@ -145,7 +146,10 @@ export async function useDbAuthState(o: {
   return {
     state: { creds, keys: makeCacheableSignalKeyStore(keys, o.logger) },
     saveCreds: persistir,
-    limpar: () => o.sessao.gravar(null),
+    limpar: async () => {
+      mapa.clear();
+      await o.sessao.gravar(null);
+    },
   };
 }
 
@@ -220,7 +224,15 @@ export async function iniciarSocketBaileys(o: OpcoesSocketBaileys): Promise<Sock
   let aberto = false;
   let parado = false;
   let sock: WASocket | null = null;
-  let codigoPedido = false;
+  let ultimoQr: string | null = null;
+  // A versao do WA Web embutida na lib pode ja estar rejeitada pela
+  // Meta (o pareamento falha com "nao foi possivel conectar"): busca a
+  // vigente; se a busca falhar, segue com a embutida mesmo.
+  const versao = o.fazerSocket
+    ? undefined
+    : await fetchLatestBaileysVersion()
+        .then((v) => v.version as [number, number, number])
+        .catch(() => undefined);
 
   const ligar = (): void => {
     if (parado) return;
@@ -228,9 +240,13 @@ export async function iniciarSocketBaileys(o: OpcoesSocketBaileys): Promise<Sock
       auth: auth.state,
       printQRInTerminal: false,
       logger: o.logger,
-      browser: Browsers.ubuntu('Forseti'),
+      browser: Browsers.windows('Chrome'),
       syncFullHistory: false,
       markOnlineOnConnect: false,
+      // Cada QR (e o codigo de pareamento junto) vive 5 min: o padrao
+      // (~20-60s) expira antes de a pessoa digitar o codigo no celular.
+      qrTimeout: 300_000,
+      ...(versao ? { version: versao } : {}),
     });
     sock = s;
 
@@ -239,14 +255,16 @@ export async function iniciarSocketBaileys(o: OpcoesSocketBaileys): Promise<Sock
     });
     s.ev.on('connection.update', (u) => {
       if (u.qr) {
-        log('whatsapp baileys: QR de pareamento (escaneie ou use WA_BAILEYS_NUMERO)');
+        log('whatsapp baileys: QR de pareamento (escaneie ou use WA_BAILEYS_NUMERO)', { qr: u.qr });
         try {
           qrcodeTerminal.generate(u.qr, { small: true }, (q) => log(`\n${q}`));
         } catch {
           /* log sem TTY: o QR cru ja bastava */
         }
-        if (!codigoPedido && !auth.state.creds.registered && o.config.numeroPareamento) {
-          codigoPedido = true;
+        // O QR (e o codigo junto) expira rapido e a baileys emite outro;
+        // pedir um codigo por QR novo mantem sempre um fresco no log.
+        if (u.qr !== ultimoQr && !auth.state.creds.registered && o.config.numeroPareamento) {
+          ultimoQr = u.qr;
           void s
             .requestPairingCode(o.config.numeroPareamento)
             .then((c) => log(`whatsapp baileys: codigo de pareamento ${c}`))
@@ -263,9 +281,17 @@ export async function iniciarSocketBaileys(o: OpcoesSocketBaileys): Promise<Sock
         const code = (u.lastDisconnect?.error as { output?: { statusCode?: number } } | undefined)?.output
           ?.statusCode;
         if (code === DisconnectReason.loggedOut) {
-          // Sessao morta (despareada no celular ou conflito de sessao):
-          // limpa e religa para pedir pareamento novo.
-          void auth.limpar().then(ligar).catch(() => {});
+          // Sessao morta (despareada no celular, conflito de sessao ou
+          // o QR expirou de vez): a linha some E as creds em memoria
+          // viram do zero — religar com creds velha faz a Meta matar
+          // o socket novo na hora, em loop.
+          void auth
+            .limpar()
+            .then(() => {
+              auth.state.creds = initAuthCreds();
+              setTimeout(ligar, RETENTA_MS).unref();
+            })
+            .catch(() => {});
           log('whatsapp baileys: loggedOut; sessao limpa, novo pareamento necessario');
           return;
         }
@@ -276,7 +302,11 @@ export async function iniciarSocketBaileys(o: OpcoesSocketBaileys): Promise<Sock
       if (ev.type !== 'notify') return;
       for (const m of ev.messages) {
         const entrada = entradaDeMensagemBaileys(m, jidProprio, idsEnviados);
-        if (!entrada) continue;
+        if (!entrada) {
+          log('whatsapp baileys: mensagem ignorada', { jid: m.key?.remoteJid, fromMe: m.key?.fromMe });
+          continue;
+        }
+        log('whatsapp baileys: mensagem recebida', { de: entrada.de });
         void Promise.resolve(o.aoMensagem?.(entrada)).catch((e) => log('whatsapp baileys: falha no inbound', e));
       }
     });

@@ -84,6 +84,7 @@ import {
   sincronizarWebhookRetell,
 } from '../operador/canais/voz/retell.js';
 import { configWhatsappDoEnv, criarCanalWhatsappCloud } from '../operador/canais/whatsapp.js';
+import { configWhatsappTwilioDoEnv, criarCanalWhatsappTwilio } from '../operador/canais/whatsapp-twilio.js';
 import {
   CHAVE_SESSAO_WA_BAILEYS,
   configWhatsappBaileysDoEnv,
@@ -97,6 +98,7 @@ import {
   webhookWhatsappDoEnv,
   workspacesWhatsappDoEnv,
 } from './rotas-webhook-whatsapp.js';
+import { registrarWebhookTwilio, webhookTwilioDoEnv } from './rotas-webhook-twilio.js';
 import { lerRoteiroGuardado } from '../operador/roteiro.js';
 import { registrarRotaWebhook, tokensEntradaDoTexto } from '../operador/webhooks.js';
 import type { PortasFluxo } from '../operador/fluxo/caso.js';
@@ -885,10 +887,11 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
   // lido do banco antes de cada efeito, contadores do ledger, degrau de
   // e-mail sobre a cobranca da spec 0010 e eventos do fluxo no SSE.
   const retell = opts.operador ? null : configRetellDoEnv();
-  // Spec 0025: WA_BAILEYS=1 seleciona o driver por sessao pareada e vence
-  // o da Meta quando os dois estao configurados; sem nenhum, sem_canal.
-  const whatsappBaileys = opts.operador ? null : configWhatsappBaileysDoEnv();
-  const whatsapp = opts.operador || whatsappBaileys ? null : configWhatsappDoEnv();
+  // Specs 0024-0026: TWILIO_* configurado seleciona o sandbox Twilio e
+  // vence os demais; WA_BAILEYS=1 vence o da Meta; sem nenhum, sem_canal.
+  const whatsappTwilio = opts.operador ? null : configWhatsappTwilioDoEnv();
+  const whatsappBaileys = opts.operador || whatsappTwilio ? null : configWhatsappBaileysDoEnv();
+  const whatsapp = opts.operador || whatsappTwilio || whatsappBaileys ? null : configWhatsappDoEnv();
   // O socket sobe depois do mapa de canais; o adaptador o le por getter.
   let socketWhatsappBaileys: SocketBaileys | null = null;
   // Portas do fluxo guardadas para as tools do Assistente (spec 0021, RF8):
@@ -968,6 +971,20 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
               ? {
                   whatsapp: criarCanalWhatsappCloud({
                     config: whatsapp,
+                    destinosPermitidos: () => backoffice.destinos(),
+                    lerRoteiro: async (ws, hash) => {
+                      const bruto = await store.paraWorkspace(ws).evidencia(hash);
+                      return bruto ? lerRoteiroGuardado(bruto) : null;
+                    },
+                  }),
+                }
+              : {}),
+            // WhatsApp pelo sandbox Twilio (spec 0026): so com TWILIO_SID
+            // e TWILIO_TOKEN; o destinatario precisa do opt-in (join).
+            ...(whatsappTwilio
+              ? {
+                  whatsapp: criarCanalWhatsappTwilio({
+                    config: whatsappTwilio,
                     destinosPermitidos: () => backoffice.destinos(),
                     lerRoteiro: async (ws, hash) => {
                       const bruto = await store.paraWorkspace(ws).evidencia(hash);
@@ -1079,6 +1096,21 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
       workspaces: cfgWebhookWa.workspaces,
       ...(extratorEntrada ? { extrator: extratorEntrada } : {}),
       limiteEscrita,
+    });
+  }
+
+  // Spec 0026: webhook do WhatsApp via Twilio sandbox. POST form-
+  // urlencoded assinado com o auth token; as candidatas continuam as de
+  // META_WA_WORKSPACE (a env nomeia quem pode ser, nao o fornecedor).
+  const cfgWebhookTwilio = webhookTwilioDoEnv(process.env);
+  if (cfgWebhookTwilio) {
+    await registrarWebhookTwilio(app, {
+      store,
+      canal,
+      token: cfgWebhookTwilio.token,
+      urlPublica: cfgWebhookTwilio.urlPublica,
+      workspaces: workspacesWhatsappDoEnv(process.env),
+      ...(extratorEntrada ? { extrator: extratorEntrada } : {}),
     });
   }
 

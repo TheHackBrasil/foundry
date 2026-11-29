@@ -32,8 +32,9 @@ imutável (A9).
 | [0023](0023-landing-forseti/spec.md) | Landing Forseti com página Sobre nós e versão estática no Railway | aprovada | 2026-11-29 |
 | [0024](0024-whatsapp-cloud-api/spec.md) | Canal WhatsApp pela Cloud API da Meta: adaptador com janela honesta (texto na janela, template fora) e webhook assinado que entra como o SMS | aprovada | 2026-11-29 |
 | [0025](0025-whatsapp-baileys/spec.md) | Canal WhatsApp por sessão pareada (Baileys): mesmo degrau e mesmo roteiro, sessão no banco, pareamento por código ou QR, inbound sem webhook | aprovada | 2026-11-29 |
+| [0026](0026-whatsapp-twilio/spec.md) | Canal WhatsApp pelo sandbox da Twilio: número compartilhado verificado, opt-in por join, webhook assinado X-Twilio-Signature, mesmo efeito e mesmo texto | aprovada | 2026-11-29 |
 
-**Próximo número livre:** `0026`
+**Próximo número livre:** `0027`
 
 ## Lacunas conhecidas
 

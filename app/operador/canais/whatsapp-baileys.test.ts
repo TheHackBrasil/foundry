@@ -275,8 +275,9 @@ describe('socket', () => {
       criados.at(-1)!.emit('connection.update', { connection: 'close', lastDisconnect: { error: { output: { statusCode: 401 } } } });
       await vi.advanceTimersByTimeAsync(50);
       expect(gravados).toContain(null);
-      // loggedOut religa na hora para o novo pareamento
-      await vi.advanceTimersByTimeAsync(0);
+      // loggedOut religa apos o respiro, com creds novas, para o novo
+      // pareamento
+      await vi.advanceTimersByTimeAsync(2_100);
       expect(criados).toHaveLength(2);
 
       criados.at(-1)!.emit('connection.update', { connection: 'close', lastDisconnect: { error: { output: { statusCode: 515 } } } });
