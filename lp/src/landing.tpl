@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#F5F2EB">
-  <meta name="description" content="Centralize a visibilidade de todas as suas transportadoras. A Forseti conecta notas fiscais, portais e agentes autônomos que buscam o status da carga onde ela estiver.">
+  <meta name="description" content="Centralize a visibilidade de entregas B2B. A Forseti lê documentos fiscais, compara versões do mesmo pedido e aponta divergências antes que o atraso vire prejuízo.">
   <meta property="og:title" content="Forseti — Visibilidade e Coordenação de Entregas B2B">
   <meta property="og:description" content="15 transportadoras na rota e zero visibilidade? A Forseti busca a previsão real da entrega e avisa sua equipe antes que o atraso vire prejuízo.">
   <meta property="og:type" content="website">
@@ -17,72 +17,87 @@
   <meta name="twitter:image" content="https://forseti-production-fcb91f35.up.railway.app/landing/assets/og.png">
   <link rel="canonical" href="https://forseti-production-fcb91f35.up.railway.app/landing/">
   <script type="application/ld+json">
-  {
-    "@context": "https://schema.org",
-    "@graph": [
-      {
-        "@type": "Organization",
-        "@id": "https://forseti-production-fcb91f35.up.railway.app/landing/sobre-nos/#organization",
-        "name": "The Foundry",
-        "url": "https://forseti-production-fcb91f35.up.railway.app/landing/sobre-nos/",
-        "logo": "https://forseti-production-fcb91f35.up.railway.app/landing/assets/forseti-logo-petroleo.svg",
-        "sameAs": [
-          "https://github.com/TheHackBrasil/foundry"
-        ]
-      },
-      {
-        "@type": "SoftwareApplication",
-        "@id": "https://forseti-production-fcb91f35.up.railway.app/landing/#software",
-        "name": "Forseti",
-        "url": "https://forseti-production-fcb91f35.up.railway.app/",
-        "applicationCategory": "BusinessApplication",
-        "operatingSystem": "Web",
-        "description": "Camada de reconciliação e coordenação que lê documentos logísticos, compara versões do mesmo compromisso e mostra divergências e responsáveis por agir.",
-        "creator": {
-          "@id": "https://forseti-production-fcb91f35.up.railway.app/landing/sobre-nos/#organization"
-        }
-      },
-      {
-        "@type": "FAQPage",
-        "@id": "https://forseti-production-fcb91f35.up.railway.app/landing/#faq",
-        "mainEntity": [
-          {
-            "@type": "Question",
-            "name": "A Forseti substitui nosso ERP, TMS ou WMS atual?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Não. A Forseti opera como camada de coordenação e busca ativa ao lado dos seus sistemas existentes, consumindo NF-e e CT-e sem exigir substituição nem migrações traumáticas."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "Como a plataforma busca dados de transportadoras sem API nem portal?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "A operação pode configurar cobranças de status por e-mail ou telefone. A Forseti relaciona o retorno ao pedido e registra a fonte para conferência."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "Os transportadores parceiros precisam instalar novos softwares?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Zero instalação e zero barreira. O parceiro responde aos contatos nos canais habituais da sua rotina."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "O que o histórico auditável da Forseti comprova?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Comprova a cronologia da entrega dentro do recorte implementado: fonte original, canal de contato, horário e evidências associadas ao pedido. Canais adicionais, como voz, entram quando estiverem implementados."
-            }
-          }
-        ]
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": "https://forseti-production-fcb91f35.up.railway.app/landing/sobre-nos/#organization",
+      "name": "The Foundry",
+      "url": "https://forseti-production-fcb91f35.up.railway.app/landing/sobre-nos/",
+      "logo": "https://forseti-production-fcb91f35.up.railway.app/landing/assets/forseti-logo-petroleo.svg",
+      "sameAs": [
+        "https://github.com/TheHackBrasil/foundry"
+      ]
+    },
+    {
+      "@type": "WebSite",
+      "@id": "https://forseti-production-fcb91f35.up.railway.app/landing/#website",
+      "url": "https://forseti-production-fcb91f35.up.railway.app/landing/",
+      "name": "Forseti",
+      "inLanguage": "pt-BR",
+      "publisher": {
+        "@id": "https://forseti-production-fcb91f35.up.railway.app/landing/sobre-nos/#organization"
       }
-    ]
-  }
-  </script>
+    },
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://forseti-production-fcb91f35.up.railway.app/landing/#software",
+      "name": "Forseti",
+      "url": "https://forseti-production-fcb91f35.up.railway.app/",
+      "applicationCategory": "BusinessApplication",
+      "operatingSystem": "Web",
+      "inLanguage": "pt-BR",
+      "description": "Camada de reconciliação e coordenação que lê documentos logísticos, compara versões do mesmo compromisso e mostra divergências e responsáveis por agir.",
+      "creator": {
+        "@id": "https://forseti-production-fcb91f35.up.railway.app/landing/sobre-nos/#organization"
+      }
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://forseti-production-fcb91f35.up.railway.app/landing/#faq",
+      "inLanguage": "pt-BR",
+      "isPartOf": {
+        "@id": "https://forseti-production-fcb91f35.up.railway.app/landing/#website"
+      },
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "A Forseti substitui nosso ERP, TMS ou WMS atual?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Não. A Forseti opera como camada de coordenação e busca ativa ao lado dos seus sistemas existentes, consumindo NF-e e CT-e sem exigir substituição nem migrações traumáticas."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Como a plataforma busca dados de transportadoras sem API nem portal?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "A operação pode configurar cobranças de status por e-mail ou telefone. A Forseti relaciona o retorno ao pedido e registra a fonte para conferência."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Os transportadores parceiros precisam instalar novos softwares?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Zero instalação e zero barreira. O parceiro responde aos contatos nos canais habituais da sua rotina."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "O que o histórico auditável da Forseti comprova?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Comprova a cronologia da entrega dentro do recorte implementado: fonte original, canal de contato, horário e evidências associadas ao pedido. Canais adicionais, como voz, entram quando estiverem implementados."
+          }
+        }
+      ]
+    }
+  ]
+}
+</script>
   <title>Forseti — Visibilidade e Coordenação de Entregas B2B</title>
   <link rel="icon" type="image/svg+xml" href="https://forseti-production-fcb91f35.up.railway.app/landing/assets/forseti-logo-petroleo.svg">
   <link rel="preload" href="https://forseti-production-fcb91f35.up.railway.app/landing/assets/manrope.ttf" as="font" type="font/ttf" crossorigin>
