@@ -23,6 +23,7 @@ import type { Db } from '../server/db.js';
 import { LedgerStore } from '../server/store.js';
 import { criarPortaLedger, FonteLedgerDbos, SCHEMA_DBOS_PADRAO } from './db-dbos.js';
 import { registrarFluxoCaso, snapshotPolitica, type EntradaFluxoCaso, type FluxoCaso, type PortasFluxo } from './fluxo/caso.js';
+import { registrarFluxoMandatos, type FluxoMandatos } from './fluxo/mandato.js';
 import { POLITICA_PADRAO, workspaceNaLista, type ConfigPolitica } from './politica.js';
 
 export const NOME_APP_DBOS = 'foundry-operador';
@@ -313,6 +314,8 @@ export interface ModuloOperador extends AlvoOperador {
   config: ConfigOperador;
   // So existe na instancia lider, depois do launch.
   fluxo(): FluxoCaso | null;
+  // Rodadas duraveis de mandatos autonomos; tambem so valem na lider.
+  fluxoMandatos(): FluxoMandatos | null;
 }
 
 // Habilitacao e entrada a partir da config lida no boot. A seed nunca e
@@ -390,10 +393,12 @@ export async function registrarOperador(
 ): Promise<ModuloOperador> {
   const config = configOperadorDoEnv(deps.env ?? process.env);
   let fluxo: FluxoCaso | null = null;
+  let fluxoMandatos: FluxoMandatos | null = null;
   const preparar = (): void => {
     const fonte = new FonteLedgerDbos({ databaseUrl: config.databaseUrl!, schema: config.schemaDbos }).registrar();
     const base = portasPadrao(config, deps.db, criarPortaLedger(fonte, deps.db));
     fluxo = registrarFluxoCaso(deps.portas ? deps.portas(base, config) : base);
+    fluxoMandatos = registrarFluxoMandatos(deps.db);
   };
   const operador = await iniciarOperador({
     config,
@@ -413,5 +418,6 @@ export async function registrarOperador(
     config,
     ...alvoDaConfig(config, deps.seedWs ?? 'seed'),
     fluxo: () => (operador.lider ? fluxo : null),
+    fluxoMandatos: () => (operador.lider ? fluxoMandatos : null),
   };
 }

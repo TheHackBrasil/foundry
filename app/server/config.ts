@@ -70,6 +70,10 @@ export interface ConfigServidor {
   // Credencial de aprovador do operador (spec 0017, RF10). Ausente: as
   // rotas que pedem aprovador respondem 401 sempre.
   operadorAprovadorToken?: string | null;
+  // Fallback local de mandatos fora do workflow duravel (MANDATOS_FALLBACK_LOCAL=1).
+  // Modo degradado de desenvolvimento/teste; padrao desligado, e replica nao
+  // lider nunca executa efeito local como se fosse lider por acidente.
+  mandatosFallbackLocal: boolean;
 }
 
 type Ambiente = Record<string, string | undefined>;
@@ -125,6 +129,7 @@ export function configDoEnv(env: Ambiente = process.env): ConfigServidor {
   return {
     seedWs: workspaceSeed(env),
     operadorAprovadorToken: texto(env, 'OPERADOR_APROVADOR_TOKEN') ?? null,
+    mandatosFallbackLocal: texto(env, 'MANDATOS_FALLBACK_LOCAL') === '1',
     corsOrigens: origensCors(env),
     ipHeader,
     webDist: texto(env, 'WEB_DIST_DIR') ?? null,

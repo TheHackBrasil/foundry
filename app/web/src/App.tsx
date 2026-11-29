@@ -38,6 +38,7 @@ import { usePresencaAnimada } from './usePresencaAnimada.ts';
 import { useFocoInicialDialogo } from './useFocoInicialDialogo.ts';
 import { useTorre } from './useTorre.ts';
 import { PaginaAdmin } from './operacao/PaginaAdmin.tsx';
+import { PaginaMandatos } from './components/PaginaMandatos.tsx';
 
 
 // Rotas pesadas fora do bloco inicial: laboratório e assistente carregam sob
@@ -514,6 +515,15 @@ export function App() {
                 <span>Assistente IA</span>
               </a>
               <a
+                href="#/mandatos"
+                className="rail-nav-link"
+                aria-current={tarefaAtual === 'mandatos' ? 'page' : undefined}
+                onClick={fecharMenuMobile}
+              >
+                <IconeOperacao />
+                <span>Mandatos</span>
+              </a>
+              <a
                 href="#/laboratorio"
                 className="rail-nav-link"
                 aria-current={tarefaAtual === 'laboratorio' ? 'page' : undefined}
@@ -592,6 +602,8 @@ export function App() {
                 <PaginaPedidos pedidos={torre.pedidos} />
               ) : pagina === 'parceiros' ? (
                 <PaginaParceiros contatos={torre.contatos} pedidos={torre.pedidos} aoAbrirAgenda={() => abrirAgenda()} />
+              ) : pagina === 'mandatos' ? (
+                <PaginaMandatos />
               ) : pagina === 'laboratorio' ? (
                 <RotaSobDemanda rotulo="o laboratório" carregar={carregarLaboratorio} props={{ hash: hashAtual }} />
               ) : torre.rota === 'ia' ? (

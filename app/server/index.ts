@@ -60,7 +60,7 @@ import { assuntoECorpo, configCobrancaDoEnv, dentroDaJanela, enviarCobranca } fr
 import { DemoService, registrarRotasDemo } from './demo.js';
 import { DemoStore } from './demo-store.js';
 import { configPendenciaDoEnv, detectarPendencias, iniciarTickPendencias } from './pendencia.js';
-import { assumirCasosPendentes, configOperadorDoEnv, registrarOperador, type AlvoOperador } from '../operador/index.js';
+import { assumirCasosPendentes, configOperadorDoEnv, registrarOperador, type AlvoOperador, type ModuloOperador } from '../operador/index.js';
 import { criarCanalEmail } from '../operador/canais/email.js';
 import { criarClienteClaude, MODELO_EXTRACAO_PADRAO } from '../operador/agente/claude.js';
 import { extrairDeclaracaoEmail } from '../operador/agente/extracao.js';
@@ -77,6 +77,9 @@ import {
 import { lerRoteiroGuardado } from '../operador/roteiro.js';
 import { registrarRotaWebhook } from '../operador/webhooks.js';
 import { registrarRotasOperador } from './rotas-operador.js';
+import { registrarRotasMandatos } from './mandateRoutes.js';
+import { EffectExecutorMandato } from './effectExecutor.js';
+import { MandateStore } from './mandateStore.js';
 import { registrarRotasValor } from './rotas-valor.js';
 import { ValorStore } from './valor-store.js';
 import { ehProcessoPrincipal } from './processo.js';
@@ -286,6 +289,8 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
   await store.init();
   const valorStore = new ValorStore(db, seedWs);
   await valorStore.init();
+  const mandateStore = new MandateStore(db, seedWs);
+  await mandateStore.init();
   const demoStore = new DemoStore(db);
   await demoStore.init();
   const demoService = new DemoService(db, demoStore);
@@ -1135,6 +1140,77 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
     limiteEscrita,
     aprovacaoAberta: () => backoffice.aprovacaoAberta(),
   });
+  const operadorComMandatos = operador as Partial<ModuloOperador>;
+  const fluxoMandatosDaLideranca = () => (operadorComMandatos.operador?.lider ? (operadorComMandatos.fluxoMandatos?.() ?? null) : null);
+  // Fallback local fora do workflow duravel: desenvolvimento e testes o
+  // ligam por MANDATOS_FALLBACK_LOCAL=1. Sem lider e sem a chave, nenhum
+  // efeito sai por replica ou instancia improvisada (modo degradado).
+  const fallbackLocalMandatos = cfg.mandatosFallbackLocal === true;
+  if (fallbackLocalMandatos) app.log.warn('mandatos: fallback local habilitado, execucao degradada fora do workflow duravel (somente desenvolvimento/teste)');
+  registrarRotasMandatos(app, {
+    store: mandateStore,
+    seedWs,
+    token: cfg.operadorAprovadorToken,
+    limiteEscrita,
+    duravelDisponivel: () => fluxoMandatosDaLideranca() !== null,
+    fallbackLocalPermitido: () => fallbackLocalMandatos,
+    iniciarRodada: async (workspace, mandatoId) => {
+      const fluxoMandatos = fluxoMandatosDaLideranca();
+      if (!fluxoMandatos) return false;
+      await fluxoMandatos.rodar({ workspace, mandatoId });
+      return true;
+    },
+    recuperarPendentes: async (workspace) => {
+      const fluxoMandatos = fluxoMandatosDaLideranca();
+      if (!fluxoMandatos) return false;
+      await fluxoMandatos.rodar({ workspace });
+      return true;
+    },
+  });
+  // Recuperacao duravel dos mandatos: a aprovacao inicia o primeiro efeito;
+  // este varredor local reexecuta o planejamento por workspace, reconcilia
+  // incertos e retoma esperas. Fechar a pagina nunca encerra essa execucao.
+  let varreduraMandatos = false;
+  const varrerMandatos = async (): Promise<void> => {
+    if (varreduraMandatos) return;
+    varreduraMandatos = true;
+    try {
+      const workspaces = await db.query<Record<string, unknown>>(
+        `SELECT DISTINCT workspace_id FROM mandato_estados WHERE estado IN ('ativo','pausado') UNION
+         SELECT DISTINCT workspace_id FROM mandato_intencoes WHERE estado IN ('aguardando','reservada','despachando','incerto')`,
+      );
+      for (const row of workspaces) {
+        const ws = String(row['workspace_id']);
+        const scoped = mandateStore.paraWorkspace(ws);
+        const fluxoMandatos = fluxoMandatosDaLideranca();
+        if (fluxoMandatos) {
+          await fluxoMandatos.rodar({ workspace: ws }).catch((e) => app.log.warn({ err: e, workspace: ws }, 'mandatos: recuperacao DBOS falhou'));
+        } else if (fallbackLocalMandatos) {
+          const executor = new EffectExecutorMandato(scoped);
+          await executor.recuperarPendentes().catch((e) => app.log.warn({ err: e, workspace: ws }, 'mandatos: recuperacao falhou'));
+        }
+        const ativos = (await scoped.listar()).filter((m) => m.estado === 'ativo');
+        for (const mandato of ativos) {
+          if (fluxoMandatos) {
+            await fluxoMandatos.rodar({ workspace: ws, mandatoId: mandato.mandatoId }).catch((e) => app.log.warn({ err: e, workspace: ws, mandato: mandato.mandatoId }, 'mandatos: rodada DBOS falhou'));
+          } else if (fallbackLocalMandatos) {
+            const executor = new EffectExecutorMandato(scoped);
+            await executor.executarMandato(mandato.mandatoId).catch((e) => app.log.warn({ err: e, workspace: ws, mandato: mandato.mandatoId }, 'mandatos: rodada falhou'));
+          }
+        }
+      }
+    } catch (e) {
+      app.log.warn({ err: e }, 'mandatos: varredura falhou');
+    } finally {
+      varreduraMandatos = false;
+    }
+  };
+  const timerMandatos = setInterval(() => void varrerMandatos(), 750);
+  timerMandatos.unref();
+  app.addHook('onClose', async () => {
+    clearInterval(timerMandatos);
+  });
+
   registrarRotasBackoffice(app, { store, config: backoffice, senha: cfg.operadorAprovadorToken, limiteEscrita });
   registrarRotasValor(app, { store, valorStore, seedWs, limiteEscrita });
   registrarRotasDemo(app, demoService, limiteEscrita);
