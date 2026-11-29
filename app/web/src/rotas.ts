@@ -13,6 +13,7 @@ export type TarefaNav =
   | 'pedidos'
   | 'parceiros'
   | 'assistente'
+  | 'mandatos'
   | 'admin'
   | 'laboratorio'
   // Rota de overlay solto (#/revisao) ou hash desconhecido: nenhum item da
@@ -25,6 +26,7 @@ export function tarefaDoHash(hash: string): TarefaNav {
   if (hash.startsWith('#/admin')) return 'admin';
   if (ehHashCasos(hash)) return 'casos';
   if (ehHashLaboratorio(hash)) return 'laboratorio';
+  if (hash.startsWith('#/mandatos')) return 'mandatos';
   if (hash.startsWith('#/parceiros')) return 'parceiros';
   if (hash.startsWith('#/pedidos')) return 'pedidos';
   if (/^#\/pedido\/[^/?#]+/.test(hash)) return 'pedidos';
@@ -36,7 +38,7 @@ export function tarefaDoHash(hash: string): TarefaNav {
 // Qual página renderizar no palco. 'torre' cobre a entrada (Visão geral)
 // e o pedido individual: #/pedido/<id> é tarefa de Pedidos na navegação,
 // mas a superfície é o painel do pedido na torre.
-export type PaginaNav = 'visao' | 'casos' | 'pedidos' | 'parceiros' | 'assistente' | 'admin' | 'laboratorio' | 'dossie' | 'torre';
+export type PaginaNav = 'visao' | 'casos' | 'pedidos' | 'parceiros' | 'assistente' | 'mandatos' | 'admin' | 'laboratorio' | 'dossie' | 'torre';
 
 const RE_ROTA_DOSSIE = /^#\/dossie-compartilhado\/([^/?#]+)/;
 
@@ -60,6 +62,7 @@ export function paginaDoHash(hash: string): PaginaNav {
     case 'pedidos':
     case 'parceiros':
     case 'assistente':
+    case 'mandatos':
     case 'laboratorio':
       return tarefa;
     case 'visao':

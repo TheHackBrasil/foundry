@@ -95,3 +95,10 @@ Reportar commits, arquivos alterados, critérios atendidos, comandos e exits, co
 
 ## Decisões da frente
 
+- D-0024-F01, 2026-11-28: o primeiro marco usa escopo fechado por alvos explícitos e o par `solicitar_status` + `email_loopback`. O transporte é um loopback persistido em banco, rotulado como simulação local. Nenhum contato real ou adaptador externo entra no recorte.
+- D-0024-F02, 2026-11-28: a reserva de limite é materializada pela intenção durável, inserida sob lock da linha do mandato. `operacao_id` e `efeito_key` são únicos por workspace. Repetição equivalente recupera a intenção; payload diferente na mesma operação é conflito.
+- D-0024-F03, 2026-11-28: aprovação usa workspace da sessão mais credencial Bearer de aprovador verificada no servidor, com versão exata do mandato. A UI pode criar proposta e observar, mas não concede capacidade.
+- D-0024-F04, 2026-11-28: o replanejamento executa no máximo um efeito novo por rodada e reavalia a lista aprovada após cada recibo. Isso cria uma fronteira real de revogação entre os passos sem exigir confirmação humana intermediária.
+- D-0024-F05, 2026-11-28: a rodada de execução e recuperação é registrada como workflow DBOS em `app/operador/fluxo/mandato.ts` quando o operador está ativo e líder. Sem operador líder, o fallback local usa o mesmo `EffectExecutorMandato` para desenvolvimento e testes PGlite; não existe segundo serviço de decisão ou despacho.
+- D-0024-F06, 2026-11-28: fora de escopo gera `propor_ampliacao` com delta e zero efeito. Ampliação versionada e predicado dinâmico de seleção ficam fora deste marco.
+
