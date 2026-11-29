@@ -66,6 +66,7 @@ import { criarClienteEstruturadoDoEnv } from '../operador/agente/claude.js';
 import { extrairDeclaracaoEmail } from '../operador/agente/extracao.js';
 import { ConfigBackoffice, registrarRotasBackoffice } from './backoffice.js';
 import { portaEvidenciasDoStore, portasDoServidor, portasWebhookDoStore } from './portas-operador.js';
+import type { PortasFluxo } from '../operador/fluxo/caso.js';
 import {
   aoFimDaLigacaoRetell,
   CAMINHO_WEBHOOK_RETELL,
@@ -1142,6 +1143,30 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
   // lido do banco antes de cada efeito, contadores do ledger, degrau de
   // e-mail sobre a cobranca da spec 0010 e eventos do fluxo no SSE.
   const retell = opts.operador ? null : configRetellDoEnv();
+  // Adaptadores de canal do operador num so lugar: o mesmo mapa alimenta
+  // as portas do fluxo e a leitura de GET /api/casos/:id/canais, que so
+  // declara disponivel o canal que o fluxo executaria (spec 0032, RF5).
+  const canaisOperador: PortasFluxo['canais'] = {
+    email: criarCanalEmail({
+      raiz: store,
+      expiraHoras: configCobrancaDoEnv().expiraHoras,
+      aoEvento: (ev, ws) => canal.evento(ev, ws),
+    }),
+    // Ligacao pela Retell (T760): so com RETELL_API_KEY, RETELL_AGENT_ID
+    // e RETELL_FROM_NUMBER; sem eles o degrau e pulado, declarado.
+    ...(retell
+      ? {
+          ligacao: criarCanalLigacaoRetell({
+            config: retell,
+            destinosPermitidos: () => backoffice.destinos(),
+            lerRoteiro: async (ws, hash) => {
+              const bruto = await store.paraWorkspace(ws).evidencia(hash);
+              return bruto ? lerRoteiroGuardado(bruto) : null;
+            },
+          }),
+        }
+      : {}),
+  };
   const operador: AlvoOperador =
     opts.operador ??
     (await registrarOperador(app, {
@@ -1169,27 +1194,7 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
           raiz: store,
           base,
           destinosPermitidos: () => backoffice.destinos(),
-          canais: {
-            email: criarCanalEmail({
-              raiz: store,
-              expiraHoras: configCobrancaDoEnv().expiraHoras,
-              aoEvento: (ev, ws) => canal.evento(ev, ws),
-            }),
-            // Ligacao pela Retell (T760): so com RETELL_API_KEY, RETELL_AGENT_ID
-            // e RETELL_FROM_NUMBER; sem eles o degrau e pulado, declarado.
-            ...(retell
-              ? {
-                  ligacao: criarCanalLigacaoRetell({
-                    config: retell,
-                    destinosPermitidos: () => backoffice.destinos(),
-                    lerRoteiro: async (ws, hash) => {
-                      const bruto = await store.paraWorkspace(ws).evidencia(hash);
-                      return bruto ? lerRoteiroGuardado(bruto) : null;
-                    },
-                  }),
-                }
-              : {}),
-          },
+          canais: canaisOperador,
           aoEvento: (ev, ws) => canal.evento(ev, ws),
         });
       },
@@ -1231,6 +1236,8 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
     operador,
     limiteEscrita,
     aprovacaoAberta: () => backoffice.aprovacaoAberta(),
+    canaisOperador: Object.keys(canaisOperador),
+    destinosPermitidos: () => backoffice.destinos(),
   });
   const operadorComMandatos = operador as Partial<ModuloOperador>;
   const fluxoMandatosDaLideranca = () => (operadorComMandatos.operador?.lider ? (operadorComMandatos.fluxoMandatos?.() ?? null) : null);
