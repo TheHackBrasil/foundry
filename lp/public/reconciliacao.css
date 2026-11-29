@@ -960,7 +960,6 @@ body.audit-zone .audit-panel:not([hidden]) { opacity: 1; visibility: visible; }
   position: relative;
   max-width: 44rem;
   margin: 0 0 clamp(1.9rem, 3.2vw, 2.7rem);
-  padding-bottom: 1.15rem;
 }
 
 .versoes-head h2 {
@@ -972,7 +971,13 @@ body.audit-zone .audit-panel:not([hidden]) { opacity: 1; visibility: visible; }
   color: var(--tinta-clara);
 }
 
-.versoes-head .audit-note { right: 0; bottom: -0.55rem; }
+.versoes-head .audit-note {
+  position: static;
+  right: auto;
+  bottom: auto;
+  margin-top: 0.75rem;
+}
+body.audit-on .versoes-head .audit-note { display: inline-flex; align-items: center; }
 
 .versoes-list {
   list-style: none;
