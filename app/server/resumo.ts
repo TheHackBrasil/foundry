@@ -57,6 +57,10 @@ export interface ResumoOperador {
   respostasLidas: number;
   declaracoesAutomaticas: number;
   coletasConcluidas: number;
+  // Spec 0021 (RF8): casos que o operador fechou sozinho (coleta concluída
+  // ou caso fechado pela fonte) — a base do custo por resolução.
+  resolucoes: number;
+  custoPorResolucaoBrl: number | null; // null quando nada foi resolvido
   escaladas: EscaladaResumo[];
   custoEstimadoBrl: number; // estimativa (A7): contato + IA
   ultimasDecisoes: DecisaoResumo[];
@@ -76,6 +80,8 @@ export function calcularResumo(eventos: readonly Evento[], desde: string): Resum
     respostasLidas: 0,
     declaracoesAutomaticas: 0,
     coletasConcluidas: 0,
+    resolucoes: 0,
+    custoPorResolucaoBrl: null,
     escaladas: [],
     custoEstimadoBrl: 0,
     ultimasDecisoes: [],
@@ -119,11 +125,16 @@ export function calcularResumo(eventos: readonly Evento[], desde: string): Resum
         const motivo = String(p['motivo'] ?? '');
         if (motivo === 'coleta_concluida') r.coletasConcluidas += 1;
         else if (MOTIVOS_ESCALADA.has(motivo)) r.escaladas.push({ casoId: String(p['casoId'] ?? ''), pedidoId: ev.pedidoId, motivo, ts: ev.ts });
+        // Resolução do operador (spec 0021, RF8): coleta fechada pela
+        // escada ou o caso resolvido pela fonte enquanto ele trabalhava.
+        // O que volta ao analista (MOTIVOS_ESCALADA) não é resolução.
+        if (motivo === 'coleta_concluida' || motivo === 'caso_fechado') r.resolucoes += 1;
         break;
       }
     }
   }
   r.custoEstimadoBrl = Math.round(r.custoEstimadoBrl * 100) / 100;
+  r.custoPorResolucaoBrl = r.resolucoes > 0 ? Math.round((r.custoEstimadoBrl / r.resolucoes) * 100) / 100 : null;
   r.ultimasDecisoes = r.ultimasDecisoes.slice(-10).reverse();
   return r;
 }
@@ -146,6 +157,7 @@ export function textoResumoDiario(r: ResumoOperador, link: string): { assunto: s
     `Respostas lidas: ${r.respostasLidas} · Declarações gravadas sem revisão: ${r.declaracoesAutomaticas}`,
     `Coletas concluídas: ${r.coletasConcluidas}`,
     `Custo estimado (contato e IA): R$ ${r.custoEstimadoBrl.toFixed(2)}`,
+    ...(r.resolucoes > 0 ? [`Resoluções do operador: ${r.resolucoes} · Custo por resolução: R$ ${(r.custoPorResolucaoBrl ?? 0).toFixed(2)}`] : []),
     '',
     r.escaladas.length === 0 ? 'Nenhum caso precisou de você.' : `Precisam de você (${r.escaladas.length}):`,
     ...r.escaladas.map((e) => `- Pedido ${chaveCurta(e.pedidoId)}: ${rotuloMotivoEscalada(e.motivo)}`),

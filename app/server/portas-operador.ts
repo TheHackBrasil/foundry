@@ -8,12 +8,21 @@ import { projetarCasos, projetarPlanosContato, projetarTentativas, type PlanoCon
 import { TIPOS_DOCUMENTO, type Evento } from '../shared/model.js';
 import { projetar } from '../shared/projection.js';
 import {
+  avaliarPolitica,
   CANAIS_COM_APROVACAO,
   normalizarTelefoneE164,
   type ContadoresPolitica,
   type EstadoKillSwitch,
 } from '../operador/politica.js';
-import type { EstadoCasoFluxo, PortasFluxo } from '../operador/fluxo/caso.js';
+import {
+  chaveEfeito,
+  hashDestinos,
+  type ResultadoEfeito,
+  type RespostaEnvio,
+  type EstadoCasoFluxo,
+  type PortasFluxo,
+} from '../operador/fluxo/caso.js';
+import type { PedidoEfeitoImediato, PedidoRetorno } from './agente/tipos.js';
 import type { CasoLidoMcp, EscopoTokenMcp, PortaMcp } from '../operador/mcp.js';
 import type { PortaDedupeWebhook, PortaTentativasWebhook, PortasWebhook, WebhookAceito } from '../operador/webhooks.js';
 import type { PortaEvidencias, RegistroEvidencia } from '../operador/evidencia.js';
@@ -235,6 +244,117 @@ export function fimDaLigacao(
 export async function planoDoStore(raiz: LedgerStore, workspace: string, pedidoId: string, planoId: string): Promise<PlanoContatoProjetado | null> {
   const eventos = await raiz.paraWorkspace(workspace).eventosDoPedido(pedidoId);
   return projetarPlanosContato(eventos).find((p) => p.planoId === planoId) ?? null;
+}
+
+// --- Efeito imediato e retorno agendado (spec 0021, RF8) ------------------
+
+// E-mail imediato do operador no caso: o mesmo passo de efeito do fluxo,
+// rodado fora do workflow (a tool do Assistente o dispara). Ordem igual à
+// do caso.ts: chave do fluxo que assumiu, intenção já gravada, kill switch,
+// contato, hash dos destinos, contadores, política, marca de intenção e só
+// então o envio — nunca direto no adaptador. E-mail não pede plano de
+// aprovação (CANAIS_COM_APROVACAO cobre só WhatsApp e ligação).
+export async function efeitoImediatoOperador(portas: PortasFluxo, pedido: PedidoEfeitoImediato): Promise<ResultadoEfeito> {
+  const canal = 'email' as const;
+  const chave = chaveEfeito(pedido.fluxoId, canal, pedido.tentativa);
+  const adaptador = portas.canais[canal];
+  if (!adaptador) return { tipo: 'bloqueado', motivos: ['canal_sem_adaptador'] };
+
+  const consultar = async (motivo: string): Promise<ResultadoEfeito> => {
+    try {
+      const r = await adaptador.consultar(chave);
+      if (r.status === 'aceito') {
+        return { tipo: 'aceito', chave, idExterno: r.idExterno, instanteMs: portas.agora(), consultado: true };
+      }
+    } catch {
+      // Consulta sem resposta tambem devolve ao analista.
+    }
+    return { tipo: 'incerto', chave, motivo };
+  };
+
+  if (await portas.ledger.intencaoExiste(pedido.workspace, pedido.pedidoId, chave)) {
+    return consultar('intencao_sem_aceite');
+  }
+
+  const killSwitch = await portas.killSwitch();
+  const contato = await portas.contato(pedido.workspace, pedido.parte, canal);
+  if (!contato) return { tipo: 'bloqueado', motivos: ['sem_contato'] };
+  const destinos = await portas.destinosPermitidos();
+  const motivos: string[] = [];
+  if (hashDestinos(destinos) !== pedido.politica.destinosHash) motivos.push('destinos_mudaram');
+  const agoraMs = portas.agora();
+  const contadores = await portas.contadores({ workspace: pedido.workspace, casoId: pedido.casoId, destinoE164: null, agoraMs });
+  const p = pedido.politica;
+  const decisao = avaliarPolitica({
+    config: {
+      workspacesHabilitados: p.workspaceHabilitado ? [pedido.workspace] : [],
+      destinosPermitidos: motivos.length ? [] : destinos,
+      janela: p.janela,
+      tentativasPorDestinoDia: p.tentativasPorDestinoDia,
+      tetoCasoBrl: p.tetoCasoBrl,
+      tetoDiaBrl: p.tetoDiaBrl,
+    },
+    acao: { canal, workspace: pedido.workspace, contato, custoEstimadoBrl: adaptador.custoEstimadoBrl },
+    contadores,
+    agoraMs,
+    killSwitch,
+  });
+  motivos.push(...decisao.motivos);
+  if (motivos.length) return { tipo: 'bloqueado', motivos };
+
+  const gravou = await portas.ledger.registrarIntencao(pedido.workspace, pedido.pedidoId, {
+    fluxoId: pedido.fluxoId,
+    casoId: pedido.casoId,
+    chave,
+    canal,
+    fornecedor: adaptador.fornecedor,
+    contatoId: contato.id,
+    tentativa: pedido.tentativa,
+    custoEstimadoBrl: adaptador.custoEstimadoBrl,
+  });
+  if (gravou === 'ja_existia') return consultar('intencao_sem_aceite');
+  if (typeof gravou === 'object') return { tipo: 'bloqueado', motivos: [gravou.bloqueado] };
+
+  let resposta: RespostaEnvio;
+  try {
+    resposta = await adaptador.enviar({
+      chave,
+      canal,
+      workspace: pedido.workspace,
+      pedidoId: pedido.pedidoId,
+      casoId: pedido.casoId,
+      contatoId: contato.id,
+      destino: contato.destino,
+    });
+  } catch {
+    return consultar('falha_ambigua');
+  }
+  if (resposta.status === 'recusado') return { tipo: 'falhou', chave, motivo: resposta.motivo };
+  return { tipo: 'aceito', chave, idExterno: resposta.idExterno, instanteMs: portas.agora(), consultado: false };
+}
+
+// Retorno agendado (spec 0021, RF8): marca um timer para acordar os fluxos
+// do pedido na hora pedida. Em memória — um restart perde o agendamento e o
+// fluxo segue pela agenda própria; o mandato gravado pela tool deixa a hora
+// visível na linha do tempo. `agendar` entra por injeção para o teste
+// disparar na hora sem relógio real.
+export function programarRetornoOperador(
+  acordarPedido: (workspace: string, pedidoId: string) => Promise<number>,
+  pedido: PedidoRetorno,
+  agoraMs: number = Date.now(),
+  agendar: (fn: () => void, atrasoMs: number) => void = (fn, ms) => {
+    setTimeout(fn, ms).unref();
+  },
+): { ok: true } | { ok: false; erro: string } {
+  if (!Number.isFinite(pedido.emMs)) return { ok: false, erro: 'instante_invalido' };
+  const atrasoMs = Math.max(0, pedido.emMs - agoraMs);
+  // Timer do Node estoura acima de ~24,8 dias: recusa declarada em vez de
+  // estourar em silêncio (a tool já limita o pedido a uma semana).
+  if (atrasoMs > 2_000_000_000) return { ok: false, erro: 'muito_distante' };
+  agendar(() => {
+    void acordarPedido(pedido.workspace, pedido.pedidoId).catch(() => undefined);
+  }, atrasoMs);
+  return { ok: true };
 }
 
 export interface OpcoesPortasServidor {

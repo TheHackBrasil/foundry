@@ -232,6 +232,9 @@ export interface ResumoOperador {
   respostasLidas: number;
   declaracoesAutomaticas: number;
   coletasConcluidas: number;
+  // Spec 0021 (RF8): resoluções do operador e o custo médio por cada uma.
+  resolucoes: number;
+  custoPorResolucaoBrl: number | null;
   escaladas: Array<{ casoId: string; pedidoId: string; motivo: string; ts: string }>;
   custoEstimadoBrl: number;
   ultimasDecisoes: Array<{ casoId: string; acao: string; canal?: string; racional?: string; ts: string }>;

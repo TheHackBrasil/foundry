@@ -201,6 +201,89 @@ const ROTULO_TIPO: Partial<Record<Evento['tipo'], string>> = {
   contato_falhou: 'Contato falhou',
   ligacao_concluida: 'Ligação concluída',
   status_declarado: 'Declaração extraída',
+  documento_lido: 'Comprovante lido pela visão',
+  entrega_conferida: 'Entrega conferida contra a declaração',
 };
 
 export const rotuloItemLinha = (item: ItemLinhaTempo): string => ROTULO_TIPO[item.tipo] ?? rotuloCodigo(item.tipo);
+
+// --- Narração da decisão e selo da conferência (spec 0021) ----------------
+
+// Verbo em primeira pessoa por ação e canal da decisão. Espelhado no
+// servidor (agente/toolsLeitura.ts, verboDaAcao): mesma entrada, mesma
+// frase — a decisão não pode sair contada de dois jeitos.
+function verboDaAcao(acao: string | undefined, canal: string | undefined): string {
+  switch (acao) {
+    case 'cobrar':
+      switch (canal) {
+        case 'ligacao':
+          return 'liguei';
+        case 'whatsapp':
+          return 'mandei WhatsApp';
+        case 'portal':
+          return 'consultei o portal';
+        case 'email':
+          return 'mandei e-mail';
+        default:
+          return 'cobrei';
+      }
+    case 'aguardar':
+      return 'esperei';
+    case 'escalar':
+      return 'devolvi o caso para o analista';
+    case 'responder':
+      return 'respondi';
+    case 'consultar_portal':
+      return 'consultei o portal';
+    case 'escada':
+      return 'segui a escada padrão';
+    case undefined:
+      return 'agi';
+    default:
+      return acao.replaceAll('_', ' ');
+  }
+}
+
+// Frase narrada da decisão (spec 0021, RF3): "Liguei porque 2 e-mails sem
+// resposta". O motivo sai como foi gravado; motivo omitido por citar
+// contato fica fora do "porque". Determinística, sem LLM.
+export function narrarDecisao(decisao: { acao?: string; canal?: string; racional?: string }): string {
+  const verbo = verboDaAcao(decisao.acao, decisao.canal);
+  const r = decisao.racional?.trim();
+  const frase = !r ? verbo : r.startsWith('Motivo omitido') ? `${verbo}. ${r}` : `${verbo} porque ${r.charAt(0).toLowerCase()}${r.slice(1)}`;
+  return frase.charAt(0).toUpperCase() + frase.slice(1);
+}
+
+// Título do item na linha do tempo: a decisão sai narrada; o resto segue o
+// rótulo do tipo de evento.
+export const tituloItemLinha = (item: ItemLinhaTempo): string =>
+  item.tipo === 'operador_decidiu'
+    ? narrarDecisao({ acao: item.acao, canal: item.canal, racional: item.racional })
+    : rotuloItemLinha(item);
+
+// Campos divergentes da conferência da entrega. A projeção do item ainda
+// não publica o campo (projeção no ledger é de outra frente): leitura
+// tolerante, lista de strings ou vazio.
+export function divergenciasDoItem(item: ItemLinhaTempo): string[] {
+  const v = (item as unknown as Record<string, unknown>)['divergencias'];
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+}
+
+export interface SeloConferencia {
+  texto: string;
+  classe: string;
+}
+
+// Selo do entrega_conferida (spec 0021, T117): 'diverge' quando o
+// comprovante não confirma a declaração (lista de campos ou resultado que
+// diz diverge), 'conferida' quando bate — o evento só existe depois da
+// conferência rodar.
+export function seloConferencia(item: ItemLinhaTempo): SeloConferencia | null {
+  if (item.tipo !== 'entrega_conferida') return null;
+  const divs = divergenciasDoItem(item);
+  const resultado = `${item.resultado ?? ''} ${item.motivo ?? ''}`;
+  const diverge = divs.length > 0 || /diverg/i.test(resultado);
+  return diverge
+    ? { texto: divs.length > 0 ? `Diverge da declaração (${divs.length} campo(s))` : 'Diverge da declaração', classe: 'pilula-warn' }
+    : { texto: 'Confere com a declaração', classe: 'pilula-ok' };
+}
