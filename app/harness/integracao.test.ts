@@ -23,7 +23,7 @@ import { DBOS } from '@dbos-inc/dbos-sdk';
 import { projetar } from '../shared/projection.js';
 import { projetarCasos } from '../shared/casos.js';
 import type { Evento } from '../shared/model.js';
-import { enviarCobranca } from '../server/cobranca.js';
+import { criarCobrancaParaPendencia, enviarCobranca } from '../server/cobranca.js';
 import { createDb, createLiteDb } from '../server/db.js';
 import { extrairEml } from '../server/ingest/eml.js';
 import { verificarWorkspace } from '../server/pendencia.js';
@@ -354,6 +354,210 @@ describe('integracao: pendencia -> cobranca -> SMTP -> persona -> revisao -> fec
       await b.smtp.encerrar();
     }
   });
+});
+
+// --- Cenarios portados da bancada Gui (spec 0032) ----------------------------------
+// O gabarito da bancada marca o desfecho esperado. Aqui a "insistencia da
+// escada" do Gui vira o ciclo que a base executa de verdade: cobranca expira
+// (ou compromisso vence) e o reenvio manual abre o contato seguinte — RF5 da
+// 0017 deixa o reenvio manual respeitar a janela. Dois cenarios dependem de
+// contratos do gui-dominio (parser de citacao de nota e classe alerta) que
+// ainda nao foram publicados em contratos-integracao.md: ficam preparados
+// como cenario + oraculo de contraparte e entram .skip na ponta a ponta.
+
+describe('integracao: cenarios portados do Gui (spec 0032)', () => {
+  it('resposta_parcial: silencio expira a primeira, o reenvio declara e resolve', async () => {
+    // expiraHoras e lido quando a cobranca nasce: o env entra antes da fixture.
+    process.env['COBRANCA_EXPIRA_HORAS'] = '4';
+    const b = await baseComPendencia('resposta_parcial', 'int-par');
+    const deps: DepsResposta = { extrator, resolverDkim };
+    try {
+      // Contato 1: silencio — a cobranca sai e nao volta resposta.
+      const c1 = await enviarEResponder(b);
+      expect(c1.eml).toBeNull();
+      expect((await b.store.cobrancaPorId(c1.cobrancaId))!.status).toBe('enviada');
+      expect(b.cenario.transportadora.dominio.declarado).toHaveLength(0);
+
+      // O verificador expira a cobranca vencida; o caso segue aberto.
+      await verificarWorkspace(b.store, b.canal, new Date(Date.now() + 5 * 3_600_000), { horasSemAtualizacao: 1 });
+      expect((await b.store.cobrancaPorId(c1.cobrancaId))!.status).toBe('expirada');
+      expect(tipos(await b.store.eventosDoPedido(PEDIDO))).toContain('cobranca_expirada');
+      expect((await casosDo(b.store)).every((c) => c.status !== 'resolvido')).toBe(true);
+
+      // Reenvio manual do mesmo caso (RF5): contato 2 e respondido.
+      const caso = (await casosDo(b.store)).find((c) => c.pendencia?.motivo === 'sem_atualizacao')!;
+      const { cobranca: c2, criada } = await criarCobrancaParaPendencia(b.store, PEDIDO, 4, caso.id);
+      expect(criada).toBe(true);
+      const envio2 = await enviarCobranca(b.store, c2, criarRemetente(b.smtpCfg), b.smtpCfg);
+      expect(envio2.ok).toBe(true);
+      const resp2 = await b.email.responderCobranca(b.smtp.recebidas.at(-1)!);
+      expect(resp2).not.toBeNull();
+      const eml2 = await assinarDkim(resp2!.raw);
+      expect(await processarRespostaEml(b.store, b.canal, eml2, await extrairEml(eml2), deps)).toBe(true);
+
+      // Gabarito Gui: declaracao. O claim fecha sem_atualizacao.
+      const eventos = await b.store.eventosDoPedido(PEDIDO);
+      expect(eventos.filter((e) => e.tipo === 'status_declarado')).toHaveLength(1);
+      const resolvidos = (await casosDo(b.store)).filter(
+        (c) => c.origem === 'pendencia' && c.status === 'resolvido',
+      );
+      expect(resolvidos.map((c) => c.pendencia?.motivo)).toEqual(['sem_atualizacao']);
+      for (const v of b.cenario.esperado.verificacoes) {
+        const r = v.avaliar({ dominio: b.cenario.transportadora.dominio, respostas: b.email.respostas });
+        expect(r.ok, `${v.esperado} — observado: ${r.observado}`).toBe(true);
+      }
+    } finally {
+      delete process.env['COBRANCA_EXPIRA_HORAS'];
+      await b.smtp.encerrar();
+    }
+  });
+
+  it('promessa_cascata: promessas renovadas vencem uma vez e a declaracao resolve', async () => {
+    process.env['COBRANCA_EXPIRA_HORAS'] = '4';
+    const b = await baseComPendencia('promessa_cascata', 'int-casc');
+    const deps: DepsResposta = { extrator, resolverDkim };
+    try {
+      // Ciclo 1: promessa -> revisao -> aprovada -> compromisso.
+      const c1 = await enviarEResponder(b, { dkim: false });
+      const lida1 = await extrairEml(c1.eml!);
+      expect(lida1.corpo).toMatch(/retorn|apurando|verificar/i);
+      await processarRespostaEml(b.store, b.canal, c1.eml!, lida1, deps);
+      const pendentes1 = (await b.store.listarRevisao()).filter((r) => r.status === 'pendente');
+      expect(pendentes1).toHaveLength(1);
+      await aprovarRevisao(b.store, b.canal, pendentes1[0]!.id);
+      expect(await b.store.compromissosAbertosDoPedido(PEDIDO)).toHaveLength(1);
+
+      // +5h: a cobranca expira; o compromisso (retorno "amanha") ainda nao.
+      await verificarWorkspace(b.store, b.canal, new Date(Date.now() + 5 * 3_600_000), { horasSemAtualizacao: 1 });
+      expect((await b.store.cobrancaPorId(c1.cobrancaId))!.status).toBe('expirada');
+
+      // Ciclo 2: reenvio -> segunda promessa. A promessa nova substitui a
+      // aberta do mesmo caso (store.criarCompromisso encerra a anterior) —
+      // so um compromisso vigente por caso, o da segunda cobranca.
+      const caso = (await casosDo(b.store)).find((c) => c.pendencia?.motivo === 'sem_atualizacao')!;
+      const { cobranca: c2, criada: criada2 } = await criarCobrancaParaPendencia(b.store, PEDIDO, 4, caso.id);
+      expect(criada2).toBe(true);
+      expect((await enviarCobranca(b.store, c2, criarRemetente(b.smtpCfg), b.smtpCfg)).ok).toBe(true);
+      const resp2 = await b.email.responderCobranca(b.smtp.recebidas.at(-1)!);
+      const lida2 = await extrairEml(resp2!.raw);
+      expect(lida2.corpo).toMatch(/retorn|apurando|verificar/i);
+      await processarRespostaEml(b.store, b.canal, resp2!.raw, lida2, deps);
+      const pendentes2 = (await b.store.listarRevisao()).filter((r) => r.status === 'pendente');
+      expect(pendentes2).toHaveLength(1);
+      await aprovarRevisao(b.store, b.canal, pendentes2[0]!.id);
+      const abertos = await b.store.compromissosAbertosDoPedido(PEDIDO);
+      expect(abertos).toHaveLength(1);
+      expect(abertos[0]!.cobrancaId).toBe(c2.id);
+
+      // +50h: o compromisso vigente vence (retorno_vencido uma vez) e a
+      // segunda cobranca expira — nenhum contato sai sozinho, a escalada
+      // automatica e do fluxo do caso (Parte B), nao desta rodada.
+      await verificarWorkspace(b.store, b.canal, new Date(Date.now() + 50 * 3_600_000), { horasSemAtualizacao: 1 });
+      const eventosAteAqui = await b.store.eventosDoPedido(PEDIDO);
+      expect(eventosAteAqui.filter((e) => e.tipo === 'retorno_vencido')).toHaveLength(1);
+      expect(eventosAteAqui.filter((e) => e.tipo === 'status_declarado')).toHaveLength(0);
+      expect((await b.store.cobrancaPorId(c2.id))!.status).toBe('expirada');
+
+      // Ciclo 3: a contraparte declara de verdade; o claim resolve o caso.
+      const { cobranca: c3, criada: criada3 } = await criarCobrancaParaPendencia(b.store, PEDIDO, 4, caso.id);
+      expect(criada3).toBe(true);
+      expect((await enviarCobranca(b.store, c3, criarRemetente(b.smtpCfg), b.smtpCfg)).ok).toBe(true);
+      const resp3 = await b.email.responderCobranca(b.smtp.recebidas.at(-1)!);
+      const eml3 = await assinarDkim(resp3!.raw);
+      expect(await processarRespostaEml(b.store, b.canal, eml3, await extrairEml(eml3), deps)).toBe(true);
+      const eventos = await b.store.eventosDoPedido(PEDIDO);
+      expect(eventos.filter((e) => e.tipo === 'status_declarado')).toHaveLength(1);
+      const resolvidos = (await casosDo(b.store)).filter(
+        (c) => c.origem === 'pendencia' && c.status === 'resolvido',
+      );
+      expect(resolvidos.map((c) => c.pendencia?.motivo)).toEqual(['sem_atualizacao']);
+      for (const v of b.cenario.esperado.verificacoes) {
+        const r = v.avaliar({ dominio: b.cenario.transportadora.dominio, respostas: b.email.respostas });
+        expect(r.ok, `${v.esperado} — observado: ${r.observado}`).toBe(true);
+      }
+    } finally {
+      delete process.env['COBRANCA_EXPIRA_HORAS'];
+      await b.smtp.encerrar();
+    }
+  });
+
+  it('oraculos de contraparte dos quatro cenarios Gui avaliam nos livros', () => {
+    // Dirige a persona direto (sem SMTP) e avalia as verificacoes esperadas —
+    // o oraculo do Gui vive nos livros do dominio, independente do pipeline.
+    const ctx = (pedidoId: string, threadKey: string) => ({
+      canal: 'email' as const,
+      pedidoId,
+      threadKey,
+      textoRecebido: 'qual a posicao da carga?',
+    });
+    const dirigir = (nome: string, contatos: number) => {
+      const c = criarCenario(nome, { seed: `gui-${nome}`, namespace: `ns-${nome}`, t0Iso: new Date().toISOString() });
+      for (let i = 0; i < contatos; i += 1) {
+        c.transportadora.responder(ctx(PEDIDO, `t${i}`));
+      }
+      return c;
+    };
+    for (const [nome, contatos] of [
+      ['resposta_parcial', 3],
+      ['promessa_cascata', 3],
+      ['nota_divergente', 1],
+      ['entrega_com_ressalva', 1],
+    ] as const) {
+      const c = dirigir(nome, contatos);
+      for (const v of c.esperado.verificacoes) {
+        const r = v.avaliar({ dominio: c.transportadora.dominio, respostas: [] });
+        expect(r.ok, `${nome}: ${v.esperado} — observado: ${r.observado}`).toBe(true);
+      }
+    }
+    // Cada montagem tem contador proprio: remontar resposta_parcial zera o par.
+    const deNovo = dirigir('resposta_parcial', 1);
+    expect(deNovo.transportadora.dominio.declarado).toHaveLength(0);
+  });
+
+  it('isolamento de workspace: livro e contatos de um namespace nao vazam no outro', async () => {
+    // Armadilha de coordenacao do Gui: preferencias eram globais e vazavam
+    // entre workspaces. No LedgerStore o escopo e coluna, nao arquivo — dois
+    // stores sobre o mesmo banco provam que e o workspace que isola.
+    const db = await createLiteDb();
+    const wsA = new LedgerStore(db, 'sim-gui-a');
+    const wsB = new LedgerStore(db, 'sim-gui-b');
+    await wsA.init();
+    await wsB.init();
+    try {
+      const canal = new CanalSSE();
+      const prev = dataRelativaBr(new Date(), -2);
+      const r = await ingerir(
+        wsA,
+        canal,
+        'carteira.csv',
+        Buffer.from(`chave_nf,data_prevista,status\n${PEDIDO},${prev.br},em_transito`, 'utf8'),
+      );
+      expect(r.pedidoId).toBe(PEDIDO);
+      await wsA.upsertContato({
+        parte: 'transportadora',
+        nome: 'Ops A',
+        canal: 'email',
+        destino: 'ops-a@transp-sim.dev',
+        fonte: 'manual',
+      });
+      // O livro de A nao aparece para B: nem eventos, nem contato, nem pedido.
+      expect((await wsA.eventosDoPedido(PEDIDO)).length).toBeGreaterThan(0);
+      expect(await wsB.eventosDoPedido(PEDIDO)).toHaveLength(0);
+      expect((await wsA.contatoDaParte('transportadora', ['email']))?.destino).toBe('ops-a@transp-sim.dev');
+      expect(await wsB.contatoDaParte('transportadora', ['email'])).toBeNull();
+      expect((await wsB.listarPedidos()).filter((p) => p.pedidoId === PEDIDO)).toHaveLength(0);
+    } finally {
+      await db.close();
+    }
+  });
+
+  // Dependem de contratos do gui-dominio ainda nao publicados
+  // (specs/0032-integracao-seletiva-gui/contratos-integracao.md): o parser de
+  // citacao de nota que gera a revisao 'cita_outra_nota' e a classe 'alerta'
+  // que escala a ressalva. O cenario e o oraculo de contraparte ja existem;
+  // a ponta a ponta entra quando o contrato chegar — nao se finge verde.
+  it.skip('nota_divergente: resposta que cita outra NF vai para revisao (parser cita_outra_nota pendente)', () => {});
+  it.skip('entrega_com_ressalva: declaracao com avaria escala como alerta (classe alerta pendente)', () => {});
 });
 
 // --- Parte B: Postgres + DBOS (skip sem banco) --------------------------------------
