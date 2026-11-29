@@ -1,23 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { Contato, ItemRevisao, VersaoPedido } from '../../../../shared/model.ts';
+import type { Contato, VersaoPedido } from '../../../../shared/model.ts';
 import type { PedidoResumo } from '../../api.ts';
 import {
-  CHAVE_COLAPSO,
-  CHAVE_MODO,
-  colapsoInicial,
-  dicaItem,
   hrefPedido,
   itemPedido,
   itensContatos,
   itensDocumentos,
-  itensRegras,
-  lerColapso,
-  lerModo,
-  nomeAcessivelItem,
   normalizarConsulta,
-  serializarColapso,
-  serializarModo,
-  type ItemWiki,
 } from './dados.ts';
 
 const pedido = (extra: Partial<PedidoResumo>): PedidoResumo => ({
@@ -116,109 +105,8 @@ describe('itensContatos', () => {
   });
 });
 
-describe('itensRegras', () => {
-  const revisao = (id: number, status: ItemRevisao['status'], comProposta = true): ItemRevisao => ({
-    id,
-    origem: 'planilha',
-    motivo: 'xlsx_layout_desconhecido',
-    payload: { arquivo: `planilha-${id}.csv` },
-    status,
-    ts: '2026-11-21T10:00:00Z',
-    ...(comProposta
-      ? { proposta: { mapeamento: { col_a: 'pedidoId', col_b: 'peso_kg' }, confianca: 0.9, motivo: 'layout proximo' } }
-      : {}),
-  });
-
-  it('lista so propostas de mapeamento, pendente primeiro', () => {
-    const itens = itensRegras([
-      revisao(1, 'aprovado'),
-      revisao(2, 'pendente'),
-      revisao(3, 'pendente', false),
-    ]);
-    expect(itens.map((i) => i.id)).toEqual(['regra:2', 'regra:1']);
-    expect(itens[0]?.selo).toMatchObject({ texto: 'Pendente', tom: 'warn' });
-    expect(itens[1]?.selo).toMatchObject({ texto: 'Aprovado', tom: 'ok' });
-    expect(itens[0]?.titulo).toBe('planilha-2.csv');
-    expect(itens[0]?.resumo).toContain('2 colunas');
-  });
-});
-
 describe('normalizarConsulta', () => {
   it('ignora acento e caixa', () => {
     expect(normalizarConsulta('  Eletrônicos ')).toBe('eletronicos');
-  });
-});
-
-describe('colapso das secoes', () => {
-  it('so Pedidos nasce aberta quando a chave nao existe ou o valor e invalido', () => {
-    expect(colapsoInicial()).toEqual({
-      pedidos: true,
-      parceiros: false,
-      documentos: false,
-      regras: false,
-    });
-    expect(lerColapso(null)).toEqual(colapsoInicial());
-    expect(lerColapso('{"outro":1}')).toEqual(colapsoInicial());
-    expect(lerColapso('nao-json')).toEqual(colapsoInicial());
-  });
-
-  it('preserva secoes gravadas e completa as novas com o padrao', () => {
-    const lido = lerColapso(JSON.stringify({ v: 1, abertas: { regras: true, fantasma: true } }));
-    expect(lido.regras).toBe(true);
-    expect(lido.parceiros).toBe(false);
-    expect(lido.pedidos).toBe(true);
-    expect('fantasma' in lido).toBe(false);
-  });
-
-  it('serializa na chave versionada e le de volta', () => {
-    const abertas = { ...colapsoInicial(), documentos: false };
-    expect(lerColapso(serializarColapso(abertas))).toEqual(abertas);
-    expect(CHAVE_COLAPSO).toBe('forseti:menuwiki:v1');
-  });
-
-  it('Pedidos nunca nasce fechada mesmo se o gravado diz isso', () => {
-    const lido = lerColapso(JSON.stringify({ v: 1, abertas: { pedidos: false, regras: false } }));
-    expect(lido.pedidos).toBe(true);
-    expect(lido.regras).toBe(false);
-  });
-});
-
-describe('modo do indice', () => {
-  it('nasce compacto sem chave ou com valor invalido', () => {
-    expect(lerModo(null)).toBe('compacto');
-    expect(lerModo('')).toBe('compacto');
-    expect(lerModo('nao-json')).toBe('compacto');
-    expect(lerModo('{"modo":"ampliado"}')).toBe('compacto');
-    expect(lerModo('42')).toBe('compacto');
-  });
-
-  it('le o modo gravado e serializa na chave versionada', () => {
-    expect(lerModo(serializarModo('expandido'))).toBe('expandido');
-    expect(lerModo(serializarModo('compacto'))).toBe('compacto');
-    expect(CHAVE_MODO).toBe('forseti:menuwiki:modo:v1');
-  });
-});
-
-describe('rotulos do modo compacto', () => {
-  const item = itemPedido(pedido({ destinatario: 'Packsul', divergencias: 2 }), 'torre');
-
-  it('no expandido o title e o titulo completo e nao ha aria-label', () => {
-    expect(dicaItem(item, false)).toBe(item.tituloCompleto);
-    expect(nomeAcessivelItem(item, false)).toBeUndefined();
-  });
-
-  it('no compacto o resumo vai para o title e para o nome acessivel', () => {
-    expect(dicaItem(item, true)).toContain(item.tituloCompleto);
-    expect(dicaItem(item, true)).toContain('→ Packsul');
-    const nome = nomeAcessivelItem(item, true);
-    expect(nome).toContain('Krona Eletrônicos');
-    expect(nome).toContain('2 desvios');
-    expect(nome).toContain('→ Packsul');
-  });
-
-  it('cai no titulo quando o titulo completo falta', () => {
-    const item: ItemWiki = { id: 'x', titulo: 'Só título' };
-    expect(dicaItem(item, true)).toBe('Só título');
-    expect(nomeAcessivelItem(item, true)).toBe('Só título');
   });
 });

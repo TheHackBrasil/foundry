@@ -1,137 +1,13 @@
-/* Indice wiki do rail (spec 0014, THE-20): secoes dobraveis com titulo,
-   resumo de uma linha e selo de estado por item. Mesma materia do monolito
-   escuro: tipografia apertada, zero caixa, violeta so para coordenacao.
-   O modo compacto (spec 0017, item 40) e o padrao: uma faixa por item so
-   com o nome (menu rapido, call 26/11), com selo e resumo acessiveis via
-   title/aria-label; .mw-compacto aperta a medida. */
+/* Lista de pedidos do rail (spec 0033, RF2): uma linha com titulo e selo de
+   estado, resumo de uma linha embaixo. Mesma materia do monolito escuro:
+   tipografia apertada, zero caixa, violeta so para coordenacao.
+   Tambem mora aqui o grupo auxiliar da navegacao principal (spec 0033,
+   RF1), por ser superficie do mesmo rail; .rail-nav-link e do styles.css. */
 
 .mw {
   display: grid;
   gap: 0.6875rem;
   min-width: 0;
-}
-
-.mw-cab {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.625rem;
-}
-
-/* Linha do titulo com o toggle de densidade na ponta. */
-.mw-cab-linha {
-  display: flex;
-  align-items: center;
-  gap: 0.375rem;
-}
-
-/* Busca local: mesmo pilula sombreada do antigo filtro Todos/Conflitos. */
-
-/* Toggle compacto/expandido: botao-icone discreto; pressionado sobe um
-   degrau de preenchimento, mesma escala de contraste do campo de busca. */
-.mw-modo {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: var(--ctl-md);
-  min-height: var(--ctl-md);
-  padding: 0;
-  border: 0;
-  border-radius: var(--r-pill);
-  background: color-mix(in srgb, var(--on-rail) 8%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-rail) 14%, transparent);
-  color: var(--rail-soft);
-  cursor: pointer;
-  transition: background-color var(--dur-micro) ease, color var(--dur-micro) ease,
-    box-shadow var(--dur-micro) ease;
-}
-.mw-modo svg {
-  width: 0.875rem;
-  height: 0.875rem;
-}
-@media (hover: hover) and (pointer: fine) {
-  .mw-modo:hover {
-    background: color-mix(in srgb, var(--on-rail) 14%, transparent);
-    color: var(--on-rail);
-  }
-}
-.mw-modo[aria-pressed='true'] {
-  background: color-mix(in srgb, var(--on-rail) 22%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-rail) 32%, transparent);
-  color: var(--on-rail);
-}
-
-/* Cabecalho de secao: mesma voz dos h2 do rail (maiúsculo, rail-soft). */
-.mw-secoes {
-  display: grid;
-  gap: 0.25rem;
-}
-.mw-secao {
-  display: grid;
-  gap: 0.125rem;
-}
-.mw-secao-titulo {
-  margin: 0;
-  font: inherit;
-}
-.mw-secao-btn {
-  display: flex;
-  align-items: center;
-  gap: 0.4375rem;
-  width: 100%;
-  min-height: var(--ctl-sm);
-  padding: 0 0.375rem;
-  border: 0;
-  border-radius: var(--r-sm);
-  background: transparent;
-  color: var(--rail-soft);
-  font-size: var(--fs-micro);
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  text-align: start;
-  cursor: pointer;
-  transition: background-color var(--dur-micro) ease, color var(--dur-micro) ease;
-}
-.mw-secao-btn svg {
-  width: 0.8125rem;
-  height: 0.8125rem;
-  flex: none;
-  transition: transform 160ms var(--ease-move);
-}
-.mw-secao-btn[aria-expanded='true'] svg {
-  transform: rotate(90deg);
-}
-@media (hover: hover) and (pointer: fine) {
-  .mw-secao-btn:hover {
-    background: color-mix(in srgb, var(--on-rail) 6%, transparent);
-    color: var(--on-rail);
-  }
-}
-.mw-secao-nome {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.mw-conta {
-  margin-inline-start: auto;
-  font-size: var(--fs-micro);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--rail-soft);
-}
-
-/* Abrir uma secao: entrada curta por transform/opacity; display:none do
-   [hidden] reinicia a animacao a cada abertura. */
-.mw-conteudo {
-  animation: mw-entra 180ms var(--ease-out);
-}
-@keyframes mw-entra {
-  from {
-    opacity: 0;
-    transform: translateY(-0.25rem);
-  }
 }
 
 /* Itens: titulo + selo na primeira linha, resumo de uma linha embaixo. O
@@ -194,19 +70,6 @@
   white-space: nowrap;
 }
 
-/* Modo compacto (padrao): o item vira uma faixa so com o nome ("menu
-   rapido", call 26/11). Selo e resumo nao renderizam na tela e seguem no
-   title/aria-label; a faixa encolhe ate o alvo minimo de toque (--ctl-sm),
-   garantido pelo min-height. */
-.mw-compacto .mw-item {
-  min-height: var(--ctl-sm);
-  padding-block: 0.25rem;
-}
-.mw-compacto .mw-item-titulo {
-  line-height: 1.35;
-  -webkit-line-clamp: 1;
-}
-
 /* Tom 'sutil' do selo: o unico que nao existia nas rail-badge-*. */
 .mw-selo-sutil {
   color: var(--rail-soft);
@@ -219,31 +82,74 @@
   line-height: 1.5;
   color: var(--rail-soft);
 }
-.mw-vazio-grupo {
+
+/* Grupo auxiliar da navegacao principal: botao de abrir na voz dos titulos
+   do rail, itens com leve recuo. data-ativo marca o grupo que contem a rota
+   corrente quando ele esta fechado. */
+.rail-nav-aux {
   display: grid;
+  gap: 0.25rem;
+  margin-block-start: 0.375rem;
+  padding-block-start: 0.375rem;
+  border-top: 1px solid color-mix(in srgb, var(--on-rail) 10%, transparent);
+}
+.rail-nav-aux-btn {
+  display: flex;
+  align-items: center;
   gap: 0.5rem;
-  justify-items: start;
-  padding: 0.375rem 0;
+  width: 100%;
+  min-height: var(--ctl-md);
+  padding: 0.4375rem 0.75rem;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--rail-soft);
+  font-size: var(--fs-ui);
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
+  transition: background-color var(--dur-micro) ease, color var(--dur-micro) ease;
+}
+.rail-nav-aux-btn svg {
+  width: 0.8125rem;
+  height: 0.8125rem;
+  flex: none;
+  transition: transform 160ms var(--ease-move);
+}
+.rail-nav-aux-btn[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+@media (hover: hover) and (pointer: fine) {
+  .rail-nav-aux-btn:hover {
+    background: color-mix(in srgb, var(--on-rail) 7%, transparent);
+    color: var(--on-rail);
+  }
+}
+.rail-nav-aux[data-ativo='true'] .rail-nav-aux-btn {
+  color: var(--on-rail);
+}
+.rail-nav-aux-itens {
+  display: grid;
+  gap: 0.25rem;
+  padding-inline-start: 0.625rem;
 }
 
-/* Reduzido: sem translate nem rotacao; a abertura vira fade curto (camada 2)
-   e as transicoes de cor continuam (camada 3). */
-@media (prefers-reduced-motion: reduce) {
-  .mw-conteudo {
-    animation: mw-entra-reduz 120ms ease;
-  }
-  .mw-secao-btn svg {
-    transition: none;
-  }
-  .mw-secao-btn,
-  .mw-item-link,
-  .mw-modo {
-    transition-duration: 120ms;
+/* Toque: alvos de 44px como os demais controles do shell. */
+@media (max-width: 640px), (pointer: coarse) {
+  .rail-nav-aux-btn,
+  .mw-item-link {
+    min-height: 2.75rem;
   }
 }
-@keyframes mw-entra-reduz {
-  from {
-    opacity: 0;
+
+/* Reduzido: sem rotacao nem deslocamento; as transicoes de cor continuam. */
+@media (prefers-reduced-motion: reduce) {
+  .rail-nav-aux-btn svg {
+    transition: none;
+  }
+  .rail-nav-aux-btn,
+  .mw-item-link {
+    transition-duration: 120ms;
   }
 }
 
@@ -251,12 +157,7 @@
   .mw-item-link[aria-current='page'] {
     outline: 2px solid Highlight;
   }
-  .mw-secao-btn,
-  .mw-modo {
+  .rail-nav-aux-btn {
     border: 1px solid ButtonBorder;
-  }
-  /* Sem box-shadow em cores forcadas: o estado pressionado vira Highlight. */
-  .mw-modo[aria-pressed='true'] {
-    border-color: Highlight;
   }
 }
