@@ -17,8 +17,10 @@ estado efemero da execucao fica em `app/harness/demo-mandatos/.local/`
   livre em 5560+. Nao toca bancos de outras frentes.
 - Servidor do app deste worktree (`tsx server/index.ts`), em porta livre
   de 3310+, com o env do manifesto: operador ativo com versao fixa,
-  credencial de aprovador de ensaio, fallback local ligado e tick de
-  pendencias curto para os dois casos abrirem em segundos.
+  credencial de aprovador de ensaio e tick de pendencias curto para os dois
+  casos abrirem em segundos. O fallback local de mandatos fica desligado:
+  o ensaio precisa provar lideranca DBOS duravel e falha se ela nao existir.
+  O processo nao herda chaves nem integracoes da shell e nao le `.env`.
 
 ## Comandos
 
@@ -52,6 +54,7 @@ namespace, casoId reais e as duas definicoes de mandato prontas para POST.
 - `docker compose stop` preserva o volume. Para apagar o banco dedicado:
   `docker compose -p foundry-demo-ensaio -f scripts/demo-mandatos/compose.postgres.yml down -v`.
 - O modo duravel exige o operador lider DBOS; o detalhe do mandato
-  reporta `modoExecucao` e o `saude` lê a lideranca no log.
+  reporta `modoExecucao`, o `saude` lê a lideranca no log e o `ensaio`
+  recusa `local_degradado` ou `sem_executor` como evidencia.
 - `demo-ensaio-aprovador` e credencial de ensaio local, declarada nao
   secreta no manifesto. Nao vale para outra instancia.

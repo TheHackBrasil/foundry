@@ -66,6 +66,9 @@ if (criado.status !== 201 && criado.status !== 200) falhar(`POST /api/autonomia/
 const m1 = criado.corpo.mandato?.mandatoId ?? criado.corpo.mandato?.id;
 if (!m1) falhar('resposta sem mandatoId', criado.corpo);
 passo('A1.proposta_criada', { mandatoId: m1, estado: criado.corpo.mandato?.estado, modoExecucao: criado.corpo.modoExecucao });
+if (criado.corpo.modoExecucao !== 'duravel') {
+  falhar(`modoExecucao esperado duravel, veio ${criado.corpo.modoExecucao ?? 'ausente'}; sem lider DBOS real este ensaio nao e evidencia da demo`);
+}
 
 const aprovar = await aut('POST', `/api/autonomia/mandatos/${m1}/aprovar`, { versao: criado.corpo.mandato?.versao ?? 1 }, true);
 if (aprovar.status !== 200) falhar(`aprovar falhou (HTTP ${aprovar.status})`, aprovar.corpo);

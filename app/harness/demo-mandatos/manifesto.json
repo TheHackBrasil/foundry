@@ -41,10 +41,10 @@
     "OPERADOR_ATIVO": "1",
     "OPERADOR_VERSAO": "demo-ensaio-1",
     "OPERADOR_APROVADOR_TOKEN": "demo-ensaio-aprovador",
-    "MANDATOS_FALLBACK_LOCAL": "1",
+    "MANDATOS_FALLBACK_LOCAL": "0",
     "PENDENCIA_TICK_MS": "3000",
     "PENDENCIA_HORAS": "0.001",
-    "comentario": "Credencial de ensaio nao secreta: so existe na instancia local descartavel desta frente. PENDENCIA_TICK_MS curto e PENDENCIA_HORAS minimo fazem o tick real abrir os dois casos em segundos. OPERADOR_WORKSPACES fica vazio de proposito: o operador de casos nao age no workspace da demo."
+    "comentario": "Credencial de ensaio nao secreta: so existe na instancia local descartavel desta frente. PENDENCIA_TICK_MS curto e PENDENCIA_HORAS minimo fazem o tick real abrir os dois casos em segundos. OPERADOR_WORKSPACES fica vazio de proposito: o operador de casos nao age no workspace da demo. MANDATOS_FALLBACK_LOCAL=0 fica explicito de proposito: o ensaio precisa provar modo duravel; sem lider DBOS a instancia responde sem_executor e o ensaio falha."
   },
   "comandos": {
     "iniciar": "node scripts/demo-mandatos/iniciar.mjs",

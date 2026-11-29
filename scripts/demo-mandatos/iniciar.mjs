@@ -76,9 +76,25 @@ console.log(`postgres dedicado no ar em 127.0.0.1:${portaPg} (container foundry-
 const logFd = openSync(ARQ_LOG, 'a');
 const tsx = join(DIR_APP, 'node_modules', '.bin', 'tsx');
 if (!existsSync(tsx)) falhar(`tsx nao encontrado em ${tsx}; rode npm ci --prefix app`);
+// O processo do ensaio nao herda o ambiente da shell: chaves de LLM,
+// IMAP/SMTP, anchors ou tunel eventualmente presentes fora daqui nao podem
+// vazar para o percurso. PATH/HOME sao o minimo para localizar node e cache;
+// DOTENV_PATH aponta para um arquivo vazio porque este ensaio nao usa .env.
+const envBasico = Object.fromEntries(
+  ['PATH', 'HOME', 'LANG', 'LC_ALL', 'TZ']
+    .filter((k) => typeof process.env[k] === 'string' && process.env[k] !== '')
+    .map((k) => [k, process.env[k]]),
+);
+if (!envBasico.PATH) falhar('PATH ausente na shell; sem ele o tsx nao localiza o node');
+const envFilho = {
+  ...envBasico,
+  ...env,
+  DOTENV_PATH: '/dev/null',
+  DOTENV_QUIET: 'true',
+};
 const filho = spawn(tsx, ['server/index.ts'], {
   cwd: DIR_APP,
-  env: { ...process.env, ...env },
+  env: envFilho,
   detached: true,
   stdio: ['ignore', logFd, logFd],
 });
