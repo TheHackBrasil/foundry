@@ -550,6 +550,26 @@
         "specs/0025-stream-ui-tipados/",
         "specs/0028-evals-rastreabilidade/"
       ]
+    },
+    "demo-ui": {
+      "brief": "specs/0025-stream-ui-tipados/brief-demo-ui.md",
+      "paths": [
+        "app/web/src/components/PaginaMandatos.tsx",
+        "app/web/src/components/pagina-mandatos.css",
+        "app/web/src/components/PaginaMandatos.test.tsx",
+        "app/web/src/mandatoAutonomia.ts",
+        "app/web/src/mandatoAutonomia.test.ts",
+        "specs/0025-stream-ui-tipados/brief-demo-ui.md"
+      ]
+    },
+    "demo-ensaio": {
+      "brief": "specs/0028-evals-rastreabilidade/brief-demo-ensaio.md",
+      "paths": [
+        "app/harness/demo-mandatos/",
+        "scripts/demo-mandatos/",
+        "specs/0028-evals-rastreabilidade/brief-demo-ensaio.md",
+        "specs/0028-evals-rastreabilidade/evidencias-demo.md"
+      ]
     }
   }
 }
