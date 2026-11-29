@@ -85,7 +85,7 @@ describe('derivarCanaisDoCaso', () => {
     const wa = r.canais.find((c) => c.canal === 'whatsapp')!;
     expect(wa.disponivel).toBe(true);
     expect(wa.contato?.nome).toBe('Transportadora Fictícia');
-    expect(dicaDoCanal(wa, undefined, true)).toContain('contato na agenda');
+    expect(dicaDoCanal(wa, undefined, true)).toContain('contato cadastrado na agenda');
   });
 
   it('motivos da agenda bloqueiam como a regra do fluxo', () => {
@@ -188,12 +188,25 @@ describe('FaixaCanais', () => {
     [plano('whatsapp')],
   );
 
-  it('renderiza um chip por canal com dica acessível', () => {
-    const html = renderToStaticMarkup(createElement(FaixaCanais, { canais: base, derivada: true }));
+  it('chips são botões com motivo alcançável por teclado/toque, não só hover', () => {
+    const html = renderToStaticMarkup(createElement(FaixaCanais, { canais: base }));
     expect(html).toContain('Cobre a parte');
-    expect(html.match(/class="op-canal[ "]/g)?.length).toBe(3);
+    // Cada canal é um botão de detalhe (aria-expanded), não um span de tooltip.
+    expect(html.match(/<button[^>]*class="op-canal[ "]/g)?.length).toBe(3);
+    expect(html).toContain('aria-expanded="false"');
     expect(html).toContain('usado');
+    // O motivo sai no title (mouse) e fica um clique/toque de distância.
     expect(html).toContain('pediu para não ser contatado pela IA');
+  });
+
+  it('faixa derivada diz contatos da agenda e etiqueta "agenda", nunca disponibilidade', () => {
+    const html = renderToStaticMarkup(createElement(FaixaCanais, { canais: base, derivada: true }));
+    expect(html).toContain('Contatos da agenda');
+    expect(html).not.toContain('Cobre a parte');
+    // Canal livre derivado carrega a etiqueta de origem.
+    expect(html).toContain('>agenda<');
+    // Contato cadastrado é fato da agenda; "a política decide" é honesto.
+    expect(html).toContain('contato cadastrado na agenda');
   });
 
   it('marca 1º no canal preferido e avisa quando nada é usável', () => {
@@ -203,5 +216,9 @@ describe('FaixaCanais', () => {
     const vazio: CanaisDoCaso = derivarCanaisDoCaso(caso(), [], [], []);
     const htmlVazio = renderToStaticMarkup(createElement(FaixaCanais, { canais: vazio }));
     expect(htmlVazio).toContain('não tem canal usável');
+    // Na derivação a frase não promete escalada: só o fato da agenda.
+    const htmlVazioDeriv = renderToStaticMarkup(createElement(FaixaCanais, { canais: vazio, derivada: true }));
+    expect(htmlVazioDeriv).toContain('a agenda não tem contato usável');
+    expect(htmlVazioDeriv).not.toContain('escala direto');
   });
 });

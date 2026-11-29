@@ -138,7 +138,12 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
   const detalheSeq = useRef(0);
   const operadorSeq = useRef(0);
   const selRef = useRef<string | null>(null);
-  selRef.current = sel;
+  // Efeitos e callbacks leem o caso aberto pelo ref sem se re-inscrever a
+  // cada seleção; a sincronia espera o commit — escrever durante o render
+  // vazaria em renders descartados pelo React.
+  useEffect(() => {
+    selRef.current = sel;
+  });
 
   const recarregar = useCallback(async () => {
     const [rCasos, rMetricas, rCobrancas] = await Promise.allSettled([

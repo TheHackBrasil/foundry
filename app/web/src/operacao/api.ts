@@ -207,9 +207,12 @@ export interface ResumoOperador {
   declaracoesAutomaticas: number;
   coletasConcluidas: number;
   resolucoes: number;
+  // Custo ausente nunca vira zero: null quando nenhum evento trouxe custo;
+  // custoParcial marca mistura de eventos com e sem custo medido.
+  custoEstimadoBrl: number | null;
+  custoParcial: boolean;
   custoPorResolucaoBrl: number | null;
   escaladas: Array<{ casoId: string; pedidoId: string; motivo: string; ts: string }>;
-  custoEstimadoBrl: number;
   ultimasDecisoes: Array<{ casoId: string; acao: string; canal?: string; racional?: string; ts: string }>;
 }
 

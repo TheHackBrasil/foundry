@@ -11,13 +11,22 @@ import { propagar } from '../../../shared/rules.ts';
 import type { CasoLista } from './dominio.ts';
 import { mascararTelefone } from './operador.ts';
 
-// Mesma forma de resposta de GET /api/casos/:id/canais (frente de domínio).
+// Mesma forma de resposta de GET /api/casos/:id/canais (contrato publicado
+// em specs/0032.../contratos-integracao.md da frente de domínio).
 // usado/previsto são campos locais: o servidor nunca os envia — a tela os
 // lê da linha do tempo e dos planos, que já carrega.
+export type MotivoCanal =
+  | 'sem_canal'
+  | 'sem_contato'
+  | 'contato_seed'
+  | 'contato_documento'
+  | 'nao_contatar_ia'
+  | 'destino_nao_permitido';
+
 export interface CanalDoCaso {
   canal: string;
   disponivel: boolean;
-  motivo?: string;
+  motivo?: MotivoCanal;
   contato?: { nome: string; destino: string };
   usado?: boolean;
   previsto?: boolean;
@@ -61,8 +70,8 @@ const canalPrevisto = (planos: readonly PlanoContatoProjetado[], canal: string):
 // Recorte da regra do fluxo que a agenda sustenta sozinha: o que falta ao
 // cliente é 'sem_canal' (adaptador ausente) e 'destino_nao_permitido'
 // (allowlist), que só o servidor sabe — por isso a faixa derivada nunca diz
-// "disponível", diz "contato na agenda".
-function motivoDoContato(c: Contato | undefined): string | undefined {
+// "disponível", diz "contato cadastrado na agenda".
+function motivoDoContato(c: Contato | undefined): MotivoCanal | undefined {
   if (!c) return 'sem_contato';
   if (c.fonte === 'seed') return 'contato_seed';
   if (c.fonte === 'documento') return 'contato_documento';
@@ -132,7 +141,7 @@ export const ROTULO_CANAL: Record<string, string> = {
   portal: 'portal',
 };
 
-export const MOTIVO_CANAL: Record<string, string> = {
+export const MOTIVO_CANAL: Record<MotivoCanal, string> = {
   sem_canal: 'canal não configurado neste ambiente',
   sem_contato: 'sem contato na agenda',
   contato_seed: 'contato de exemplo — a política não usa',
@@ -143,13 +152,13 @@ export const MOTIVO_CANAL: Record<string, string> = {
 
 // Texto do chip: canal (com uso/plano quando a linha mostra), contato com
 // telefone mascarado ou o motivo do bloqueio. Na leitura derivada o texto
-// diz "contato na agenda": cadastro não é autorização de contato — a
+// diz "contato cadastrado": cadastro não é autorização de contato — a
 // política decide na hora. O canal preferido avisa que o operador começa
 // por ele (só chega quando a rota do servidor responde).
 export function dicaDoCanal(c: CanalDoCaso, preferido?: string, derivada = false): string {
   const rotulo = ROTULO_CANAL[c.canal] ?? c.canal;
   const nome = c.usado ? `${rotulo} usado` : c.previsto ? `${rotulo} previsto` : rotulo;
-  if (!c.disponivel) return `${nome} — ${MOTIVO_CANAL[c.motivo ?? ''] ?? 'indisponível'}`;
+  if (!c.disponivel) return `${nome} — ${c.motivo ? MOTIVO_CANAL[c.motivo] : 'indisponível'}`;
   const partes = [nome];
   if (c.contato) {
     const destino =
@@ -157,6 +166,6 @@ export function dicaDoCanal(c: CanalDoCaso, preferido?: string, derivada = false
     partes.push(`${c.contato.nome} · ${destino}`);
   }
   if (preferido === c.canal) partes.push('o operador começa por aqui');
-  else if (derivada) partes.push('contato na agenda — a política decide na hora');
+  else if (derivada) partes.push('contato cadastrado na agenda — a política decide na hora');
   return partes.join(' — ');
 }

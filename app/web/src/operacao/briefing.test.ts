@@ -19,9 +19,10 @@ const resumoBase = (extra: Partial<ResumoOperador> = {}): ResumoOperador => ({
   declaracoesAutomaticas: 0,
   coletasConcluidas: 0,
   resolucoes: 0,
+  custoEstimadoBrl: null,
+  custoParcial: false,
   custoPorResolucaoBrl: null,
   escaladas: [],
-  custoEstimadoBrl: 0,
   ultimasDecisoes: [],
   ...extra,
 });
@@ -91,6 +92,55 @@ describe('comporSlidesBriefing', () => {
       (s) => s.tipo === 'resolucao',
     );
     expect(com?.numeros?.[1]?.valor).toBe('R$ 0,50');
+  });
+
+  it('custo desconhecido sai indisponível; zero medido aparece; parcial é explicitado', () => {
+    // Contrato publicado: custoEstimadoBrl null quando nenhum evento trouxe
+    // custo; custoParcial marca mistura. Nada pode renderizar undefined/NaN.
+    const desconhecido = comporSlidesBriefing(resumoBase({ resolucoes: 1 })).find((s) => s.tipo === 'resolucao');
+    expect(desconhecido?.numeros?.[1]?.valor).toBe('—');
+    expect(desconhecido?.numeros?.[1]?.ajuda).toBe('custo do dia: indisponível');
+
+    const zeroMedido = comporSlidesBriefing(
+      resumoBase({ resolucoes: 2, custoEstimadoBrl: 0, custoParcial: false, custoPorResolucaoBrl: 0 }),
+    ).find((s) => s.tipo === 'resolucao');
+    // toLocaleString separa "R$" do valor com espaço não quebrável ( ).
+    expect(zeroMedido?.numeros?.[1]?.valor).toBe('R$ 0,00');
+    expect(zeroMedido?.numeros?.[1]?.ajuda).toBe('custo estimado do dia: R$ 0,00');
+
+    const parcial = comporSlidesBriefing(
+      resumoBase({ resolucoes: 2, custoEstimadoBrl: 2, custoParcial: true, custoPorResolucaoBrl: 1 }),
+    ).find((s) => s.tipo === 'resolucao');
+    expect(parcial?.numeros?.[1]?.ajuda).toBe('custo parcial do dia: R$ 2,00');
+
+    for (const r of [
+      resumoBase({ resolucoes: 1 }),
+      resumoBase({ resolucoes: 2, custoEstimadoBrl: 0, custoPorResolucaoBrl: 0 }),
+      resumoBase({ resolucoes: 2, custoEstimadoBrl: 2, custoParcial: true, custoPorResolucaoBrl: 1 }),
+    ]) {
+      expect(JSON.stringify(comporSlidesBriefing(r))).not.toMatch(/undefined|NaN/);
+    }
+  });
+
+  it('títulos e ajudas usam plural real, sem "(s)"', () => {
+    const r = resumoBase({
+      decisoes: 1,
+      casosAssumidos: 1,
+      ligacoes: 2,
+      ligacoesAtendidas: 1,
+      respostasLidas: 3,
+      declaracoesAutomaticas: 1,
+      resolucoes: 1,
+      escaladas: [{ casoId: 'p:1', pedidoId: 'p', motivo: 'politica', ts: '2026-11-28T14:00:00Z' }],
+    });
+    const slides = comporSlidesBriefing(r);
+    expect(slides.find((s) => s.tipo === 'atividade')?.titulo).toBe('1 decisão em 1 caso');
+    expect(slides.find((s) => s.tipo === 'fila')?.titulo).toBe('1 caso voltou para o analista');
+    expect(slides.find((s) => s.tipo === 'resolucao')?.titulo).toBe('1 caso resolvido');
+    const ajudas = slides.find((s) => s.tipo === 'atividade')?.numeros?.map((n) => n.ajuda ?? '') ?? [];
+    expect(ajudas).toContain('1 atendida');
+    expect(ajudas).toContain('1 gravada sem revisão');
+    expect(JSON.stringify(slides)).not.toContain('(s)');
   });
 });
 

@@ -36,6 +36,9 @@ export interface SlideBriefing {
 
 const FUSO = 'America/Sao_Paulo';
 
+// Mesmo helper local dos outros módulos (useTorre, mandato): sem "(s)".
+const plural = (n: number, um: string, varios: string): string => `${n} ${n === 1 ? um : varios}`;
+
 export const brl = (v: number): string => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 export const horaDe = (ts: string): string =>
   new Date(ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: FUSO });
@@ -65,12 +68,12 @@ function slideAtividade(r: ResumoOperador): SlideBriefing {
     {
       rotulo: 'ligações feitas',
       valor: String(r.ligacoes),
-      ajuda: `${r.ligacoesAtendidas} atendida(s)`,
+      ajuda: plural(r.ligacoesAtendidas, 'atendida', 'atendidas'),
     },
     {
       rotulo: 'respostas lidas',
       valor: String(r.respostasLidas),
-      ajuda: `${r.declaracoesAutomaticas} gravada(s) sem revisão`,
+      ajuda: plural(r.declaracoesAutomaticas, 'gravada sem revisão', 'gravadas sem revisão'),
     },
     { rotulo: 'coletas concluídas', valor: String(r.coletasConcluidas) },
   ].filter((n) => n.valor !== '0' || n.rotulo === 'decisões tomadas');
@@ -78,7 +81,7 @@ function slideAtividade(r: ResumoOperador): SlideBriefing {
     id: 'atividade',
     tipo: 'atividade',
     kicker: 'Enquanto você estava fora',
-    titulo: `${r.decisoes} decisão(ões) em ${r.casosAssumidos} caso(s)`,
+    titulo: `${plural(r.decisoes, 'decisão', 'decisões')} em ${plural(r.casosAssumidos, 'caso', 'casos')}`,
     numeros,
   };
 }
@@ -95,7 +98,7 @@ function slideFila(r: ResumoOperador): SlideBriefing {
     id: 'fila',
     tipo: 'fila',
     kicker: 'Precisa de você',
-    titulo: `${r.escaladas.length} caso(s) voltaram para o analista`,
+    titulo: `${plural(r.escaladas.length, 'caso voltou', 'casos voltaram')} para o analista`,
     texto: extra > 0 ? `e mais ${extra} na fila da Operação.` : undefined,
     linhas,
   };
@@ -117,22 +120,30 @@ function slideDecisoes(r: ResumoOperador): SlideBriefing {
   };
 }
 
-// Custo por resolução vem medido pelo servidor; desconhecido é '—', nunca
-// zero (A7). O estimado do dia é estimativa e sai rotulado.
+// O resumo conta resoluções, não prova ausência de intervenção: "casos
+// resolvidos" é o que o dado diz. Custo desconhecido sai "indisponível"
+// (nunca zero nem undefined); parcial sai rotulado; zero medido aparece
+// como zero porque foi medido.
+function custoDoDiaRotulo(r: ResumoOperador): string {
+  if (r.custoEstimadoBrl === null) return 'custo do dia: indisponível';
+  if (r.custoParcial) return `custo parcial do dia: ${brl(r.custoEstimadoBrl)}`;
+  return `custo estimado do dia: ${brl(r.custoEstimadoBrl)}`;
+}
+
 function slideResolucao(r: ResumoOperador): SlideBriefing {
   const numeros: NumeroBriefing[] = [
-    { rotulo: 'casos resolvidos sem pessoa', valor: String(r.resolucoes) },
+    { rotulo: 'casos resolvidos', valor: String(r.resolucoes) },
     {
       rotulo: 'custo por resolução',
       valor: r.custoPorResolucaoBrl === null ? '—' : brl(r.custoPorResolucaoBrl),
-      ajuda: `custo estimado do dia: ${brl(r.custoEstimadoBrl)}`,
+      ajuda: custoDoDiaRotulo(r),
     },
   ];
   return {
     id: 'resolucao',
     tipo: 'resolucao',
     kicker: 'O que fechou',
-    titulo: `${r.resolucoes} caso(s) resolvidos sozinho`,
+    titulo: plural(r.resolucoes, 'caso resolvido', 'casos resolvidos'),
     numeros,
   };
 }

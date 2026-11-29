@@ -463,7 +463,8 @@
 }
 
 /* Faixa de canais do caso (spec 0032): chips compactos com ícone; o
-   bloqueado sai em cinza e o tooltip/aria carrega o motivo. */
+   bloqueado sai em cinza. Cada chip é botão: abre a linha de detalhe com
+   o motivo — informação alcançável por teclado e toque, não só no hover. */
 .op-canais {
   display: flex;
   flex-wrap: wrap;
@@ -481,8 +482,14 @@
   font-weight: 600;
   color: var(--text);
   white-space: nowrap;
-  cursor: help;
+  cursor: pointer;
+  background: none;
+  border: 0;
+  padding: 0;
+  border-radius: 0.375rem;
 }
+.op-canal:hover { color: var(--primary); }
+.op-canal[aria-expanded='true'] { color: var(--primary); }
 .op-canal svg { width: 0.875rem; height: 0.875rem; flex: none; }
 .op-canal--off { color: var(--text2); opacity: 0.55; }
 .op-canal-nome { font-weight: 500; }
@@ -503,6 +510,12 @@
   border-radius: 999px;
   padding: 0 0.25rem;
   line-height: 1.5;
+}
+.op-canais-info {
+  flex-basis: 100%;
+  margin: 0;
+  padding: 0.25rem 0.375rem;
+  border-left: 2px solid var(--primary);
 }
 .op-canais-vazio { flex-basis: 100%; }
 

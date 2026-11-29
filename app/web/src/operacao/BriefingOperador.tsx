@@ -8,7 +8,7 @@
 import { useCallback, useMemo } from 'react';
 import type { Carga } from '../useTorre.ts';
 import type { ResumoOperador } from './api.ts';
-import { briefingTemConteudo, comporSlidesBriefing, dataLonga, haQuanto, type LinhaBriefing, type SlideBriefing } from './briefing.ts';
+import { briefingTemConteudo, comporSlidesBriefing, dataLonga, horaDe, type LinhaBriefing, type SlideBriefing } from './briefing.ts';
 import { StoryOverlay, type SlideHistoria } from '../components/StoryOverlay.tsx';
 
 const AVANCO_MS = 8000;
@@ -49,7 +49,8 @@ function CorpoSlide({ slide, agora, desde, aoAbrirCaso }: CorpoSlideProps) {
     <>
       <div className="bf-slide-cab">
         {slide.kicker && <p className="bf-kicker">{slide.kicker}</p>}
-        <p className="bf-atualizado">atualizado {haQuanto(desde, agora)}</p>
+        {/* desde é o início do período do resumo, não a hora da consulta. */}
+        <p className="bf-atualizado">desde {horaDe(desde)}</p>
       </div>
       <h2 className="bf-titulo" id="bf-titulo">
         {slide.titulo}
