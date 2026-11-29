@@ -729,3 +729,10 @@ escalou e a melhoria ficou no item 56). Duas falhas conhecidas fora do
 repo: confirmar na Retell os formatos de `call_analyzed` e
 `general_tools`, e credenciais de portais reais na Railway.
 WhatsApp segue fora por depender do app da Meta.
+
+## Sessão 28: landing da Forseti (29/11)
+
+D-070: `lp/` passa a usar a landing editorial do produto e oferece a
+página Sobre nós com o registro público da The Foundry. O Railway serve
+uma cópia estática em `/landing/` e o botão abre a aplicação já publicada
+na raiz. A fronteira e o roteiro de verificação estão na [spec 0023](specs/0023-landing-forseti/spec.md).

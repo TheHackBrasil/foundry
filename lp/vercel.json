@@ -1,0 +1,9 @@
+{
+  "redirects": [
+    {
+      "source": "/produto",
+      "destination": "https://forseti-production-fcb91f35.up.railway.app/",
+      "permanent": false
+    }
+  ]
+}
