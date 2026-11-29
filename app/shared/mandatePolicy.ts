@@ -17,10 +17,13 @@ export const MOTIVOS_DECISAO_MANDATO = [
   'pedido_fora_do_escopo',
   'caso_fora_do_escopo',
   'destinatario_fora_da_regra',
+  'combinacao_fora_do_escopo',
   'limite_efeitos',
   'limite_custo',
   'fora_da_janela',
   'ordem_invalida',
+  'kill_switch_global',
+  'kill_switch_workspace',
 ] as const;
 
 export type MotivoDecisaoMandato = (typeof MOTIVOS_DECISAO_MANDATO)[number];
@@ -52,6 +55,20 @@ export interface EntradaDecisaoMandato {
   uso: UsoMandato;
   ordem: OrdemEfeitoMandato;
   agoraMs: number;
+  // Kill switch lido na fronteira de decisao (RF5). Ausente na entrada pura
+  // significa desligado; o executor sempre preenche a partir do banco.
+  killSwitch?: { global: boolean; workspace: boolean };
+}
+
+// Custo estimado autoritativo por acao e canal, definido no servidor/politica
+// e nunca pelo cliente. O loopback e simulacao local, mas o custo simbolico
+// maior que zero e o que torna o teto de custo testavel de verdade.
+export const CUSTO_AUTORITATIVO_BRL: Readonly<Record<AcaoCobertaMandato, Readonly<Record<CanalAutorizadoMandato, number>>>> = {
+  solicitar_status: { email_loopback: 0.01 },
+};
+
+export function custoAutoritativoBrl(acao: AcaoCobertaMandato, canal: CanalAutorizadoMandato): number | null {
+  return CUSTO_AUTORITATIVO_BRL[acao]?.[canal] ?? null;
 }
 
 function centavos(v: number): number {
@@ -119,13 +136,26 @@ export function avaliarMandato(entrada: EntradaDecisaoMandato): DecisaoMandato {
   if (efetivo === 'expirado') bloqueio.push('mandato_expirado');
   if (efetivo === 'concluido') bloqueio.push('mandato_concluido');
 
+  if (entrada.killSwitch?.global) bloqueio.push('kill_switch_global');
+  if (entrada.killSwitch?.workspace) bloqueio.push('kill_switch_workspace');
+
   const inicia = Date.parse(definicao.vigencia.iniciaEm);
   if (efetivo === 'ativo' && agoraMs < inicia) espera.push('vigencia_nao_iniciada');
   if (!definicao.acoes.includes(ordem.acao)) ampliacao.push('acao_fora_do_mandato');
   if (!definicao.canais.includes(ordem.canal)) ampliacao.push('canal_fora_do_mandato');
-  if (!definicao.escopo.pedidos.includes(ordem.pedidoId)) ampliacao.push('pedido_fora_do_escopo');
-  if (!definicao.escopo.casos.includes(ordem.casoId)) ampliacao.push('caso_fora_do_escopo');
-  if (!definicao.escopo.destinatarios.includes(ordem.destinatario)) ampliacao.push('destinatario_fora_da_regra');
+  // Escopo fechado e a tupla exata aprovada em alvos, nao a pertinencia
+  // independente nos tres conjuntos: pedido do alvo 1 combinado com caso do
+  // alvo 2 nao foi autorizado e vira proposta de ampliacao com zero efeito.
+  const pedidoDeclarado = definicao.escopo.pedidos.includes(ordem.pedidoId);
+  const casoDeclarado = definicao.escopo.casos.includes(ordem.casoId);
+  const destinatarioDeclarado = definicao.escopo.destinatarios.includes(ordem.destinatario);
+  if (!pedidoDeclarado) ampliacao.push('pedido_fora_do_escopo');
+  if (!casoDeclarado) ampliacao.push('caso_fora_do_escopo');
+  if (!destinatarioDeclarado) ampliacao.push('destinatario_fora_da_regra');
+  const tuplaAprovada = definicao.escopo.alvos.some(
+    (a) => a.pedidoId === ordem.pedidoId && a.casoId === ordem.casoId && a.destinatario === ordem.destinatario,
+  );
+  if (pedidoDeclarado && casoDeclarado && destinatarioDeclarado && !tuplaAprovada) ampliacao.push('combinacao_fora_do_escopo');
 
   if (uso.efeitosReservadosOuIniciados >= definicao.limites.maxEfeitos) bloqueio.push('limite_efeitos');
   if (centavos(uso.custoReservadoBrl) + centavos(ordem.custoEstimadoBrl) > centavos(definicao.limites.tetoCustoBrl)) {
@@ -146,6 +176,7 @@ export function avaliarMandato(entrada: EntradaDecisaoMandato): DecisaoMandato {
         ...(ampliacao.includes('pedido_fora_do_escopo') ? { pedidoId: ordem.pedidoId } : {}),
         ...(ampliacao.includes('caso_fora_do_escopo') ? { casoId: ordem.casoId } : {}),
         ...(ampliacao.includes('destinatario_fora_da_regra') ? { destinatario: ordem.destinatario } : {}),
+        ...(ampliacao.includes('combinacao_fora_do_escopo') ? { alvo: { pedidoId: ordem.pedidoId, casoId: ordem.casoId, destinatario: ordem.destinatario } } : {}),
       },
     };
   }
@@ -162,15 +193,18 @@ export function avaliarMandato(entrada: EntradaDecisaoMandato): DecisaoMandato {
 // Replanejamento deterministico dentro do escopo: a lista aprovada de alvos
 // vira ordens na ordem declarada; o executor reexecuta esta funcao apos cada
 // recibo, entao evidencia nova pode mudar o que falta sem renovar mandato.
-export function planejarOrdensDoMandato(definicao: DefinicaoMandato, custoEstimadoBrl: number): OrdemEfeitoMandato[] {
+// O custo sai da tabela autoritativa da politica, nunca de parametro externo.
+export function planejarOrdensDoMandato(definicao: DefinicaoMandato): OrdemEfeitoMandato[] {
   if (!definicao.acoes.includes('solicitar_status') || !definicao.canais.includes('email_loopback')) return [];
+  const custo = custoAutoritativoBrl('solicitar_status', 'email_loopback');
+  if (custo === null) return [];
   return definicao.escopo.alvos.map((alvo) => ({
     acao: 'solicitar_status',
     canal: 'email_loopback',
     pedidoId: alvo.pedidoId,
     casoId: alvo.casoId,
     destinatario: alvo.destinatario,
-    custoEstimadoBrl,
+    custoEstimadoBrl: custo,
     tentativa: 1,
   }));
 }

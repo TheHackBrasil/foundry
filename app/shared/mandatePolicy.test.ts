@@ -72,7 +72,7 @@ describe('decisão determinística do mandato', () => {
   it('permite ordem coberta e planeja os dois passos aprovados', () => {
     const d = definicaoMandatoTeste();
     expect(avaliarMandato({ definicao: d, estado: 'ativo', uso, ordem: ordem(), agoraMs: agora }).tipo).toBe('permitir');
-    expect(planejarOrdensDoMandato(d, 0.01)).toHaveLength(2);
+    expect(planejarOrdensDoMandato(d)).toHaveLength(2);
   });
 
   it('propõe ampliação fora do escopo sem autorizar efeito', () => {
