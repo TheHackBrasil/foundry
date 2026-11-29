@@ -105,11 +105,19 @@ const cabecalhoUnico = (req: FastifyRequest, nome: string): string | undefined =
   return typeof v === 'string' ? v : undefined;
 };
 
+// O que o efeito por mensagem de whatsapp precisa das deps do webhook:
+// usado tambem pelo inbound do Baileys (spec 0025), sem segredo e sem
+// HTTP.
+export type DepsEfeitoWhatsapp = Pick<
+  DepsWebhookWhatsapp,
+  'store' | 'canal' | 'workspaces' | 'extrator' | 'hoje' | 'agora'
+>;
+
 // A agenda decide a workspace: cada candidata recebe a chamada e a via
 // responde se aquele numero e caso sao dela (remetente_desconhecido,
 // sem_caso_aberto e caso_ambiguo seguem para a proxima). A primeira que
 // grava fica com a mensagem.
-async function efeitoWhatsapp(deps: DepsWebhookWhatsapp, msg: MensagemWhatsapp): Promise<RespostaEfeitoEntrada> {
+export async function efeitoWhatsapp(deps: DepsEfeitoWhatsapp, msg: MensagemWhatsapp): Promise<RespostaEfeitoEntrada> {
   const remetente = normalizarTelefoneE164(`+${msg.de}`);
   if (!remetente) return { efeito: false, motivo: 'remetente_invalido' };
 
@@ -213,6 +221,16 @@ export async function registrarWebhookWhatsapp(app: FastifyInstance, deps: DepsW
   });
 }
 
+// Workspaces candidatas do whatsapp (META_WA_WORKSPACE, por virgula).
+// Compartilhada pelo webhook da Meta e pelo inbound do Baileys: a env
+// nomeia "quais workspaces a mensagem pode ser", nao o fornecedor.
+export function workspacesWhatsappDoEnv(env: Readonly<Record<string, string | undefined>>): string[] {
+  return (env['META_WA_WORKSPACE'] ?? '')
+    .split(',')
+    .map((w) => w.trim())
+    .filter(Boolean);
+}
+
 // Envs do webhook: o GET precisa do verify token, o POST do segredo do
 // app e das workspaces candidatas. Cada metade se guarda sozinha.
 export function webhookWhatsappDoEnv(env: Readonly<Record<string, string | undefined>>): {
@@ -222,10 +240,6 @@ export function webhookWhatsappDoEnv(env: Readonly<Record<string, string | undef
 } | null {
   const segredo = env['META_WA_APP_SECRET']?.trim() || null;
   const verifyToken = env['META_WA_VERIFY_TOKEN']?.trim() || null;
-  const workspaces = (env['META_WA_WORKSPACE'] ?? '')
-    .split(',')
-    .map((w) => w.trim())
-    .filter(Boolean);
   if (!segredo && !verifyToken) return null;
-  return { segredo, verifyToken, workspaces };
+  return { segredo, verifyToken, workspaces: workspacesWhatsappDoEnv(env) };
 }

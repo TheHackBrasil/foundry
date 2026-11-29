@@ -73,7 +73,7 @@ import {
   TIPOS_RESUMO,
 } from './resumo.js';
 import { criarRemetente, smtpConfigDoEnv } from './smtp.js';
-import { efeitoImediatoOperador, portaEvidenciasDoStore, portasDoServidor, portasWebhookDoStore, programarRetornoOperador } from './portas-operador.js';
+import { efeitoImediatoOperador, portaDedupeWebhookDoStore, portaEvidenciasDoStore, portasDoServidor, portasWebhookDoStore, programarRetornoOperador } from './portas-operador.js';
 import { registrarWebhooksEntrada } from './rotas-webhooks.js';
 import {
   aoFimDaLigacaoRetell,
@@ -84,7 +84,19 @@ import {
   sincronizarWebhookRetell,
 } from '../operador/canais/voz/retell.js';
 import { configWhatsappDoEnv, criarCanalWhatsappCloud } from '../operador/canais/whatsapp.js';
-import { registrarWebhookWhatsapp, webhookWhatsappDoEnv } from './rotas-webhook-whatsapp.js';
+import {
+  CHAVE_SESSAO_WA_BAILEYS,
+  configWhatsappBaileysDoEnv,
+  criarCanalWhatsappBaileys,
+  iniciarSocketBaileys,
+  type SocketBaileys,
+} from '../operador/canais/whatsapp-baileys.js';
+import {
+  efeitoWhatsapp,
+  registrarWebhookWhatsapp,
+  webhookWhatsappDoEnv,
+  workspacesWhatsappDoEnv,
+} from './rotas-webhook-whatsapp.js';
 import { lerRoteiroGuardado } from '../operador/roteiro.js';
 import { registrarRotaWebhook, tokensEntradaDoTexto } from '../operador/webhooks.js';
 import type { PortasFluxo } from '../operador/fluxo/caso.js';
@@ -873,7 +885,12 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
   // lido do banco antes de cada efeito, contadores do ledger, degrau de
   // e-mail sobre a cobranca da spec 0010 e eventos do fluxo no SSE.
   const retell = opts.operador ? null : configRetellDoEnv();
-  const whatsapp = opts.operador ? null : configWhatsappDoEnv();
+  // Spec 0025: WA_BAILEYS=1 seleciona o driver por sessao pareada e vence
+  // o da Meta quando os dois estao configurados; sem nenhum, sem_canal.
+  const whatsappBaileys = opts.operador ? null : configWhatsappBaileysDoEnv();
+  const whatsapp = opts.operador || whatsappBaileys ? null : configWhatsappDoEnv();
+  // O socket sobe depois do mapa de canais; o adaptador o le por getter.
+  let socketWhatsappBaileys: SocketBaileys | null = null;
   // Portas do fluxo guardadas para as tools do Assistente (spec 0021, RF8):
   // o efeito imediato usa exatamente as mesmas portas que o caso usa.
   let portasFluxoOperador: PortasFluxo | null = null;
@@ -956,6 +973,21 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
                       const bruto = await store.paraWorkspace(ws).evidencia(hash);
                       return bruto ? lerRoteiroGuardado(bruto) : null;
                     },
+                  }),
+                }
+              : {}),
+            // WhatsApp por sessao pareada (spec 0025): WA_BAILEYS=1; a
+            // mensageria fica nula ate o socket abrir e enviar lanca
+            // (incerto, o fluxo retenta) nesse intervalo.
+            ...(whatsappBaileys
+              ? {
+                  whatsapp: criarCanalWhatsappBaileys({
+                    destinosPermitidos: () => backoffice.destinos(),
+                    lerRoteiro: async (ws, hash) => {
+                      const bruto = await store.paraWorkspace(ws).evidencia(hash);
+                      return bruto ? lerRoteiroGuardado(bruto) : null;
+                    },
+                    mensageria: () => (socketWhatsappBaileys?.pronto() ? socketWhatsappBaileys.mensageria : null),
                   }),
                 }
               : {}),
@@ -1047,6 +1079,53 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
       workspaces: cfgWebhookWa.workspaces,
       ...(extratorEntrada ? { extrator: extratorEntrada } : {}),
       limiteEscrita,
+    });
+  }
+
+  // Spec 0025 (RF5 e RF6): o socket do WhatsApp pareado sobe aqui, com a
+  // sessao em operador_config (sobrevive redeploy) e as mensagens de
+  // texto entrando pelo mesmo efeito do webhook da Meta (dedupe no
+  // espaco 'whatsapp', ids distintos nao colidem). O pareamento sai por
+  // codigo de 8 caracteres (WA_BAILEYS_NUMERO) ou QR no log.
+  if (whatsappBaileys) {
+    const dedupeWa = portaDedupeWebhookDoStore(store);
+    const logBaileys = app.log.child({ modulo: 'whatsapp-baileys' });
+    logBaileys.level = 'warn';
+    socketWhatsappBaileys = await iniciarSocketBaileys({
+      config: whatsappBaileys,
+      sessao: {
+        ler: () => store.lerConfigOperador(CHAVE_SESSAO_WA_BAILEYS),
+        gravar: (v) => store.gravarConfigOperador(CHAVE_SESSAO_WA_BAILEYS, v),
+      },
+      aoMensagem: async (m) => {
+        let inedito: boolean;
+        try {
+          inedito = await dedupeWa.registrarSeInedito('whatsapp', m.id);
+        } catch (e) {
+          app.log.error({ err: e }, 'whatsapp baileys: dedupe falhou');
+          return;
+        }
+        if (!inedito) return;
+        try {
+          await efeitoWhatsapp(
+            {
+              store,
+              canal,
+              workspaces: workspacesWhatsappDoEnv(process.env),
+              ...(extratorEntrada ? { extrator: extratorEntrada } : {}),
+            },
+            { de: m.de, texto: m.texto, wamid: m.id },
+          );
+        } catch (e) {
+          await dedupeWa.esquecer?.('whatsapp', m.id).catch(() => {});
+          app.log.error({ err: e }, 'whatsapp baileys: falha interna no inbound');
+        }
+      },
+      log: (msg, extra) => app.log.info({ extra }, msg),
+      logger: logBaileys as never,
+    });
+    app.addHook('onClose', async () => {
+      socketWhatsappBaileys?.fechar();
     });
   }
 

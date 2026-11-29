@@ -755,3 +755,23 @@ whatsapp_transportadora, origem whatsapp). A workspace da mensagem se
 resolve pela agenda entre as candidatas de META_WA_WORKSPACE. Statuses
 de entrega e mídia ficam fora (respondem 200/202 sem efeito). Ficou
 registrado em [spec 0024](specs/0024-whatsapp-cloud-api/spec.md).
+
+D-072: o WhatsApp ganha um segundo motor por env: `WA_BAILEYS=1` sobe
+uma sessão pareada pelo protocolo do WhatsApp Web
+(`@whiskeysockets/baileys`), porque a conta de teste da Meta veio
+travada com BUSINESS_VERIFICATION_NEEDED (erro 131031, verificação de
+empresa exigida até para o número de teste) e o usuário não tem chip
+secundário nem eSIM. O adaptador repete as fronteiras da 0024 (política,
+roteiro aprovado, mesmo textoWhatsapp) e troca só o transporte: texto
+livre a qualquer destinatário, sem janela nem template. A sessão
+(creds + keys do Signal, serializadas com BufferJSON) vive em
+operador_config e sobrevive ao redeploy da Railway; o pareamento sai
+por código de 8 caracteres (WA_BAILEYS_NUMERO) ou QR no log, e o
+`loggedOut` limpa a linha e pede pareamento novo. O inbound chega pelo
+próprio socket (`messages.upsert`), passa pelo mesmo
+`efeitoRespostaFone`/dedupe da via whatsapp e sabe distinguir o eco do
+próprio envio da resposta na conversa consigo mesmo (número pareado =
+destinatário). Declarado na spec e no .env.example: protocolo não
+oficial, número sujeito a ban, dedicar um número; quando a verificação
+da Meta aprovar, o degrau volta à 0024 sem mexer no fluxo. Registrado em
+[spec 0025](specs/0025-whatsapp-baileys/spec.md).
