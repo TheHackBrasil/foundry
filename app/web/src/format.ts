@@ -23,6 +23,7 @@ const ROTULO_FONTE = new Map<string, string>(
     whatsapp_transportadora: 'Resposta da transportadora por WhatsApp',
     ligacao_transportadora: 'Ligação com a transportadora',
     portal_transportadora: 'Portal da transportadora',
+    sms_transportadora: 'Resposta da transportadora por SMS',
   } satisfies Record<FonteDocumento, string>),
 );
 

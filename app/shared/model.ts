@@ -22,7 +22,8 @@ export type FonteDocumento =
   | 'email_transportadora'
   | 'whatsapp_transportadora'
   | 'ligacao_transportadora'
-  | 'portal_transportadora';
+  | 'portal_transportadora'
+  | 'sms_transportadora';
 
 export type TipoEvento =
   | 'nfe'
@@ -115,6 +116,7 @@ export const FONTES_DOCUMENTO = [
   'whatsapp_transportadora',
   'ligacao_transportadora',
   'portal_transportadora',
+  'sms_transportadora',
 ] as const satisfies readonly FonteDocumento[];
 
 // Campos que a camada vigia entre fontes (RF10). Ausente = a fonte nao declara.
