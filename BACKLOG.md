@@ -214,3 +214,8 @@ de observabilidade externa para executar os critérios acima.
 - Um item `doing` por vez; `blocked` sempre com o desbloqueio nomeado.
 - Reordenação é edição livre; remoção de item pede motivo no commit.
 - Nada aqui vira trabalho sem spec quando a mudança for não-trivial.
+
+## Integração seletiva sobre a base Devin (2026-11-29)
+
+- [ ] Executar [spec 0032](specs/0032-integracao-seletiva-gui/spec.md): consolidar as entregas locais e incorporar contribuições úteis do Gui, com inventário de proveniência, mandatos preservados e aceite integrado.
+- [ ] Registrar os canais e efeitos adiados com suas dependências de executor e privacidade; não ativar caminhos paralelos de autorização.
