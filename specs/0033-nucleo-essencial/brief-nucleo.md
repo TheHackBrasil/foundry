@@ -21,3 +21,4 @@ Paths registrados em `speckit/frentes.json`. Substituir o índice wiki por lista
 - `node scripts/prose-evals.mjs`: 0 duras, 14 leves (todas preexistentes fora do escopo), exit 0.
 - `node scripts/frente-check.mjs`: exit 0; `git diff --check`: limpo.
 - Diff da frente: 12 arquivos modificados mais 3 novos (`navegacao.ts`, `navegacao.test.ts`, `PedidoLista.test.tsx`), saldo de -1259 linhas.
+- 2026-11-29 (integração): o browser reprovou o grupo auxiliar porque `.rail-nav-aux-itens` com `display: grid` vencia o comportamento nativo de `hidden` e deixava os três links visíveis mesmo fechados. Correção local em `menuwiki.css` com regra explícita `.rail-nav-aux-itens[hidden] { display: none; }`; nova medida de browser virou oráculo final da integração.

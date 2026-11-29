@@ -134,6 +134,12 @@
   padding-inline-start: 0.625rem;
 }
 
+/* display:grid acima ganharia do comportamento nativo de hidden e deixaria
+   os auxiliares visiveis mesmo fechados (falha medida no browser). */
+.rail-nav-aux-itens[hidden] {
+  display: none;
+}
+
 /* Toque: alvos de 44px como os demais controles do shell. */
 @media (max-width: 640px), (pointer: coarse) {
   .rail-nav-aux-btn,
