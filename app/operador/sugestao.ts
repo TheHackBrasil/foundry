@@ -27,7 +27,7 @@ export type TipoSugestaoPolitica = keyof AjustePolitica; // 'canalInicial' | 'ja
 
 export interface SugestaoPolitica {
   id: string;
-  transportadora: string; // chave estavel do mapa de memorias (transp:<id> | contato:<id> | sem_vinculo)
+  transportadora: string; // chave estavel do mapa de memorias (transp:<id> | contato:<id>)
   tipo: TipoSugestaoPolitica;
   ajuste: AjustePolitica;
   texto: string; // pt-BR, cita a evidencia que gerou a sugestao
@@ -152,9 +152,18 @@ function textoJanela(transportadora: string, faixa: FaixaHorario, respostas: num
   return `${transportadora}: ${respostas} de ${total} ${total === 1 ? 'resposta chegou' : 'respostas chegaram'} ${j.periodo}. Sugerida a janela "${j.nome}".`;
 }
 
+// So identidade comprovada gera sugestao: transp:<id> e contato:<id> ligam a
+// preferencia a uma transportadora ou a um contato da agenda. pedido:<id> e
+// o antigo sem_vinculo ficam so como memoria — o grupo nao identifica uma
+// contraparte, entao nenhum ajuste compartilhado sai dele.
+function ehIdentidadeSugerida(chave: string): boolean {
+  return chave.startsWith('transp:') || chave.startsWith('contato:');
+}
+
 function entradas(memorias: MemoriasPorTransportadora): Array<[string, MemoriaSemantica]> {
-  const lista: Array<[string, MemoriaSemantica]> =
-    memorias instanceof Map ? [...memorias.entries()] : Object.entries(memorias);
+  const lista: Array<[string, MemoriaSemantica]> = (
+    memorias instanceof Map ? [...memorias.entries()] : Object.entries(memorias)
+  ).filter(([chave]) => ehIdentidadeSugerida(chave));
   // Ordem deterministica da saida: por chave da transportadora.
   return lista.sort(([a], [b]) => a.localeCompare(b));
 }
