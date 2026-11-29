@@ -1,4 +1,4 @@
-# Rollback — lote versoes parciais + SEO + import overrides (29/11/2026)
+# Rollback - lote versoes parciais + SEO + import overrides (29/11/2026)
 
 ## Conteudo do lote
 - 9b2d9d8 fix: preserva correcoes manuais do sobre nos no import via lista de overrides
