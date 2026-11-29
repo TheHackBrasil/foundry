@@ -12,8 +12,8 @@
   <meta property="og:image" content="https://forseti-production-fcb91f35.up.railway.app/landing/assets/og.png">
   <link rel="canonical" href="https://forseti-production-fcb91f35.up.railway.app/landing/">
   <title>Forseti — Visibilidade e Coordenação de Entregas B2B</title>
-  <link rel="icon" type="image/svg+xml" href="assets/forseti-logo-petroleo.svg">
-  <link rel="preload" href="assets/manrope.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="icon" type="image/svg+xml" href="https://forseti-production-fcb91f35.up.railway.app/landing/assets/forseti-logo-petroleo.svg">
+  <link rel="preload" href="https://forseti-production-fcb91f35.up.railway.app/landing/assets/manrope.ttf" as="font" type="font/ttf" crossorigin>
   <style>
 /* OD-LAYOUT-PRIMITIVES v1 — structure only: display, flex/grid, overflow, wrapping, ratio, geometry.
    Put this @layer first; product CSS outside the layer wins ordinary layout rules.
@@ -76,17 +76,17 @@
 :root [hidden]:where(:not([hidden="until-found" i])) { display: none; }
 /* /OD-LAYOUT-PRIMITIVES v1 */
   </style>
-  <link rel="stylesheet" href="styles.css?v=forseti-2026-11-29-mobile-fold-1">
-  <link rel="stylesheet" href="gargalo.css?v=templo-10">
-  <link rel="stylesheet" href="renaissance-signals.css?v=papel-forseti-2">
-  <link rel="stylesheet" href="signal-scroll.css?v=clear-2">
-  <link rel="stylesheet" href="reconciliacao.css?v=papel-forseti-2">
-  <script src="script.js?v=forseti-2026-11-29" defer></script>
-  <script src="gargalo.js?v=templo-3" defer></script>
-  <script src="assets/forseti-stickers.js?v=truck-2" defer></script>
-  <script src="signal-scroll.js?v=clear-2" defer></script>
-  <script src="hero-init.js" defer></script>
-  <link rel="stylesheet" href="assets/scrollcraft.css">
+  <link rel="stylesheet" href="https://forseti-production-fcb91f35.up.railway.app/landing/styles.css?v=forseti-2026-11-29-mobile-fold-1">
+  <link rel="stylesheet" href="https://forseti-production-fcb91f35.up.railway.app/landing/gargalo.css?v=templo-10">
+  <link rel="stylesheet" href="https://forseti-production-fcb91f35.up.railway.app/landing/renaissance-signals.css?v=papel-forseti-2">
+  <link rel="stylesheet" href="https://forseti-production-fcb91f35.up.railway.app/landing/signal-scroll.css?v=clear-2">
+  <link rel="stylesheet" href="https://forseti-production-fcb91f35.up.railway.app/landing/reconciliacao.css?v=papel-forseti-2">
+  <script src="https://forseti-production-fcb91f35.up.railway.app/landing/script.js?v=forseti-2026-11-29" defer></script>
+  <script src="https://forseti-production-fcb91f35.up.railway.app/landing/gargalo.js?v=templo-3" defer></script>
+  <script src="https://forseti-production-fcb91f35.up.railway.app/landing/assets/forseti-stickers.js?v=truck-2" defer></script>
+  <script src="https://forseti-production-fcb91f35.up.railway.app/landing/signal-scroll.js?v=clear-2" defer></script>
+  <script src="https://forseti-production-fcb91f35.up.railway.app/landing/hero-init.js" defer></script>
+  <link rel="stylesheet" href="https://forseti-production-fcb91f35.up.railway.app/landing/assets/scrollcraft.css">
 </head>
 <body id="inicio">
   <svg xmlns="http://www.w3.org/2000/svg" class="symbol-bank" aria-hidden="true" width="0" height="0">
@@ -101,7 +101,7 @@
 
   <header class="site-header">
     <div class="shell header-inner">
-      <a class="brand" href="#inicio" aria-label="Forseti, início"><img src="assets/forseti-logo-petroleo.svg" width="1460" height="356" alt="Forseti"></a>
+      <a class="brand" href="#inicio" aria-label="Forseti, início"><img src="https://forseti-production-fcb91f35.up.railway.app/landing/assets/forseti-logo-petroleo.svg" width="1460" height="356" alt="Forseti"></a>
       <button id="menu-toggle" class="menu-toggle" type="button" aria-controls="navegacao" aria-expanded="false" hidden>
         <svg class="od-icon" aria-hidden="true"><use href="#i-menu"/></svg><span>Menu</span>
       </button>
@@ -111,7 +111,7 @@
         <a href="#como-funciona">Como funciona</a>
         <a href="#caso">Caso prático</a>
         <a href="#para-quem">Na sua operação</a>
-        <a href="sobre-nos/">Sobre nós</a>
+        <a href="https://forseti-production-fcb91f35.up.railway.app/landing/sobre-nos/">Sobre nós</a>
       </nav>
       <a class="button button-compact header-cta" href="__PRODUCT_URL__" aria-label="Abrir a Forseti"><span class="header-cta-full">Abrir a Forseti</span><span class="header-cta-short">Abrir</span> <svg class="od-icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
     </div>
@@ -122,8 +122,8 @@
     <section class="hero" aria-labelledby="hero-title">
       <div class="hero-stage">
         <picture class="hero-sky" aria-hidden="true">
-          <source media="(orientation: portrait)" srcset="assets/hero-ceu-retrato.webp">
-          <img src="assets/hero-ceu-paisagem.webp" alt="" fetchpriority="high" width="1672" height="941">
+          <source media="(orientation: portrait)" srcset="https://forseti-production-fcb91f35.up.railway.app/landing/assets/hero-ceu-retrato.webp">
+          <img src="https://forseti-production-fcb91f35.up.railway.app/landing/assets/hero-ceu-paisagem.webp" alt="" fetchpriority="high" width="1672" height="941">
         </picture>
         <div class="hero-layout shell">
           <div class="hero-copy">
@@ -143,7 +143,7 @@
             <canvas id="logistics-canvas" class="logistics-canvas" role="img"
                     aria-label="Três maquetes isométricas ligadas por um raio em órbita. No centro, duas empilhadeiras circulam no galpão em corte."
                     hidden></canvas>
-            <img class="hero-fallback" src="assets/hero-logistica-estatica.webp" alt="Três maquetes ligam a fábrica, o armazém e a estrada" width="660" height="590" decoding="async">
+            <img class="hero-fallback" src="https://forseti-production-fcb91f35.up.railway.app/landing/assets/hero-logistica-estatica.webp" alt="Três maquetes ligam a fábrica, o armazém e a estrada" width="660" height="590" decoding="async">
           </div>
         </div>
         <div class="hero-clouds" aria-hidden="true"></div>
@@ -153,12 +153,12 @@
     <section class="connection" aria-labelledby="connection-title">
       <div class="connection-stage">
         <div class="connection-heading"><p class="connection-kicker">PESSOAS + INTELIGÊNCIA</p><h2 id="connection-title">A tecnologia aproxima.<br><em>Você decide.</em></h2><p>A Forseti reúne as informações da sua operação para sua equipe agir com mais clareza.</p></div>
-        <div class="connection-hands" aria-hidden="true"><img class="connection-hand human" src="assets/maos-conexao.webp" alt=""><img class="connection-hand robot" src="assets/maos-conexao.webp" alt=""><span class="connection-glow"></span></div>
+        <div class="connection-hands" aria-hidden="true"><img class="connection-hand human" src="https://forseti-production-fcb91f35.up.railway.app/landing/assets/maos-conexao.webp" alt=""><img class="connection-hand robot" src="https://forseti-production-fcb91f35.up.railway.app/landing/assets/maos-conexao.webp" alt=""><span class="connection-glow"></span></div>
         <div class="connection-reveal">
           <p class="connection-kicker">SUA OPERAÇÃO EM UM SÓ LUGAR</p>
           <h3>Visibilidade para agir no momento certo.</h3>
           <div class="connection-screen">
-            <img src="assets/produto-torre-atual.webp?v=krona-2026-11-29b" alt="Torre operacional da Forseti com o pedido de demonstração da Krona Eletrônicos, quatro divergências entre documentos, tarefas por parceiro e mapa de impacto causal" width="1435" height="956" loading="lazy" decoding="async">
+            <img src="https://forseti-production-fcb91f35.up.railway.app/landing/assets/produto-torre-atual.webp?v=krona-2026-11-29b" alt="Torre operacional da Forseti com o pedido de demonstração da Krona Eletrônicos, quatro divergências entre documentos, tarefas por parceiro e mapa de impacto causal" width="1435" height="956" loading="lazy" decoding="async">
           </div>
           <p class="connection-source">Captura da base pública de demonstração. Empresas, contatos e valores são fictícios.</p>
           <a class="button" href="__PRODUCT_URL__">Abrir a Forseti <svg class="od-icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
@@ -225,7 +225,7 @@
               <div class="dispatch-composer"><span class="dispatch-draft">Mensagem</span><span class="dispatch-send" aria-hidden="true">➤</span></div>
               <span class="dispatch-home" aria-hidden="true"></span>
             </div>
-            <img class="dispatch-touch" src="assets/chat-touch.webp" width="900" height="675" alt="" aria-hidden="true">
+            <img class="dispatch-touch" src="https://forseti-production-fcb91f35.up.railway.app/landing/assets/chat-touch.webp" width="900" height="675" alt="" aria-hidden="true">
             <span class="dispatch-touch-ring" aria-hidden="true"></span>
           </div>
           <button class="dispatch-pause" type="button" aria-label="Pausar conversa"><span class="dispatch-play-icon" aria-hidden="true"></span><span data-pause-label>Pausar conversa</span></button>
@@ -378,7 +378,7 @@
         </header>
 
         <figure class="rec-product" data-sc-cue="0.80 1 0.2 0.02">
-          <img src="assets/produto-torre-krona.webp" alt="Captura real da torre Forseti: pedido da Krona Eletrônicos com entrega atrasada, divergências sinalizadas em lavanda e quinze tarefas distribuídas por setor" loading="lazy">
+          <img src="https://forseti-production-fcb91f35.up.railway.app/landing/assets/produto-torre-krona.webp" alt="Captura real da torre Forseti: pedido da Krona Eletrônicos com entrega atrasada, divergências sinalizadas em lavanda e quinze tarefas distribuídas por setor" loading="lazy">
           <figcaption class="mono">TORRE FORSETI · CAPTURA REAL DA DEMONSTRAÇÃO PÚBLICA</figcaption>
         </figure>
       </div>
@@ -595,13 +595,13 @@
 
   <footer class="site-footer">
     <div class="shell footer-inner">
-      <div><a class="brand" href="#inicio" aria-label="Forseti, início"><img src="assets/forseti-logo-claro.svg" width="1460" height="356" alt="Forseti"></a><p>Visibilidade centralizada e coordenação de entregas B2B.</p><p class="footer-note">Cenários e dados operacionais nesta página são demonstrativos.</p></div>
-      <div class="footer-links"><a href="#caso">Caso prático</a><a href="sobre-nos/">Sobre nós</a><a href="#contato">Contato</a><a href="#inicio">Voltar ao topo <svg class="od-icon" aria-hidden="true"><use href="#i-up"/></svg></a></div>
+      <div><a class="brand" href="#inicio" aria-label="Forseti, início"><img src="https://forseti-production-fcb91f35.up.railway.app/landing/assets/forseti-logo-claro.svg" width="1460" height="356" alt="Forseti"></a><p>Visibilidade centralizada e coordenação de entregas B2B.</p><p class="footer-note">Cenários e dados operacionais nesta página são demonstrativos.</p></div>
+      <div class="footer-links"><a href="#caso">Caso prático</a><a href="https://forseti-production-fcb91f35.up.railway.app/landing/sobre-nos/">Sobre nós</a><a href="#contato">Contato</a><a href="#inicio">Voltar ao topo <svg class="od-icon" aria-hidden="true"><use href="#i-up"/></svg></a></div>
       <small class="mono">© 2026 FORSETI · Todos os direitos reservados</small>
     </div>
   </footer>
-<script src="connection.js?v=conexao-2" defer></script>
-  <script src="assets/scrollcraft.js"></script>
+<script src="https://forseti-production-fcb91f35.up.railway.app/landing/connection.js?v=conexao-2" defer></script>
+  <script src="https://forseti-production-fcb91f35.up.railway.app/landing/assets/scrollcraft.js"></script>
   <script>
     document.addEventListener("DOMContentLoaded", function() {
       if (window.ScrollCraft && typeof window.ScrollCraft.mount === "function") {
