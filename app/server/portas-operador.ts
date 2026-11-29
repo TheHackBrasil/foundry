@@ -14,6 +14,7 @@ import {
   type EstadoKillSwitch,
 } from '../operador/politica.js';
 import type { EstadoCasoFluxo, PortasFluxo } from '../operador/fluxo/caso.js';
+import { chaveTransportadoraDoPedido } from '../operador/memoria.js';
 import type { CasoLidoMcp, EscopoTokenMcp, PortaMcp } from '../operador/mcp.js';
 import type { PortaDedupeWebhook, PortaTentativasWebhook, PortasWebhook, WebhookAceito } from '../operador/webhooks.js';
 import type { PortaEvidencias, RegistroEvidencia } from '../operador/evidencia.js';
@@ -309,6 +310,16 @@ export function portasDoServidor(o: OpcoesPortasServidor): PortasFluxo {
     async nomeEmpresa(workspace, pedidoId) {
       const proj = projetar(await o.raiz.paraWorkspace(workspace).eventosDoPedido(pedidoId));
       return proj.pedido?.emitente.nome ?? null;
+    },
+    // Preferencias aprovadas do proprio workspace (spec 0032): a sugestao
+    // decidida em operador_workspace_config. Sem linha, nenhum bonus.
+    async preferenciasTransportadora(workspace) {
+      const v = await o.raiz.paraWorkspace(workspace).lerConfigWorkspace('preferencias_transportadora');
+      return v && typeof v === 'object' ? (v as Record<string, { canalInicial?: string; janelaPreferida?: string }>) : null;
+    },
+    async chaveTransportadora(workspace, pedidoId) {
+      const eventos = await o.raiz.paraWorkspace(workspace).eventosDoPedido(pedidoId);
+      return chaveTransportadoraDoPedido(eventos, pedidoId);
     },
     agora,
   };

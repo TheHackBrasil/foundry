@@ -149,6 +149,13 @@ export interface PortasFluxo {
   guardarEvidencia(workspace: string, hash: string, tipo: string, conteudo: Buffer): Promise<void>;
   // Nome da empresa contratante dito no roteiro; null usa o padrao.
   nomeEmpresa?(workspace: string, pedidoId: string): Promise<string | null>;
+  // Preferencias aprovadas por workspace (spec 0032, RF2): mapa por chave
+  // de transportadora (transp:<id>, contato:<id>, sem_vinculo, '*' para
+  // todas). So reordena a escada dentro dos canais autorizados; nunca cria
+  // canal nem destino.
+  preferenciasTransportadora?(workspace: string): Promise<Record<string, { canalInicial?: string; janelaPreferida?: string }> | null>;
+  // Chave estavel da transportadora do pedido (mesma regra da memoria).
+  chaveTransportadora?(workspace: string, pedidoId: string): Promise<string | null>;
   agora(): number;
 }
 
@@ -255,6 +262,19 @@ export const TOPICO_ACORDAR = 'acordar';
 export const TOPICO_APROVACAO = 'aprovacao';
 const ESPERA_LONGA_S = 3600;
 export const NOME_FLUXO_CASO = 'fluxoCaso';
+
+// Spec 0032, RF6 (origem Gui): falha da rede telefonica nao e recusa da
+// transportadora. No primeiro motivo dessa familia o fluxo espera
+// ESPERA_RELIGAR_MIN registrados e tenta o mesmo degrau uma vez; a segunda
+// falha segue a escada normal. So vale no degrau ligacao.
+export const ESPERA_RELIGAR_MIN = 5;
+const FALHAS_REDE_LIGACAO = ['invalid_destination', 'dial_failed', 'dial_busy', 'dial_no_answer', 'sip_routing_error'];
+
+export function falhaDeRede(motivo: string): boolean {
+  return (
+    FALHAS_REDE_LIGACAO.includes(motivo) || motivo.startsWith('telephony_provider_') || motivo.startsWith('error_')
+  );
+}
 
 // --- Fluxo ------------------------------------------------------------------
 
@@ -526,9 +546,32 @@ export function registrarFluxoCaso(portas: PortasFluxo): FluxoCaso {
       }
     };
 
-    let degrau: DegrauEscada = inicial.degrau;
+    // Bonus da preferencia aprovada (spec 0032, RF2; origem Gui): o canal
+    // inicial preferido da transportadora ganha a primeira tentativa, e ao
+    // sair dele a escada volta ao degrau normal — e bonus, nao reordenacao:
+    // os canais anteriores da ordem nunca sao pulados. So vale se o canal
+    // ja esta autorizado (canaisDisponiveis); preferencia nao cria canal.
+    const preferida = await DBOS.runStep(
+      async (): Promise<CanalEscada | null> => {
+        if (!portas.preferenciasTransportadora || !portas.chaveTransportadora) return null;
+        const [prefs, chaveT] = await Promise.all([
+          portas.preferenciasTransportadora(entrada.workspace),
+          portas.chaveTransportadora(entrada.workspace, entrada.pedidoId),
+        ]);
+        const pref = (chaveT !== null && prefs?.[chaveT]) || prefs?.['*'];
+        const canal = pref?.canalInicial;
+        return canal !== undefined && (canais.canaisDisponiveis as readonly string[]).includes(canal) ? (canal as CanalEscada) : null;
+      },
+      { name: 'preferenciaTransportadora' },
+    );
+    const bonus = preferida !== null && preferida !== inicial.degrau ? preferida : null;
+
+    let degrau: DegrauEscada = bonus ?? inicial.degrau;
     let motivoDegrau = entrada.gatilho === 'acionar_operador' ? 'divergencia' : 'pendencia';
     const tentativas: Partial<Record<CanalEscada, number>> = {};
+    // Retentativas por falha de rede no degrau ligacao (spec 0032): no
+    // maximo uma por fluxo, registrada em operador_decidiu.
+    let religaresFeitos = 0;
     for (;;) {
       if (degrau === 'analista') return encerrar('analista', 'escada_esgotada');
       const canal: CanalEscada = degrau;
@@ -571,6 +614,29 @@ export function registrarFluxoCaso(portas: PortasFluxo): FluxoCaso {
         await registrar('falhou', entrada, [
           { tipo: 'contato_falhou', payload: { fluxoId, casoId: entrada.casoId, chave: r.chave, canal, motivo: r.motivo } },
         ]);
+        // Falha da rede telefonica (spec 0032, RF6): espera registrada de 5
+        // minutos e uma nova tentativa no mesmo degrau; a segunda falha de
+        // rede segue a escada como qualquer outra.
+        if (canal === 'ligacao' && falhaDeRede(r.motivo) && religaresFeitos < 1) {
+          religaresFeitos += 1;
+          await registrar('decidirReligar', entrada, [
+            {
+              tipo: 'operador_decidiu',
+              payload: {
+                fluxoId,
+                casoId: entrada.casoId,
+                acao: 'aguardar',
+                motivo: 'espera_religar',
+                minutos: ESPERA_RELIGAR_MIN,
+                canal,
+                resultado: r.motivo,
+              },
+            },
+          ]);
+          // O acordar so antecipa a espera: ao voltar, o degrau retenta.
+          await DBOS.recv<unknown>(TOPICO_ACORDAR, { timeoutSeconds: ESPERA_RELIGAR_MIN * 60 });
+          continue;
+        }
         // Sem retry no mesmo degrau: falha definitiva conta como prazo vencido.
         const passo = proximoPasso(
           { ...canais, degrau: canal, decorridoMs: Number.POSITIVE_INFINITY, declaracao: 'nenhuma', optout: false, casoFechado: false },
@@ -578,7 +644,9 @@ export function registrarFluxoCaso(portas: PortasFluxo): FluxoCaso {
         );
         if (passo.acao !== 'subir') return encerrar('analista', 'contato_falhou');
         await escalar(canal, passo.para, 'contato_falhou', passo.pulos);
-        degrau = passo.para;
+        // Saindo do bonus da preferencia, a escada volta ao inicio normal:
+        // os degraus anteriores ao bonus nunca sao pulados.
+        degrau = bonus !== null && canal === bonus ? inicial.degrau : passo.para;
         motivoDegrau = 'contato_falhou';
         continue;
       }
@@ -635,7 +703,8 @@ export function registrarFluxoCaso(portas: PortasFluxo): FluxoCaso {
             );
           }
           await escalar(canal, passo.para, passo.motivo, passo.pulos);
-          degrau = passo.para;
+          // Saindo do bonus da preferencia, a escada volta ao inicio normal.
+          degrau = bonus !== null && canal === bonus ? inicial.degrau : passo.para;
           motivoDegrau = passo.motivo;
           break;
         }
