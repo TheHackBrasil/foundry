@@ -75,7 +75,7 @@ Rotas em `app/server/mandateRoutes.ts`:
 - `GET /api/autonomia/mandatos/:id`: detalhe com escopo, vigência, consumo, decisões, intenções, recibos, transições e capturas.
 - `POST /api/autonomia/mandatos/:id/aprovar`: exige credencial de aprovador e versão exata.
 - `POST /api/autonomia/mandatos/:id/pausar`, `retomar` e `revogar`: mesma capacidade e versão exata.
-- `POST /api/autonomia/mandatos/:id/ordens`: submete ordem tipada à decisão, usado em teste e auditoria.
+- `POST /api/autonomia/mandatos/:id/ordens`: submete ordem tipada à decisão, usado em teste e auditoria. A fronteira de modo da aprovação vale igualmente aqui: sem líder durável e sem `MANDATOS_FALLBACK_LOCAL=1`, a rota recusa com HTTP 503 e motivo `sem_executor` antes de qualquer intenção, com zero efeito; réplica não líder nunca executa por este caminho.
 - `POST /api/autonomia/operacoes/:operacaoId/reconciliar`: reconciliação consultiva.
 
 O cookie identifica workspace. Ele não basta para aprovar. Aprovar, pausar, retomar e revogar exigem `OPERADOR_APROVADOR_TOKEN` por Bearer sempre, em qualquer modo, inclusive demonstração local: a chave `aprovacao_aberta` do backoffice vale apenas para os planos antigos do operador e não se aplica a mandatos. O ator registrado é `aprovador`; a execução automática registra `executor_mandato`.
