@@ -313,7 +313,7 @@ describe('spec 0010: resposta vira claim verificavel', () => {
   });
 
   it('resposta com DKIM valido e confianca alta vira claim status_declarado', async () => {
-    const raw = await assinarDkim(emlResposta({ inReplyTo: MSG_ID }));
+    const raw = await assinarDkim(emlResposta({ inReplyTo: MSG_ID, corpo: 'entrega prevista para 01/02/2026, em transito' }));
     const lido = await extrairEml(raw);
     const ok = await processarRespostaEml(store, canal, raw, lido, {
       extrator: extratorAlto,
@@ -378,7 +378,7 @@ describe('spec 0010: resposta vira claim verificavel', () => {
       await s.atualizarCobranca(r.cobranca.id, { status: 'enviada', messageId: `<tard-${status}@foundry.dev>` });
       await s.atualizarCobranca(r.cobranca.id, { status, motivo: 'fechada antes da resposta' });
 
-      const raw = await assinarDkim(emlResposta({ inReplyTo: `<tard-${status}@foundry.dev>` }));
+      const raw = await assinarDkim(emlResposta({ inReplyTo: `<tard-${status}@foundry.dev>`, corpo: 'entrega prevista para 01/02/2026, em transito' }));
       const lido = await extrairEml(raw);
       const ok = await processarRespostaEml(s, new CanalSSE(), raw, lido, {
         extrator: extratorAlto,
@@ -422,7 +422,7 @@ describe('spec 0010: resposta vira claim verificavel', () => {
     await store3.atualizarCobranca(r.cobranca.id, { status: 'enviada', messageId: '<c3@foundry.dev>' });
 
     const raw = await assinarDkim(
-      emlResposta({ corpo: `Sobre a NF ${CHAVE}: entrega prevista 02/02, em transito.` }),
+      emlResposta({ corpo: `Sobre a NF ${CHAVE}: entrega prevista 01/02/2026, em transito.` }),
     );
     const lido = await extrairEml(raw);
     const ok = await processarRespostaEml(store3, new CanalSSE(), raw, lido, {
