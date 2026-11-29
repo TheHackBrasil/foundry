@@ -48,16 +48,16 @@
 }
 
 .paper-tear--into-dark {
-  --paper-shape: url("assets/papel-entrada.png");
-  --paper-fibers: url("assets/fibras-entrada.png");
+  --paper-shape: url("assets/papel-entrada.webp");
+  --paper-fibers: url("assets/fibras-entrada.webp");
   --paper-underlay: var(--petroleo-fundo);
   --paper-shadow: 0 .28rem .3rem #020b08c7;
   margin-bottom: -1px;
 }
 
 .paper-tear--into-light {
-  --paper-shape: url("assets/papel-saida.png");
-  --paper-fibers: url("assets/fibras-saida.png");
+  --paper-shape: url("assets/papel-saida.webp");
+  --paper-fibers: url("assets/fibras-saida.webp");
   --paper-underlay: var(--petroleo-fundo-2);
   --paper-shadow: 0 -.24rem .3rem #020b08ad;
   margin-top: -1px;

@@ -317,7 +317,7 @@
               <div class="dispatch-composer"><span class="dispatch-draft">Mensagem</span><span class="dispatch-send" aria-hidden="true">➤</span></div>
               <span class="dispatch-home" aria-hidden="true"></span>
             </div>
-            <img class="dispatch-touch" src="https://forseti-production-fcb91f35.up.railway.app/landing/assets/chat-touch.webp" width="900" height="675" alt="" aria-hidden="true">
+            <img class="dispatch-touch" loading="lazy" decoding="async" src="https://forseti-production-fcb91f35.up.railway.app/landing/assets/chat-touch.webp" width="900" height="675" alt="" aria-hidden="true">
             <span class="dispatch-touch-ring" aria-hidden="true"></span>
           </div>
           <button class="dispatch-pause" type="button" aria-label="Pausar conversa"><span class="dispatch-play-icon" aria-hidden="true"></span><span data-pause-label>Pausar conversa</span></button>
