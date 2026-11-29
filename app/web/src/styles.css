@@ -4060,3 +4060,41 @@ main[data-rota='ia'] {
   overflow-wrap: anywhere;
   text-align: center;
 }
+
+/* Fila de revisão legível (spec 0033, RF4/RF5): mesmo defeito dos cards de
+   despacho — pílulas e botões nascem nowrap, então rótulo longo ("Abrir
+   documento do comprovante 1cf6…", origem "comprovante de entrega", recibo
+   de decisão) esticava o card além da gaveta e cortava texto à direita em
+   320/390px. Dentro do drawer esses rótulos voltam a quebrar linha; fora
+   dele seguem compactos. Nada aqui esconde conteúdo: tabela e <pre> mantêm
+   o scroll local, e a cadeia grid/flex ganha min-width:0 no literal ops. */
+.drawer-card .botao,
+.drawer-card .botao-sutil,
+.drawer-card .cmd-btn-enviar {
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
+}
+.drawer-card .pilula-coord,
+.drawer-card .pilula-ok,
+.drawer-card .pilula-warn,
+.drawer-card .pilula-erro,
+.drawer-card .pilula-sutil,
+.drawer-card .pilula-neutra,
+.drawer-corpo > .pilula-ok,
+.drawer-corpo > .pilula-erro {
+  max-width: 100%;
+  white-space: normal;
+}
+.drawer-card .pilula-erro,
+.drawer-corpo > .pilula-ok,
+.drawer-corpo > .pilula-erro {
+  overflow-wrap: anywhere;
+  align-items: flex-start;
+}
+.drawer-card .pilula-erro svg,
+.drawer-corpo > .pilula-ok svg,
+.drawer-corpo > .pilula-erro svg {
+  flex: none;
+  margin-top: 0.125rem;
+}

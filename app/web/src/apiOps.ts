@@ -1030,6 +1030,15 @@ const OPS_BASE_CSS = `@layer forseti-ops {
     align-content: start;
     overscroll-behavior: contain;
   }
+  /* Revisão legível (spec 0033, RF4): itens de grid/flex nascem com
+     min-width:auto, então qualquer descendente nowrap (nome de arquivo mono,
+     botão de evidência, pílula longa) esticava o card além da largura da
+     gaveta e cortava texto à direita em 320/390px. Zerar o mínimo em toda a
+     cadeia deixa cada trilha encolher até o conteúdo quebrar de verdade;
+     o wrap em si fica no .drawer-card e nos overrides de styles.css. */
+  .drawer-panel * {
+    min-width: 0;
+  }
   .drawer-card {
     display: grid;
     gap: 0.625rem;
@@ -1038,6 +1047,8 @@ const OPS_BASE_CSS = `@layer forseti-ops {
     background: var(--surface);
     box-shadow: var(--elev-1);
     min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
   }
   .drawer-tabela {
     width: 100%;
@@ -1068,7 +1079,9 @@ const OPS_BASE_CSS = `@layer forseti-ops {
   }
   .revisao-correcao-grade {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+    /* min(100%, …) impede a coluna mínima de estourar o card quando o
+       espaço útil fica abaixo de 10rem (320px com zoom, viewport estreita). */
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
     gap: 0.625rem;
     margin-top: 0.625rem;
   }
@@ -1077,7 +1090,10 @@ const OPS_BASE_CSS = `@layer forseti-ops {
     gap: 0.25rem;
   }
   .revisao-correcao-campo input,
-  .revisao-correcao-campo select {
+  .revisao-correcao-campo select,
+  .revisao-correcao-campo textarea {
+    width: 100%;
+    max-width: 100%;
     min-height: 2.5rem;
     border: 1px solid var(--hairline);
     border-radius: var(--r-sm, 6px);
@@ -1238,6 +1254,7 @@ const OPS_BASE_CSS = `@layer forseti-ops {
     .comparador-vs { flex-direction: row; justify-content: flex-start; padding: 0; }
     .drawer-cab, .drawer-corpo { padding-inline: 1rem; }
     .sim-vivo-input, .drawer-input, .drawer-select, .domino-no, .checklist-item { min-height: 2.75rem; }
+    .revisao-correcao summary { min-height: 2.75rem; padding-block: 0.625rem; }
   }
 
   @media (prefers-reduced-motion: reduce) {

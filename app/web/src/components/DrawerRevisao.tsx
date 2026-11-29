@@ -260,6 +260,463 @@ function focoElementos(container: HTMLElement): HTMLElement[] {
   );
 }
 
+export interface CartaoRevisaoProps {
+  item: ItemRevisao;
+  contexto?: RevisaoContexto | null;
+  decidindo: boolean;
+  // Estado atual do pedido citado quando a projeção já respondeu; undefined
+  // = ainda lendo ou item sem pedido, null = leitura falhou.
+  atualPedido: CamposObservados | null | undefined;
+  correcao: Record<string, string> | undefined;
+  justificativa: string | undefined;
+  aoDecidir: (
+    item: ItemRevisao,
+    status: 'aprovado' | 'descartado',
+    corrigidos?: Record<string, unknown>,
+  ) => void;
+  aoCorrigir: (campo: CampoVigiado, valor: string) => void;
+  aoJustificar: (texto: string) => void;
+}
+
+// Card de um item da fila: extraído do corpo do drawer para ser testável
+// em markup (spec 0033, RF4). Nenhuma decisão sai daqui — o estado e a API
+// continuam no DrawerRevisao, que injeta os callbacks.
+export function CartaoRevisao({
+  item,
+  contexto,
+  decidindo,
+  atualPedido,
+  correcao,
+  justificativa,
+  aoDecidir,
+  aoCorrigir,
+  aoJustificar,
+}: CartaoRevisaoProps) {
+  const p = item.payload ?? {};
+  const dadosItem = p['dados'] && typeof p['dados'] === 'object' ? (p['dados'] as Record<string, unknown>) : {};
+  const arquivo = lerString(p, 'arquivo');
+  const planilha = lerString(p, 'planilha');
+  const pedidoId = lerString(p, 'pedidoId');
+  // Comprovante (contrato 0032): o item traz docId — hash da evidência
+  // guardada — e o documento abre pela rota da própria revisão, que isola
+  // por workspace. Com casoId no payload a rota do caso também vale;
+  // preferir a da revisão mantém o item como fonte do fato.
+  const docId = lerString(p, 'docId');
+  const textoPreview = lerString(p, 'textoPreview');
+  const declarada = lerDeclarada(p);
+  const amostraCsv = lerString(p, 'amostraCsv');
+  const detalhe = lerString(p, 'detalhe') ?? lerString(p, 'erro');
+  const confiancaPayload =
+    typeof p['confianca'] === 'number' && Number.isFinite(p['confianca'])
+      ? p['confianca']
+      : null;
+  const truncado = p['truncado'] === true;
+  const temCsvCompleto = typeof p['csvCompleto'] === 'string' && p['csvCompleto'].trim() !== '';
+  const acaoAprovar = acaoAprovarRevisao(item, { pedidoId, temCsvCompleto, truncado });
+  const podeAprovar = acaoAprovar.permite;
+  const tabelaAmostra = amostraCsv ? parseAmostraCsv(amostraCsv) : null;
+  const consequencia = item.status === 'pendente' ? consequenciaRevisao(item) : null;
+  const desteCaso = Boolean(contexto?.pedidoId && pedidoId === contexto.pedidoId);
+  const emFoco = contexto?.itemId === item.id;
+  // Evidência da declaração: hash da mensagem do e-mail ou do operador, com
+  // o caso do contexto como chave do endpoint de evidências.
+  const hashesEvidencia = desteCaso
+    ? [lerString(dadosItem, 'evidenciaHash'), lerString(p, 'emlHash')].filter(
+        (h): h is string => h !== null,
+      )
+    : [];
+
+  const classeStatus =
+    item.status === 'pendente'
+      ? 'pilula-coord'
+      : item.status === 'aprovado'
+        ? 'pilula-ok'
+        : 'pilula-sutil';
+  const textoStatus =
+    item.status === 'pendente'
+      ? 'Pendente'
+      : item.status === 'aprovado'
+        ? 'Aprovado'
+        : 'Descartado';
+
+  function valorOriginalTexto(campo: CampoVigiado, original: unknown): string {
+    if (campo === 'previsaoEntrega') {
+      const texto = String(original ?? '');
+      const br = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(texto);
+      return br ? `${br[3]}-${br[2]}-${br[1]}` : texto.slice(0, 10);
+    }
+    return String(original ?? '');
+  }
+
+  function valorCorrigidoTexto(campo: CampoVigiado, original: unknown): string {
+    const editado = correcao?.[campo];
+    if (editado !== undefined) return editado;
+    return valorOriginalTexto(campo, original);
+  }
+
+  function corrigidosPendentes(decl: Declarada | null): Record<string, unknown> | undefined {
+    if (!decl || !correcao) return undefined;
+    const corrigidos: Record<string, unknown> = {};
+    for (const [campo, original] of decl.campos) {
+      const texto = correcao[campo];
+      if (texto === undefined) continue;
+      if (texto !== valorOriginalTexto(campo, original) && texto !== String(original ?? '')) {
+        corrigidos[campo] = texto;
+      }
+    }
+    return Object.keys(corrigidos).length > 0 ? corrigidos : undefined;
+  }
+
+  return (
+    <article
+      id={`revisao-item-${item.id}`}
+      className="drawer-card"
+      aria-label={`Item de revisão ${item.id}`}
+      style={emFoco ? { boxShadow: 'inset 0 0 0 1.5px var(--change)' } : undefined}
+    >
+      <div className="palco-bloco-cab">
+        <div className="palco-cab-linha">
+          <span className={classeStatus}>{textoStatus}</span>
+          <span className="pilula-neutra">{rotuloOrigem(item.origem)}</span>
+          {desteCaso && <span className="pilula-warn">deste caso</span>}
+          <span className="meta mono num">#{item.id}</span>
+        </div>
+        <time className="meta mono" dateTime={item.ts}>
+          {formatarMomento(item.ts)}
+        </time>
+      </div>
+
+      <div style={{ display: 'grid', gap: '0.25rem' }}>
+        <strong style={{ fontSize: '0.90625rem' }}>{rotuloMotivo(item.motivo)}</strong>
+        {(arquivo || planilha || pedidoId) && (
+          <p className="meta">
+            {arquivo && (
+              <>
+                Arquivo: <span className="mono">{arquivo}</span>
+              </>
+            )}
+            {planilha && (
+              <>
+                {arquivo ? ' · ' : ''}Aba: {planilha}
+              </>
+            )}
+            {pedidoId && (
+              <>
+                {arquivo || planilha ? ' · ' : ''}Pedido:{' '}
+                <span className="mono">{chaveCurta(pedidoId)}</span>
+              </>
+            )}
+          </p>
+        )}
+        {detalhe && <p className="meta">{detalhe}</p>}
+      </div>
+
+      {item.proposta && (
+        <div style={{ display: 'grid', gap: '0.625rem' }}>
+          <div className="registro-topo">
+            <span className="pilula-warn">Proposta IA de mapeamento</span>
+            <span className="confianca">
+              <span className="confianca-trilha" aria-hidden="true">
+                <span
+                  className="confianca-barra"
+                  style={
+                    {
+                      '--escala': Math.min(1, Math.max(0, item.proposta.confianca)),
+                    } as CSSProperties
+                  }
+                />
+              </span>
+              <span>Confiança</span>
+              <span className="mono num">{formatarConfianca(item.proposta.confianca)}</span>
+            </span>
+          </div>
+
+          <p className="meta">{item.proposta.motivo}</p>
+
+          <div style={{ overflowX: 'auto' }}>
+            <table className="drawer-tabela">
+              <thead>
+                <tr>
+                  <th scope="col">Coluna do arquivo</th>
+                  <th scope="col">Campo Forseti</th>
+                </tr>
+              </thead>
+              <tbody>
+                {Object.entries(item.proposta.mapeamento).map(([coluna, campo]) => (
+                  <tr key={coluna}>
+                    <td className="mono">{coluna}</td>
+                    <td>
+                      <strong>{rotuloCampoMapeado(campo)}</strong>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {tabelaAmostra ? (
+            <div style={{ display: 'grid', gap: '0.3125rem' }}>
+              <span className="meta">Prévia das linhas</span>
+              <div style={{ overflowX: 'auto' }}>
+                <table className="drawer-tabela">
+                  <thead>
+                    <tr>
+                      {tabelaAmostra.cabecalho.map((col, idx) => (
+                        <th key={`${col}-${idx}`} scope="col" className="mono">
+                          {col}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {tabelaAmostra.linhas.map((linha, rIdx) => (
+                      <tr key={rIdx}>
+                        {tabelaAmostra.cabecalho.map((_, cIdx) => (
+                          <td key={cIdx} className="mono">
+                            {linha[cIdx] ?? ''}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : amostraCsv ? (
+            <div style={{ display: 'grid', gap: '0.3125rem' }}>
+              <span className="meta">Prévia da planilha</span>
+              <pre className="drawer-pre">{amostraCsv}</pre>
+            </div>
+          ) : null}
+
+          {truncado && (
+            <p className="meta">
+              Esta planilha excedeu o limite para reingestão pela fila. Exporte como CSV no padrão
+              esperado ou descarte este item.
+            </p>
+          )}
+        </div>
+      )}
+
+      {!item.proposta && (
+        <div style={{ display: 'grid', gap: '0.5rem' }}>
+          {confiancaPayload !== null && (
+            <div className="registro-topo">
+              <span className="meta">Confiança da extração</span>
+              <span className="confianca">
+                <span className="confianca-trilha" aria-hidden="true">
+                  <span
+                    className="confianca-barra"
+                    style={
+                      {
+                        '--escala': Math.min(1, Math.max(0, confiancaPayload)),
+                      } as CSSProperties
+                    }
+                  />
+                </span>
+                <span className="mono num">{formatarConfianca(confiancaPayload)}</span>
+              </span>
+            </div>
+          )}
+          {declarada && (
+            <div style={{ display: 'grid', gap: '0.3125rem' }}>
+              <span className="meta">O que a transportadora declarou</span>
+              {declarada.campos.length === 0 ? (
+                <p className="meta">Nenhum campo foi extraído. Confira a evidência antes de decidir.</p>
+              ) : pedidoId && atualPedido !== undefined ? (
+                <div style={{ overflowX: 'auto' }}>
+                  <table className="drawer-tabela">
+                    <thead>
+                      <tr>
+                        <th scope="col">Campo</th>
+                        <th scope="col">Declarado</th>
+                        <th scope="col">No pedido agora</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {linhasContraAtual(declarada.campos, atualPedido).map((l) => (
+                        <tr key={l.campo}>
+                          <td>{l.rotulo}</td>
+                          <td className="mono">{l.declarado}</td>
+                          <td className="mono">{l.agora}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <dl style={{ display: 'flex', flexWrap: 'wrap', gap: '1.5rem', margin: 0 }}>
+                  {declarada.campos.map(([k, v]) => (
+                    <div key={k}>
+                      <dt className="meta" style={{ margin: 0 }}>{rotuloCampo(k)}</dt>
+                      <dd className="mono" style={{ margin: 0 }}>{formatarValor(k, v)}</dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+              {pedidoId && atualPedido === null && (
+                <p className="meta">Não foi possível ler o estado atual do pedido para comparar.</p>
+              )}
+              {item.status === 'pendente' && declarada.campos.length > 0 && (
+                <details className="revisao-correcao">
+                  <summary>Corrigir extração antes de aprovar</summary>
+                  <p className="meta">
+                    A correção não altera o arquivo nem a mensagem original. O valor aprovado entra
+                    no pedido com antes/depois, fonte e revisão registrados no ledger.
+                  </p>
+                  <div className="revisao-correcao-grade">
+                    {declarada.campos.map(([campo, original]) => {
+                      const valor = valorCorrigidoTexto(campo, original);
+                      const id = `corrige-${item.id}-${campo}`;
+                      return (
+                        <label key={campo} htmlFor={id} className="revisao-correcao-campo">
+                          <span className="meta">{rotuloCampo(campo)}</span>
+                          {campo === 'status' ? (
+                            <select
+                              id={id}
+                              value={valor}
+                              onChange={(e) => aoCorrigir(campo, e.target.value)}
+                            >
+                              {['emitida', 'em_transito', 'atrasada', 'cancelada', 'entregue'].map((op) => (
+                                <option key={op} value={op}>{op.replaceAll('_', ' ')}</option>
+                              ))}
+                            </select>
+                          ) : (
+                            <input
+                              id={id}
+                              type={campo === 'previsaoEntrega' ? 'date' : campo === 'volumes' || campo === 'pesoTotal' ? 'number' : 'text'}
+                              min={campo === 'volumes' || campo === 'pesoTotal' ? 0 : undefined}
+                              step={campo === 'pesoTotal' ? '0.001' : campo === 'volumes' ? 1 : undefined}
+                              value={valor}
+                              onChange={(e) => aoCorrigir(campo, e.target.value)}
+                            />
+                          )}
+                        </label>
+                      );
+                    })}
+                  </div>
+                  <label className="revisao-correcao-campo" htmlFor={`justificativa-${item.id}`}>
+                    <span className="meta">Justificativa da correção (opcional)</span>
+                    <textarea
+                      id={`justificativa-${item.id}`}
+                      rows={2}
+                      maxLength={500}
+                      value={justificativa ?? ''}
+                      onChange={(e) => aoJustificar(e.target.value)}
+                      placeholder="Ex.: conferido com a mensagem original da transportadora"
+                    />
+                  </label>
+                  <p className="meta">
+                    Versão do item {item.ts}; a auditoria referencia a prévia disponível por hash, sem inventar linha ou coluna do arquivo original.
+                  </p>
+                </details>
+              )}
+              {hashesEvidencia.length > 0 && contexto?.casoId && (
+                <div style={{ display: 'grid', gap: '0.3125rem' }}>
+                  <span className="meta">Evidência da declaração</span>
+                  <div className="palco-cab-linha">
+                    {hashesEvidencia.map((h) => (
+                      <EvidenciaHash
+                        key={h}
+                        casoId={contexto.casoId!}
+                        hash={h}
+                        rotulo="evidência da declaração"
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+              {declarada.local && (
+                <p style={{ margin: 0 }}>
+                  <span className="meta">Local: </span>
+                  {declarada.local}
+                </p>
+              )}
+              {declarada.observacao && (
+                <p style={{ margin: 0 }}>
+                  <span className="meta">Observação: </span>
+                  {declarada.observacao}
+                </p>
+              )}
+              {declarada.alertaInstrucao && (
+                <p className="aviso-erro" role="note">
+                  A mensagem tenta dar ordens ao sistema. Leia com cuidado antes de aprovar.
+                </p>
+              )}
+            </div>
+          )}
+          {docId && (
+            <div style={{ display: 'grid', gap: '0.3125rem' }}>
+              <span className="meta">Documento do comprovante</span>
+              <EvidenciaBotao
+                obter={() => obterEvidenciaRevisao(item.id)}
+                rotulo="documento do comprovante"
+                hash={docId}
+              />
+            </div>
+          )}
+          {textoPreview && (
+            <div style={{ display: 'grid', gap: '0.3125rem' }}>
+              <span className="meta">Trecho extraído</span>
+              <pre className="drawer-pre">{textoPreview}</pre>
+            </div>
+          )}
+          {item.status === 'pendente' && !podeAprovar && (
+            <p className="meta">
+              Sem chave de pedido nem proposta de mapeamento aprovável: descarte ou reenvie o
+              documento corrigido.
+            </p>
+          )}
+        </div>
+      )}
+
+      {consequencia && (
+        <div style={{ display: 'grid', gap: '0.125rem' }} className="meta">
+          <span>
+            <strong>Aprovar:</strong> {consequencia.aprovar}
+          </span>
+          <span>
+            <strong>Descartar:</strong> {consequencia.descartar}
+          </span>
+        </div>
+      )}
+
+      {item.status === 'pendente' && (
+        <div className="despacho-acoes">
+          {podeAprovar && (
+            <button
+              type="button"
+              className="cmd-btn-enviar"
+              disabled={decidindo}
+              onClick={() => void aoDecidir(item, 'aprovado', corrigidosPendentes(declarada))}
+            >
+              {decidindo ? (
+                <>
+                  <span className="cmd-spinner" aria-hidden="true" />
+                  Processando…
+                </>
+              ) : (
+                <>
+                  <IconeConfere />
+                  {acaoAprovar.rotulo}
+                </>
+              )}
+            </button>
+          )}
+          <button
+            type="button"
+            className="botao-sutil"
+            disabled={decidindo}
+            onClick={() => void aoDecidir(item, 'descartado')}
+          >
+            Descartar
+          </button>
+        </div>
+      )}
+    </article>
+  );
+}
+
 export function DrawerRevisao({
   aberto,
   aoFechar,
@@ -399,32 +856,6 @@ export function DrawerRevisao({
     el?.scrollIntoView({ block: 'nearest' });
   }, [aberto, contexto?.itemId, carregando, itens]);
 
-  function valorCorrigidoTexto(item: ItemRevisao, campo: CampoVigiado, original: unknown): string {
-    const editado = correcoes[item.id]?.[campo];
-    if (editado !== undefined) return editado;
-    if (campo === 'previsaoEntrega') {
-      const texto = String(original ?? '');
-      const br = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(texto);
-      return br ? `${br[3]}-${br[2]}-${br[1]}` : texto.slice(0, 10);
-    }
-    return String(original ?? '');
-  }
-
-  function correcaoDoItem(item: ItemRevisao, declarada: Declarada | null): Record<string, unknown> | undefined {
-    if (!declarada) return undefined;
-    const editados = correcoes[item.id];
-    if (!editados) return undefined;
-    const corrigidos: Record<string, unknown> = {};
-    for (const [campo, original] of declarada.campos) {
-      const texto = editados[campo];
-      if (texto === undefined) continue;
-      if (texto !== valorCorrigidoTexto({ ...item, id: -1 }, campo, original) && texto !== String(original ?? '')) {
-        corrigidos[campo] = texto;
-      }
-    }
-    return Object.keys(corrigidos).length > 0 ? corrigidos : undefined;
-  }
-
   async function decidir(item: ItemRevisao, status: 'aprovado' | 'descartado', camposCorrigidos?: Record<string, unknown>) {
     setDecidindoId(item.id);
     setErroDecisao(null);
@@ -484,415 +915,27 @@ export function DrawerRevisao({
   if (!presenca.montado) return null;
 
   function renderizarItem(item: ItemRevisao) {
-    const p = item.payload ?? {};
-    const dadosItem = p['dados'] && typeof p['dados'] === 'object' ? (p['dados'] as Record<string, unknown>) : {};
-    const arquivo = lerString(p, 'arquivo');
-    const planilha = lerString(p, 'planilha');
-    const pedidoId = lerString(p, 'pedidoId');
-    // Comprovante (contrato 0032): o item traz docId — hash da evidência
-    // guardada — e o documento abre pela rota da própria revisão, que isola
-    // por workspace. Com casoId no payload a rota do caso também vale;
-    // preferir a da revisão mantém o item como fonte do fato.
-    const docId = lerString(p, 'docId');
-    const textoPreview = lerString(p, 'textoPreview');
-    const declarada = lerDeclarada(p);
-    const amostraCsv = lerString(p, 'amostraCsv');
-    const detalhe = lerString(p, 'detalhe') ?? lerString(p, 'erro');
-    const confiancaPayload =
-      typeof p['confianca'] === 'number' && Number.isFinite(p['confianca'])
-        ? p['confianca']
-        : null;
-    const truncado = p['truncado'] === true;
-    const temCsvCompleto = typeof p['csvCompleto'] === 'string' && p['csvCompleto'].trim() !== '';
-    const acaoAprovar = acaoAprovarRevisao(item, { pedidoId, temCsvCompleto, truncado });
-    const podeAprovar = acaoAprovar.permite;
-    const emDecisao = decidindoId === item.id;
-    const tabelaAmostra = amostraCsv ? parseAmostraCsv(amostraCsv) : null;
-    const consequencia = item.status === 'pendente' ? consequenciaRevisao(item) : null;
-    // Campos atuais do pedido quando a projeção já respondeu; undefined = ainda
-    // lendo, null = leitura falhou.
-    const atualPedido = pedidoId ? atuais.get(pedidoId) : undefined;
-    const desteCaso = Boolean(contexto?.pedidoId && pedidoId === contexto.pedidoId);
-    const emFoco = contexto?.itemId === item.id;
-    // Evidência da declaração: hash da mensagem do e-mail ou do operador, com
-    // o caso do contexto como chave do endpoint de evidências.
-    const hashesEvidencia = desteCaso
-      ? [lerString(dadosItem, 'evidenciaHash'), lerString(p, 'emlHash')].filter(
-          (h): h is string => h !== null,
-        )
-      : [];
-
-    const classeStatus =
-      item.status === 'pendente'
-        ? 'pilula-coord'
-        : item.status === 'aprovado'
-          ? 'pilula-ok'
-          : 'pilula-sutil';
-    const textoStatus =
-      item.status === 'pendente'
-        ? 'Pendente'
-        : item.status === 'aprovado'
-          ? 'Aprovado'
-          : 'Descartado';
-
+    const pedidoId = lerString(item.payload ?? {}, 'pedidoId');
     return (
-      <article
+      <CartaoRevisao
         key={item.id}
-        id={`revisao-item-${item.id}`}
-        className="drawer-card"
-        aria-label={`Item de revisão ${item.id}`}
-        style={emFoco ? { boxShadow: 'inset 0 0 0 1.5px var(--change)' } : undefined}
-      >
-        <div className="palco-bloco-cab">
-          <div className="palco-cab-linha">
-            <span className={classeStatus}>{textoStatus}</span>
-            <span className="pilula-neutra">{rotuloOrigem(item.origem)}</span>
-            {desteCaso && <span className="pilula-warn">deste caso</span>}
-            <span className="meta mono num">#{item.id}</span>
-          </div>
-          <time className="meta mono" dateTime={item.ts}>
-            {formatarMomento(item.ts)}
-          </time>
-        </div>
-
-        <div style={{ display: 'grid', gap: '0.25rem' }}>
-          <strong style={{ fontSize: '0.90625rem' }}>{rotuloMotivo(item.motivo)}</strong>
-          {(arquivo || planilha || pedidoId) && (
-            <p className="meta">
-              {arquivo && (
-                <>
-                  Arquivo: <span className="mono">{arquivo}</span>
-                </>
-              )}
-              {planilha && (
-                <>
-                  {arquivo ? ' · ' : ''}Aba: {planilha}
-                </>
-              )}
-              {pedidoId && (
-                <>
-                  {arquivo || planilha ? ' · ' : ''}Pedido:{' '}
-                  <span className="mono">{chaveCurta(pedidoId)}</span>
-                </>
-              )}
-            </p>
-          )}
-          {detalhe && <p className="meta">{detalhe}</p>}
-        </div>
-
-        {item.proposta && (
-          <div style={{ display: 'grid', gap: '0.625rem' }}>
-            <div className="registro-topo">
-              <span className="pilula-warn">Proposta IA de mapeamento</span>
-              <span className="confianca">
-                <span className="confianca-trilha" aria-hidden="true">
-                  <span
-                    className="confianca-barra"
-                    style={
-                      {
-                        '--escala': Math.min(1, Math.max(0, item.proposta.confianca)),
-                      } as CSSProperties
-                    }
-                  />
-                </span>
-                <span>Confiança</span>
-                <span className="mono num">{formatarConfianca(item.proposta.confianca)}</span>
-              </span>
-            </div>
-
-            <p className="meta">{item.proposta.motivo}</p>
-
-            <div style={{ overflowX: 'auto' }}>
-              <table className="drawer-tabela">
-                <thead>
-                  <tr>
-                    <th scope="col">Coluna do arquivo</th>
-                    <th scope="col">Campo Forseti</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {Object.entries(item.proposta.mapeamento).map(([coluna, campo]) => (
-                    <tr key={coluna}>
-                      <td className="mono">{coluna}</td>
-                      <td>
-                        <strong>{rotuloCampoMapeado(campo)}</strong>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            {tabelaAmostra ? (
-              <div style={{ display: 'grid', gap: '0.3125rem' }}>
-                <span className="meta">Prévia das linhas</span>
-                <div style={{ overflowX: 'auto' }}>
-                  <table className="drawer-tabela">
-                    <thead>
-                      <tr>
-                        {tabelaAmostra.cabecalho.map((col, idx) => (
-                          <th key={`${col}-${idx}`} scope="col" className="mono">
-                            {col}
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {tabelaAmostra.linhas.map((linha, rIdx) => (
-                        <tr key={rIdx}>
-                          {tabelaAmostra.cabecalho.map((_, cIdx) => (
-                            <td key={cIdx} className="mono">
-                              {linha[cIdx] ?? ''}
-                            </td>
-                          ))}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            ) : amostraCsv ? (
-              <div style={{ display: 'grid', gap: '0.3125rem' }}>
-                <span className="meta">Prévia da planilha</span>
-                <pre className="drawer-pre">{amostraCsv}</pre>
-              </div>
-            ) : null}
-
-            {truncado && (
-              <p className="meta">
-                Esta planilha excedeu o limite para reingestão pela fila. Exporte como CSV no padrão
-                esperado ou descarte este item.
-              </p>
-            )}
-          </div>
-        )}
-
-        {!item.proposta && (
-          <div style={{ display: 'grid', gap: '0.5rem' }}>
-            {confiancaPayload !== null && (
-              <div className="registro-topo">
-                <span className="meta">Confiança da extração</span>
-                <span className="confianca">
-                  <span className="confianca-trilha" aria-hidden="true">
-                    <span
-                      className="confianca-barra"
-                      style={
-                        {
-                          '--escala': Math.min(1, Math.max(0, confiancaPayload)),
-                        } as CSSProperties
-                      }
-                    />
-                  </span>
-                  <span className="mono num">{formatarConfianca(confiancaPayload)}</span>
-                </span>
-              </div>
-            )}
-            {declarada && (
-              <div style={{ display: 'grid', gap: '0.3125rem' }}>
-                <span className="meta">O que a transportadora declarou</span>
-                {declarada.campos.length === 0 ? (
-                  <p className="meta">Nenhum campo foi extraído. Confira a evidência antes de decidir.</p>
-                ) : pedidoId && atualPedido !== undefined ? (
-                  <div style={{ overflowX: 'auto' }}>
-                    <table className="drawer-tabela">
-                      <thead>
-                        <tr>
-                          <th scope="col">Campo</th>
-                          <th scope="col">Declarado</th>
-                          <th scope="col">No pedido agora</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {linhasContraAtual(declarada.campos, atualPedido).map((l) => (
-                          <tr key={l.campo}>
-                            <td>{l.rotulo}</td>
-                            <td className="mono">{l.declarado}</td>
-                            <td className="mono">{l.agora}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                ) : (
-                  <dl style={{ display: 'flex', flexWrap: 'wrap', gap: '1.5rem', margin: 0 }}>
-                    {declarada.campos.map(([k, v]) => (
-                      <div key={k}>
-                        <dt className="meta" style={{ margin: 0 }}>{rotuloCampo(k)}</dt>
-                        <dd className="mono" style={{ margin: 0 }}>{formatarValor(k, v)}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                )}
-                {pedidoId && atualPedido === null && (
-                  <p className="meta">Não foi possível ler o estado atual do pedido para comparar.</p>
-                )}
-                {item.status === 'pendente' && declarada.campos.length > 0 && (
-                  <details className="revisao-correcao">
-                    <summary>Corrigir extração antes de aprovar</summary>
-                    <p className="meta">
-                      A correção não altera o arquivo nem a mensagem original. O valor aprovado entra
-                      no pedido com antes/depois, fonte e revisão registrados no ledger.
-                    </p>
-                    <div className="revisao-correcao-grade">
-                      {declarada.campos.map(([campo, original]) => {
-                        const valor = valorCorrigidoTexto(item, campo, original);
-                        const id = `corrige-${item.id}-${campo}`;
-                        return (
-                          <label key={campo} htmlFor={id} className="revisao-correcao-campo">
-                            <span className="meta">{rotuloCampo(campo)}</span>
-                            {campo === 'status' ? (
-                              <select
-                                id={id}
-                                value={valor}
-                                onChange={(e) =>
-                                  setCorrecoes((prev) => ({
-                                    ...prev,
-                                    [item.id]: { ...(prev[item.id] ?? {}), [campo]: e.target.value },
-                                  }))
-                                }
-                              >
-                                {['emitida', 'em_transito', 'atrasada', 'cancelada', 'entregue'].map((op) => (
-                                  <option key={op} value={op}>{op.replaceAll('_', ' ')}</option>
-                                ))}
-                              </select>
-                            ) : (
-                              <input
-                                id={id}
-                                type={campo === 'previsaoEntrega' ? 'date' : campo === 'volumes' || campo === 'pesoTotal' ? 'number' : 'text'}
-                                min={campo === 'volumes' || campo === 'pesoTotal' ? 0 : undefined}
-                                step={campo === 'pesoTotal' ? '0.001' : campo === 'volumes' ? 1 : undefined}
-                                value={valor}
-                                onChange={(e) =>
-                                  setCorrecoes((prev) => ({
-                                    ...prev,
-                                    [item.id]: { ...(prev[item.id] ?? {}), [campo]: e.target.value },
-                                  }))
-                                }
-                              />
-                            )}
-                          </label>
-                        );
-                      })}
-                    </div>
-                    <label className="revisao-correcao-campo" htmlFor={`justificativa-${item.id}`}>
-                      <span className="meta">Justificativa da correção (opcional)</span>
-                      <textarea
-                        id={`justificativa-${item.id}`}
-                        rows={2}
-                        maxLength={500}
-                        value={justificativas[item.id] ?? ''}
-                        onChange={(e) => setJustificativas((prev) => ({ ...prev, [item.id]: e.target.value }))}
-                        placeholder="Ex.: conferido com a mensagem original da transportadora"
-                      />
-                    </label>
-                    <p className="meta">
-                      Versão do item {item.ts}; a auditoria referencia a prévia disponível por hash, sem inventar linha ou coluna do arquivo original.
-                    </p>
-                  </details>
-                )}
-                {hashesEvidencia.length > 0 && contexto?.casoId && (
-                  <div style={{ display: 'grid', gap: '0.3125rem' }}>
-                    <span className="meta">Evidência da declaração</span>
-                    <div className="palco-cab-linha">
-                      {hashesEvidencia.map((h) => (
-                        <EvidenciaHash
-                          key={h}
-                          casoId={contexto.casoId!}
-                          hash={h}
-                          rotulo="evidência da declaração"
-                        />
-                      ))}
-                    </div>
-                  </div>
-                )}
-                {declarada.local && (
-                  <p style={{ margin: 0 }}>
-                    <span className="meta">Local: </span>
-                    {declarada.local}
-                  </p>
-                )}
-                {declarada.observacao && (
-                  <p style={{ margin: 0 }}>
-                    <span className="meta">Observação: </span>
-                    {declarada.observacao}
-                  </p>
-                )}
-                {declarada.alertaInstrucao && (
-                  <p className="aviso-erro" role="note">
-                    A mensagem tenta dar ordens ao sistema. Leia com cuidado antes de aprovar.
-                  </p>
-                )}
-              </div>
-            )}
-            {docId && (
-              <div style={{ display: 'grid', gap: '0.3125rem' }}>
-                <span className="meta">Documento do comprovante</span>
-                <EvidenciaBotao
-                  obter={() => obterEvidenciaRevisao(item.id)}
-                  rotulo="documento do comprovante"
-                  hash={docId}
-                />
-              </div>
-            )}
-            {textoPreview && (
-              <div style={{ display: 'grid', gap: '0.3125rem' }}>
-                <span className="meta">Trecho extraído</span>
-                <pre className="drawer-pre">{textoPreview}</pre>
-              </div>
-            )}
-            {item.status === 'pendente' && !podeAprovar && (
-              <p className="meta">
-                Sem chave de pedido nem proposta de mapeamento aprovável: descarte ou reenvie o
-                documento corrigido.
-              </p>
-            )}
-          </div>
-        )}
-
-        {consequencia && (
-          <div style={{ display: 'grid', gap: '0.125rem' }} className="meta">
-            <span>
-              <strong>Aprovar:</strong> {consequencia.aprovar}
-            </span>
-            <span>
-              <strong>Descartar:</strong> {consequencia.descartar}
-            </span>
-          </div>
-        )}
-
-        {item.status === 'pendente' && (
-          <div className="despacho-acoes">
-            {podeAprovar && (
-              <button
-                type="button"
-                className="cmd-btn-enviar"
-                disabled={emDecisao}
-                onClick={() => void decidir(item, 'aprovado', correcaoDoItem(item, declarada))}
-              >
-                {emDecisao ? (
-                  <>
-                    <span className="cmd-spinner" aria-hidden="true" />
-                    Processando…
-                  </>
-                ) : (
-                  <>
-                    <IconeConfere />
-                    {acaoAprovar.rotulo}
-                  </>
-                )}
-              </button>
-            )}
-            <button
-              type="button"
-              className="botao-sutil"
-              disabled={emDecisao}
-              onClick={() => void decidir(item, 'descartado')}
-            >
-              Descartar
-            </button>
-          </div>
-        )}
-      </article>
+        item={item}
+        contexto={contexto}
+        decidindo={decidindoId === item.id}
+        atualPedido={pedidoId ? atuais.get(pedidoId) : undefined}
+        correcao={correcoes[item.id]}
+        justificativa={justificativas[item.id]}
+        aoDecidir={decidir}
+        aoCorrigir={(campo, valor) =>
+          setCorrecoes((prev) => ({
+            ...prev,
+            [item.id]: { ...(prev[item.id] ?? {}), [campo]: valor },
+          }))
+        }
+        aoJustificar={(texto) =>
+          setJustificativas((prev) => ({ ...prev, [item.id]: texto }))
+        }
+      />
     );
   }
 
