@@ -78,3 +78,13 @@ Nenhuma bloqueante para os contratos. Durações de TTL e retenção operacional
 ## Artefatos desta spec
 
 [Plano](plan.md), [tasks](tasks.md), [checklist](checklist.md) e [análise de cobertura](analyze.md).
+
+## Complemento: política de saída para inferência
+
+A [spec 0030](../0030-privacidade-inferencia/spec.md) detalha minimização,
+referências opacas, elegibilidade de destino e validação antes da rede. Ela
+se aplica também à compactação, ao reparo e à redação desta spec. Guards
+factuais e retenção de contexto continuam definidos aqui; a 0030 acrescenta
+a fronteira de exposição sem conceder autoridade de efeito. A
+[spec 0031](../0031-ambiente-cliente/spec.md) trata a implantação no ambiente
+do cliente como evolução separada, ainda não disponível.

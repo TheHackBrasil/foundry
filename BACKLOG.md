@@ -45,11 +45,18 @@ em execução só via spec (`speckit/specify.md`). Status: `todo` /
 | 81 | Segurança do catálogo A2UI: rejeitar componente, ação, HTML, JS, URL ou ferramenta arbitrária | spec (→ 0023) | onda 4; testes de segurança no servidor/adaptador |
 | 82 | Acabamento visual e microinterações dos cards com reduced motion e identidade Forseti | spec (→ 0023) | uma ação principal por card, sem métricas ou glow decorativo |
 | 83 | P0: mandatos versionados, autorização durável, execução automática e serviço comum de efeitos | spec (→ 0024) | usuário aprova o mandato; ações cobertas dispensam confirmação intermediária; guards determinísticas |
+| 89 | P0: inventário e barreira comum de saída para inferência, com campos permitidos por tarefa | spec (→ 0030) | antes de ampliar IA com dados reais; todos os caminhos ativos cobertos ou bloqueados; sem confirmação por chamada |
 | 84 | P1: SSE versionado, reset localizado, cards de mandato e acompanhamento da execução | spec (→ 0025) | preservar rascunho/foco; reconexão sem repetir efeito; pausa/revogação explícitas |
 | 85 | P1: registry de tools, capacidades, orçamento total, fan-out, concorrência e fallback | spec (→ 0026) | incluir chamadas LLM internas, reparo, compactação e síntese nos limites |
 | 86 | P1: guards factuais, contexto por capacidade e memória com TTL/privacidade | spec (→ 0027) | memória não concede autorização; fallback determinístico; ledger operacional preservado |
 | 87 | P1: evals de autonomia, efeitos/recibos, telemetria por execução e identidade do build | spec (→ 0028) | provar ações cobertas sem cliques intermediários e bloqueio fora do mandato |
+| 90 | P1: minimização de dados pessoais/comerciais, referências opacas e extração na fronteira permitida | spec (→ 0030) | destinatários e valores exatos resolvidos no domínio sob mandato; pseudonimização com limites explícitos |
+| 91 | P1: política por workspace e elegibilidade de provedor/modelo/recurso, incluindo fallback | spec (→ 0030) | treinamento, retenção e processamento separados; perfil sem evidência suficiente não habilita destino |
+| 92 | P1: retenção por categoria, logs sem conteúdo bruto e recibos de exposição minimizados | spec (→ 0030) | mapa de referências e contexto com limpeza; ledger operacional preservado; recibo não prova exclusão remota |
+| 93 | P1: painel Dados compartilhados com a IA baseado no pedido efetivo | spec (→ 0030) | permissões server-side, conteúdo transformado efêmero, destino/política e estados de bloqueio/expiração |
+| 94 | P1: evals de privacidade com inspeção de transporte e oráculo positivo de autonomia | spec (→ 0030) | marcadores sintéticos pessoais/comerciais, todos os caminhos ativos, build/política/corpus; bloqueio total reprova |
 | 88 | P2: adaptador AI SDK, conformidade e decisão de adoção com baseline | spec (→ 0029) | experimento reversível; um único loop; domínio e mandatos permanecem próprios |
+| 95 | P2: implantação no ambiente do cliente, conector mínimo, inferência compatível e controle de rede | spec (→ 0031) | após 0030; manifesto, pacote reproduzível, recuperação e prova de rede; sem promessa de capacidade já entregue |
 | 12 | Vídeo do produto (até 3 min) para a entrega de 30/11 | todo | regulamento 7.3; o `pitch-v10` existe mas é anterior ao produto funcionando |
 | 14 | Faixa `.vtt` de legendas no vídeo `pitch-v10` do site | todo | axe `video-caption` |
 | 20 | `og:url`/`og:image` em `site/src/layouts/Base.astro` apontam o domínio antigo da marca (resíduo no `<head>` do site da equipe) | todo | achado do reviewer da `hardening`, 23/11; path é da `escopo-produto` |
@@ -92,6 +99,23 @@ executa dentro do escopo sob guardrails determinísticas. As specs 0024 a
 registra contratos, prioridades, dependências e mudança da aprovação por
 contato para autorização por mandato nos novos fluxos. Esta rodada cria
 specs, planos e tasks; a implementação permanece pendente.
+
+## Privacidade de inferência em 28/11: itens 89 a 95
+
+Pedido do usuário: minimizar a exposição de dados sensíveis de possíveis
+clientes e registrar backlog e specs. A [0030](specs/0030-privacidade-inferencia/spec.md)
+centraliza política de saída, projeções mínimas, referências opacas, extração
+na fronteira permitida, perfis de destino, retenção e evidência na UI. Seus
+evals precisam provar ausência dos marcadores proibidos nos pontos observados
+e execução correta sob mandato, sem confirmações intermediárias.
+
+A [0031](specs/0031-ambiente-cliente/spec.md) define a evolução P2 para ambientes
+controlados pelo cliente. Diferencia SaaS minimizado, híbrido e privado, com
+manifesto, rede, pacote reproduzível e aceitação própria. As duas specs têm
+planos, tasks, checklist e análise; implementação e habilitação contratual
+permanecem pendentes. O [brief](specs/0030-privacidade-inferencia/brief-integracao.md)
+registra decisões e fontes. As correções do primeiro marco de mandatos
+continuam primeiro; a barreira de inferência antecede a ampliação com dados reais.
 
 ## Rodada técnica autorizada em 28/11: itens 53 a 56
 
