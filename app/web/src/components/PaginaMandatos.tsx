@@ -9,7 +9,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { Contato } from '../../../shared/model.ts';
-import { ErroApi, listarPedidos, type PedidoResumo } from '../api.ts';
+import { ErroApi, listarPedidos, notificarLimiteDemo, type PedidoResumo } from '../api.ts';
 import { listarContatos } from '../apiOps.ts';
 import { listarCasos } from '../operacao/api.ts';
 import type { CasoLista } from '../operacao/dominio.ts';
@@ -72,7 +72,11 @@ async function api<T>(url: string, init?: RequestInit): Promise<T> {
   }
   const corpo = (await r.json().catch(() => ({}))) as Record<string, unknown>;
   if (!r.ok) {
-    const base = typeof corpo['erro'] === 'string' ? corpo['erro'] : `Falha HTTP ${r.status}`;
+    const erroBruto = typeof corpo['erro'] === 'string' ? corpo['erro'].trim() : '';
+    const base =
+      r.status === 429
+        ? notificarLimiteDemo(erroBruto)
+        : erroBruto || `Falha HTTP ${r.status}`;
     const motivo = typeof corpo['motivo'] === 'string' ? rotuloMotivos(corpo['motivo']) : '';
     throw new ErroApi(motivo ? `${base} Motivo: ${motivo}.` : base, r.status);
   }

@@ -27,6 +27,7 @@ import {
   enviarArquivo,
   enviarMandato,
   extrairMensagemErroMandato,
+  notificarLimiteDemo,
 } from './api.ts';
 
 export interface OpcoesNotificarDireto {
@@ -100,11 +101,15 @@ async function pedirJsonOps<T>(caminho: string, init?: RequestInit): Promise<T> 
   if (!resposta.ok) {
     const corpo: unknown = await resposta.json().catch(() => null);
     const obj = ehObjeto(corpo) ? corpo : null;
-    const msg =
+    const msgBruta =
       (typeof obj?.['mensagem'] === 'string' && obj['mensagem'].trim()) ||
       (typeof obj?.['erro'] === 'string' && obj['erro'].trim()) ||
       (typeof obj?.['motivo'] === 'string' && obj['motivo'].trim()) ||
-      `O servidor respondeu ${resposta.status}.`;
+      '';
+    const msg =
+      resposta.status === 429
+        ? notificarLimiteDemo(msgBruta)
+        : msgBruta || `O servidor respondeu ${resposta.status}.`;
     const codigo = typeof obj?.['codigo'] === 'string' ? (obj['codigo'] as string) : undefined;
     const versaoBruta = obj?.['versaoAtual'];
     const versaoAtual =
@@ -296,6 +301,7 @@ export async function transmitirMandatoStream(
   if (!resposta.ok) {
     const corpo: unknown = await resposta.json().catch(() => null);
     const { mensagem, motivo } = extrairMensagemErroMandato(resposta.status, corpo);
+    if (resposta.status === 429) notificarLimiteDemo(mensagem);
     throw new ErroMandatoApi(mensagem, resposta.status, motivo);
   }
 
@@ -331,6 +337,7 @@ export async function transmitirMandatoStream(
     } else if (ev.tipo === 'fim') {
       agenteFinal = ev.resultado;
     } else if (ev.tipo === 'erro') {
+      if (ev.status === 429) notificarLimiteDemo(ev.mensagem);
       erroStream = new ErroMandatoApi(ev.mensagem, ev.status, ev.motivo);
     }
   };
@@ -523,10 +530,14 @@ export async function ancorarPedido(pedidoId: string): Promise<ResultadoAncora> 
   }
   if (!resposta.ok) {
     const obj = ehObjeto(corpo) ? corpo : null;
-    const msg =
+    const msgBruta =
       (typeof obj?.['erro'] === 'string' && obj['erro'].trim()) ||
       (typeof obj?.['motivo'] === 'string' && obj['motivo'].trim()) ||
-      `O servidor respondeu ${resposta.status}.`;
+      '';
+    const msg =
+      resposta.status === 429
+        ? notificarLimiteDemo(msgBruta)
+        : msgBruta || `O servidor respondeu ${resposta.status}.`;
     throw new ErroApi(msg, resposta.status);
   }
   return corpo as ResultadoAncora;

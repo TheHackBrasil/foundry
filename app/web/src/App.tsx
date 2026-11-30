@@ -1,7 +1,8 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react';
 import type { AlvoFocoGenUI, CampoVigiado, Parte } from '../../shared/model.ts';
-import { ErroApi, obterPedido } from './api.ts';
+import { ErroApi, inscreverLimiteDemo, obterEstadoDemo, obterPedido } from './api.ts';
 import { ErroNotificacaoNaoEntregue, ancorarPedido, notificarDireto, type OpcoesNotificarDireto } from './apiOps.ts';
+import { AvisoEstadoDemo } from './components/AvisoEstadoDemo.tsx';
 import { Cabecalho } from './components/Cabecalho.tsx';
 import { DrawerAgenda } from './components/DrawerAgenda.tsx';
 import { DrawerAuditoria } from './components/DrawerAuditoria.tsx';
@@ -137,6 +138,27 @@ export function App() {
   const [envioAberto, setEnvioAberto] = useState(false);
   const [comandoInicialIA, setComandoInicialIA] = useState<string | null>(null);
   const [focoPendenteTorre, setFocoPendenteTorre] = useState<AlvoFocoGenUI | null>(null);
+  const [escritaDesabilitada, setEscritaDesabilitada] = useState(false);
+  const [avisoLimite429, setAvisoLimite429] = useState<string | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void obterEstadoDemo(controller.signal).then((estado) => {
+      if (!controller.signal.aborted && estado?.escritaDesabilitada) {
+        setEscritaDesabilitada(true);
+      }
+    });
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    return inscreverLimiteDemo((mensagem) => {
+      setAvisoLimite429(mensagem);
+      torre.anunciar(mensagem);
+    });
+  }, [torre.anunciar]);
+
+  const avisoDemoVisivel = escritaDesabilitada || avisoLimite429 !== null;
 
   const menuBtnRef = useRef<HTMLButtonElement | null>(null);
   const fecharMenuBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -598,7 +620,11 @@ export function App() {
           </div>
         </aside>
 
-        <div className="palco-coluna" inert={menuMobileAberto || undefined}>
+        <div
+          className="palco-coluna"
+          data-aviso-demo={avisoDemoVisivel ? 'true' : undefined}
+          inert={menuMobileAberto || undefined}
+        >
           <Cabecalho
             rota={torre.rota}
             pedidoId={torre.selecionado}
@@ -613,6 +639,12 @@ export function App() {
             menuBtnRef={menuBtnRef}
             tema={tema}
             aoTema={trocarTema}
+          />
+
+          <AvisoEstadoDemo
+            escritaDesabilitada={escritaDesabilitada}
+            avisoLimite429={avisoLimite429}
+            aoFecharLimite429={() => setAvisoLimite429(null)}
           />
 
           <main id="conteudo" tabIndex={-1} data-rota={rotaEfetiva}>
@@ -741,6 +773,7 @@ export function App() {
             <div className="modal-envio-corpo">
               <EnvioArquivos
                 emModal
+                escritaDesabilitada={escritaDesabilitada}
                 aoEnviar={selecionarAposEnvio}
                 aoAbrirRevisao={abrirRevisao}
                 aoEncaminharRevisao={encaminharParaRevisao}

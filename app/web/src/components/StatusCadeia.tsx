@@ -103,6 +103,8 @@ export const StatusCadeia = memo(function StatusCadeia({
     try {
       await aoAncorar();
       setPulsoLocal((n) => n + 1);
+    } catch (e) {
+      aoAnunciar?.(e instanceof Error ? e.message : 'Não foi possível ancorar este pedido.');
     } finally {
       setAncorando(false);
     }

@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Contato, Evento, ProjecaoPedido, RespostaAuditoria } from '../../shared/model.ts';
-import { autoForkPedidoNaSessao, type PedidoResumo } from './api.ts';
+import {
+  ErroApi,
+  autoForkPedidoNaSessao,
+  notificarLimiteDemo,
+  type PedidoResumo,
+} from './api.ts';
 import {
   assinaturaAuditoria,
   assinaturaContatos,
@@ -358,10 +363,25 @@ export function useTorre() {
       if (existente?.daSessao) return existente.pedidoId;
 
       const r = await autoForkPedidoNaSessao(alvo);
-      if (r.enviados === 0 || !r.pedidoId) return null;
+      if (r.enviados === 0 || !r.pedidoId) {
+        if (r.statusErro === 429) {
+          const msg = notificarLimiteDemo(r.mensagemErro);
+          anunciar(msg);
+          throw new ErroApi(msg, 429);
+        }
+        const detalhe = r.mensagemErro ?? r.falhas[0];
+        if (detalhe) {
+          anunciar(`Não foi possível copiar o pedido para sua sessão: ${detalhe}`);
+        }
+        return null;
+      }
       await recarregarLista();
       await carregarPedido(r.pedidoId);
-      anunciar(`Pedido ${chaveCurta(r.pedidoId)} copiado para sua sessão isolada.`);
+      anunciar(
+        r.usouFallback
+          ? `Exemplos carregados na sua sessão isolada (pedido ${chaveCurta(r.pedidoId)}).`
+          : `Pedido ${chaveCurta(r.pedidoId)} copiado para sua sessão isolada.`,
+      );
       return r.pedidoId;
     },
     [pedidos, recarregarLista, carregarPedido, anunciar],

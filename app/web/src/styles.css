@@ -372,6 +372,9 @@ s { text-decoration-thickness: 1px; }
   min-width: 0;
   min-height: 100dvh;
 }
+.palco-coluna[data-aviso-demo='true'] {
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
 
 /* ---------- barra superior limpa em pedra/papel lapidado (54px) ---------- */
 .topo {
@@ -4097,4 +4100,106 @@ main[data-rota='ia'] {
 .drawer-corpo > .pilula-erro svg {
   flex: none;
   margin-top: 0.125rem;
+}
+
+/* Faixa discreta de estado da demonstração (kill-switch e HTTP 429):
+   mantém contraste AA/AAA nos dois temas sem bloquear leitura nem gerar overflow. */
+.aviso-demo-faixa {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.625rem 0.875rem;
+  padding: 0.5625rem 1.75rem;
+  background: var(--warn-bg);
+  color: var(--text);
+  border-bottom: 1px solid color-mix(in srgb, var(--warn) 32%, var(--border));
+  border-inline-start: 3px solid var(--warn);
+  font-size: var(--fs-meta);
+  line-height: 1.45;
+  min-width: 0;
+}
+.aviso-demo-faixa[data-tipo='limite'] {
+  background: var(--error-bg);
+  border-bottom-color: color-mix(in srgb, var(--error) 35%, var(--border));
+  border-inline-start-color: var(--error);
+}
+.aviso-demo-conteudo {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.aviso-demo-conteudo svg {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+  margin-top: 0.15rem;
+  color: var(--error);
+}
+.aviso-demo-texto {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.aviso-demo-rotulo {
+  font-weight: 700;
+  color: var(--warn);
+}
+.aviso-demo-faixa[data-tipo='limite'] .aviso-demo-rotulo {
+  color: var(--error);
+}
+.aviso-demo-fechar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+.aviso-demo-fechar svg {
+  width: 1rem;
+  height: 1rem;
+}
+@media (hover: hover) and (pointer: fine) {
+  .aviso-demo-fechar:hover {
+    background: color-mix(in srgb, var(--text) 10%, transparent);
+  }
+}
+.aviso-demo-fechar:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.envio-aviso-leitura {
+  margin: 0;
+  padding: 0.625rem 0.75rem;
+  border-radius: var(--r-sm);
+  background: var(--warn-bg);
+  border-inline-start: 3px solid var(--warn);
+  color: var(--text);
+  font-size: var(--fs-meta);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 720px) {
+  .aviso-demo-faixa {
+    padding: 0.625rem 1rem;
+    align-items: flex-start;
+  }
+  .aviso-demo-fechar {
+    width: 2.75rem;
+    height: 2.75rem;
+    margin: -0.375rem -0.5rem -0.375rem 0;
+  }
+}
+@media (forced-colors: active) {
+  .aviso-demo-faixa,
+  .envio-aviso-leitura {
+    border: 1px solid CanvasText;
+  }
 }
