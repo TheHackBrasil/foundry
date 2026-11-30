@@ -8,126 +8,151 @@ cada divergência e um operador de IA cobra a transportadora por e-mail,
 WhatsApp e ligação até obter resposta. Cada passo fica registrado na
 linha do tempo do caso e na trilha de evidências.
 
-## Como o acesso funciona
+## Acesso e primeira tela
 
 Abra a URL. A primeira visita cria uma sessão própria (cookie do
 navegador): seus envios, contatos e casos ficam isolados dos demais
 visitantes. Em janela anônima cada sessão é nova.
 
-A página inicial mostra também os exemplos públicos (três pedidos,
-casos e revisões de demonstração). Eles são somente leitura: servem
-para navegar, não aceitam ações reais. O teste real acontece na sua
-sessão, a partir dos passos abaixo.
+A página inicial mostra dois cards de entrada:
 
-## Caminho 1: demonstração guiada, 5 minutos
+- **Demonstração interativa** (marcada "Ambiente simulado"): cenário
+  guiado e isolado da operação real, sem usar contatos pessoais. É o
+  caminho A abaixo.
+- **Primeiro uso real**: checklist de cinco etapas para operar de
+  verdade, a começar por "Enviar um documento real". É o caminho B.
+
+Os pedidos e casos que já aparecem (Krona, PackSul, fornecedores
+fictícios) são exemplos públicos somente leitura: servem para navegar,
+não aceitam ações. O teste real acontece na sua sessão.
+
+## Caminho A: demonstração interativa, 5 minutos
 
 Zero configuração. Não usa seu telefone nem seu e-mail: toda a
 transportadora é sintética e rotulada como tal.
 
-1. Na página inicial, clique em **Iniciar demonstração**.
-2. O roteiro executa cinco etapas: cobrança por e-mail, resposta
-   insuficiente da transportadora, retorno prometido, revisão do
-   analista e conclusão.
-3. Acompanhe cada etapa na linha do tempo e abra as evidências geradas.
+No card **Demonstração interativa**, os cinco passos já vêm listados:
 
-É o caminho mais rápido para ver o produto andando. O caminho 2 usa os
-canais de verdade, com mensagens chegando no seu aparelho.
+1. **Enviar cobrança sintética**: clique no botão "Enviar cobrança
+   sintética pelo SMTP local". A cobrança sai pelo servidor e a
+   transportadora sintética responde.
+2. **Receber promessa sem posição e abrir revisão**: a resposta
+   insuficiente vira item na fila de revisão.
+3. **Avançar o relógio da demo e receber o retorno**: a simulação
+   avança o tempo e o retorno prometido chega.
+4. **Descartar a promessa superada e aprovar a posição recebida**.
+5. **Conferir cobrança respondida e caso concluído**.
 
-## Caminho 2: fluxo real, com seu e-mail e celular
+Se errar ou quiser recomeçar, "Reiniciar demonstração" zera o cenário.
+O link "Detalhes técnicos" no card explica o mecanismo (SMTP local,
+relógio simulado, dados sintéticos).
 
-São três preparos de um minuto cada: agenda, documentos, acionar.
+## Caminho B: fluxo real, com seu e-mail e celular
 
-### Passo 1: agenda de contatos
+Siga o checklist "Primeiro uso real" (botão "Ver etapas" abre a lista
+completa). A sequência abaixo cobre o que o checklist pede, com os
+detalhes de cada tela.
 
-O operador só fala com contatos cadastrados na sua sessão. No topo da
-tela, botão **Agenda** abre a "Agenda dos 5 setores". Cadastre na parte
-**transportadora** três contatos, um por canal:
+### B1. Enviar um documento real
 
-- e-mail: seu endereço de e-mail
+Clique em **Enviar documento** (na home ou no botão fixo no canto
+inferior esquerdo). Na janela de envio há duas opções:
+
+- **Exemplos prontos em 1 clique**: três arquivos que o próprio servidor
+  envia sem download (cce-reagendamento.xml, email-corpo.eml,
+  planilha-desconhecida.xlsx).
+- **Kit de download**: links para baixar e reenviar, nos formatos
+  aceitos (.xml de NF-e/CT-e/CC-e, .csv/.xlsx de planilha, .eml, .pdf).
+
+Para abrir casos de divergência de verdade, baixe e envie juntos os
+três arquivos do kit divergente:
+
+- https://forseti-production-fcb91f35.up.railway.app/exemplos/nfe-ok.xml
+- https://forseti-production-fcb91f35.up.railway.app/exemplos/cte-ok.xml
+- https://forseti-production-fcb91f35.up.railway.app/exemplos/planilha.csv
+
+Os três falam da mesma NF-e e divergem de propósito: a NF-e declara 10
+volumes e 510 kg, o CT-e declara 12 volumes e 520 kg, a planilha
+confirma o CT-e e marca o embarque como atrasado. (Os mesmos arquivos
+estão no repositório em `app/web/public/exemplos/`.)
+
+Ao enviar, o "Resultado dos envios" mostra os eventos criados no
+pedido. Os casos aparecem em **Casos** no menu lateral: divergências de
+peso (transportadora), volumes (CD) e status, marcados como da sua
+sessão.
+
+### B2. Cadastrar seus contatos na Agenda
+
+Antes de acionar, o operador precisa de alguém para contatar. Abra
+**Agenda** no topo ("Agenda dos 5 setores") e cadastre na parte
+**transportadora** um contato por canal:
+
+- e-mail: seu endereço
 - WhatsApp: seu celular no formato +55 DDD número (ex.: +55 11 99999-0000)
 - ligação: o mesmo celular
 
-Sem contato do canal, o operador pula para o próximo da escada; sem
+Sem contato no canal, o operador pula para o próximo da escada; sem
 nenhum, o caso escala para o analista.
 
-### Passo 2: enviar documentos que divergem
+### B3. Acionar o operador
 
-Botão **Enviar documento** na página inicial. Os formatos aceitos:
-.xml (NF-e, CT-e, CC-e), .csv e .xlsx (planilha), .eml (e-mail com
-anexo) e .pdf.
+Em **Casos**, abra o caso de **peso** da sua sessão (é o que cobra a
+transportadora) e clique em **Acionar operador**. A linha do tempo do
+caso passa a mostrar cada decisão: operador assume, consulta a agenda,
+planeja o contato, pede aprovação. **Aprove o plano** no painel que
+aparece (basta o clique; a demo não pede senha).
 
-Para o teste, use o kit de exemplos do próprio app: na janela de envio,
-baixe **nfe-ok.xml**, **cte-ok.xml** e **planilha.csv** e envie os três
-juntos. O kit é montado para divergir de propósito: a NF-e declara 10
-volumes e 495 kg, o CT-e declara 12 volumes e 520 kg, a planilha
-confirma os números do CT-e e marca o embarque como atrasado.
+### B4. Responder nos canais
 
-O cruzamento abre casos de divergência automaticamente. Eles aparecem
-em **Casos** (#/casos): um para peso (responsável: transportadora), um
-para volumes (responsável: CD).
+A escada é e-mail, depois WhatsApp, depois ligação. Responda em
+qualquer um:
 
-### Passo 3: acionar o operador
+- **E-mail**: a cobrança chega na sua caixa. Responda normalmente; o
+  sistema classifica a resposta e registra no caso. Sem resposta, o
+  operador sobe de degrau depois do prazo (30 min na demo).
+- **WhatsApp**: a mensagem chega no celular cadastrado. Converse à
+  vontade: enquanto a conversa estiver aberta, o agente responde no
+  contexto do caso, e agrupa rajadas de mensagens numa resposta só.
+- **Ligação**: o degrau final liga com voz sintética. Transcrição e
+  gravação viram evidências do caso.
 
-Abra o caso de **peso** (é o que cobra a transportadora) e clique em
-**Acionar operador**. A partir daí a linha do tempo do caso mostra cada
-decisão: o operador assume, consulta a agenda, planeja o contato e pede
-aprovação. **Aprove o plano** quando o painel de aprovação aparecer
-(basta o clique; a demo não pede senha).
-
-### Passo 4: responder nos canais
-
-A escada de contato é e-mail primeiro, depois WhatsApp, depois ligação.
-Responda em qualquer um para interagir com o agente:
-
-- **E-mail:** a cobrança chega no endereço cadastrado. Responda o
-  e-mail normalmente; o sistema classifica a resposta e registra no
-  caso. Sem resposta, o operador sobe de degrau depois do prazo (30 min
-  nesta demo).
-- **WhatsApp:** a mensagem chega no celular cadastrado. Responda à
-  vontade: enquanto a conversa estiver aberta, o agente responde sempre
-  no contexto do caso. Se a pessoa mandar várias mensagens seguidas, o
-  agente espera a rajada parar e responde uma vez só.
-- **Ligação:** o degrau final liga para o celular com voz sintética. A
-  transcrição e a gravação viram evidências do caso.
-
-Cada envio, resposta e decisão aparece na **linha do tempo** do caso.
-Respostas classificadas entram na **fila de revisão**, e a transcrição
-completa fica disponível nas **evidências** e no dossiê do caso.
+Cada envio, resposta e decisão aparece na linha do tempo. Respostas
+classificadas entram na fila de **Revisão** (contador no topo), e a
+transcrição completa fica nas **evidências** e no dossiê do caso.
 
 ### O que experimentar além do caminho feliz
 
 - Mande um WhatsApp solto para o número do sistema depois que a
-  conversa fechar: chega o aviso fixo de que não há pendência para o
-  número (um aviso por dia por número).
-- Não responda nada: a escada sobe sozinha pelos degraus (e-mail, 30
-  min; WhatsApp, 15 min) até a ligação ou o escalonamento.
-- Envie uma planilha de colunas desconhecidas (exemplo
-  planilha-desconhecida.xlsx): a IA classifica e manda para a fila de
-  revisão em vez de forçar a leitura.
+  conversa fechar: chega o aviso fixo de que não há pendência (um aviso
+  por dia por número).
+- Não responda nada: a escada sobe sozinha (e-mail, 30 min; WhatsApp,
+  15 min) até a ligação ou o escalonamento.
+- Envie o exemplo planilha-desconhecida.xlsx em 1 clique: a IA
+  classifica e manda para a fila de revisão em vez de forçar a leitura.
 
 ## Regras que ficam ligadas na demo
 
-A demo está aberta para teste, mas alguns limites continuam valendo por
-serem do produto:
+A demo está aberta para teste, mas os limites do produto seguem
+valendo:
 
 - O operador só contata pessoas da sua agenda, e só dentro de um caso
   aberto. Mensagem solta fora de conversa não ganha resposta livre.
-- Limite de tentativas por número por dia (100 na demo) e teto de custo
-  estimado por caso e por dia.
-- Exemplos públicos e contatos importados de documentos não aceitam
-  ação do operador; só contatos manuais da sua sessão.
-- Em caso de saída anômala, o operador encerra e escala para o analista
-  em vez de insistir.
+- Limite de tentativas por número por dia e teto de custo estimado por
+  caso e por dia.
+- Exemplos públicos e contatos vindos de documentos não aceitam ação do
+  operador; só contatos manuais da sua sessão.
+- Sem canal, sem contato ou sem resposta, o caso escala para humano com
+  o motivo declarado, nunca some.
 
 ## Se algo não acontecer
 
 | Sintoma | Provável causa | O que fazer |
 |---|---|---|
-| Cobrança de e-mail não chega | caixa de spam ou envio em fila | confira o spam; a tentativa fica na linha do tempo |
-| WhatsApp não chega e canal aparece indisponível | driver do WhatsApp fora do ar em prod | teste e-mail e ligação; avise o time |
+| Cobrança de e-mail não chega | caixa de spam ou fila de envio | confira o spam; a tentativa fica na linha do tempo |
+| WhatsApp não chega | driver do WhatsApp fora do ar em prod | teste e-mail e ligação; avise o time |
 | Ligação não dispara | degraus anteriores ainda em prazo | espere a escada ou responda em outro canal |
-| Botão de acionar não aparece | caso é dos exemplos públicos (somente leitura) | envie o kit na sua sessão e acione o caso dele |
-| Plano esperando aprovação | aprovação aberta pede só o clique | aprove no painel que aparece no caso |
+| Caso não deixa acionar | caso dos exemplos públicos (somente leitura) | envie o kit na sua sessão e acione o caso dele |
+| Plano esperando | aprovação pede só o clique | aprove no painel que aparece no caso |
 
 ## O que observar como avaliador
 
@@ -137,4 +162,4 @@ serem do produto:
   lista de destinos, limite e aprovação; o motivo do bloqueio fica
   registrado.
 - Encerramento honesto: sem canal, sem contato ou sem resposta, o caso
-  escala para humano com o motivo declarado, nunca some.
+  escala para humano com o motivo declarado.
