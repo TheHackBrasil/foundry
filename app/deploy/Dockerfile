@@ -36,6 +36,10 @@ COPY package.json tsconfig.json ./
 COPY server/ ./server/
 # Operador da spec 0018 (escada, canais, agente): o servidor importa no boot.
 COPY operador/ ./operador/
+# A demo server-side usa o motor interativo da harness no runtime
+# (server/demo.ts -> harness/demo-interativa.ts). Testes e evals ficam fora
+# pelo dockerignore; os arquivos copiados cobrem os imports transitivos.
+COPY harness/ ./harness/
 COPY shared/ ./shared/
 COPY seed/ ./seed/
 COPY contracts/abi/ ./contracts/abi/

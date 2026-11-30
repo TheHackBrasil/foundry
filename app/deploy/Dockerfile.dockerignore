@@ -11,3 +11,8 @@
 contracts/*
 !contracts/abi
 web/evidencias
+# Testes, evals e artefatos operacionais da harness nao entram na imagem.
+**/*.test.ts
+harness/evals
+harness/demo-mandatos
+harness/relatorios
