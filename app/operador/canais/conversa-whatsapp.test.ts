@@ -18,6 +18,8 @@ import {
   transcricaoConversa,
   validarTurno,
   variaveisConversa,
+  AVISO_INTERVALO_MS,
+  AVISO_SEM_CONVERSA,
   INATIVIDADE_MS,
   ABANDONO_MS,
   MAX_RESPOSTAS_AGENTE,
@@ -137,14 +139,14 @@ describe('motor', () => {
     expect((await h.conversas.ler('c1'))?.falas).toHaveLength(3);
   });
 
-  it('numero sem conversa nao entra; com conversa entra e ganha resposta', async () => {
+  it('numero sem conversa nao entra mas ganha o aviso; com conversa entra e ganha resposta', async () => {
     const h = montar();
     expect(await h.motor.receber({ de: DESTINO, texto: 'oi' })).toBe(false);
     await abrir(h);
     expect(await h.motor.receber({ de: OUTRO, texto: 'oi' })).toBe(false);
     expect(await h.motor.receber({ de: '5511900000000', texto: '  saiu para entrega  ' })).toBe(true);
     await h.motor.ocioso();
-    expect(h.enviadas).toEqual([RESPOSTA_ABERTA.resposta]);
+    expect(h.enviadas).toEqual([AVISO_SEM_CONVERSA, AVISO_SEM_CONVERSA, RESPOSTA_ABERTA.resposta]);
     const c = await h.conversas.ler('c1');
     expect(c?.falas.map((f) => f.quem)).toEqual(['agente', 'transportadora', 'agente']);
     expect(c?.falas[1]!.texto).toBe('saiu para entrega');
@@ -270,6 +272,61 @@ describe('motor', () => {
     ms += 60_000;
     await motor.varrer();
     expect(enviadas).toEqual([RESPOSTA_ABERTA.resposta]);
+  });
+
+  it('aviso sem conversa: um por numero a cada 24h, melhor esforco', async () => {
+    const h = montar();
+    expect(await h.motor.receber({ de: DESTINO, texto: 'oi' })).toBe(false);
+    expect(await h.motor.receber({ de: DESTINO, texto: 'oi de novo' })).toBe(false);
+    expect(await h.motor.receber({ de: OUTRO, texto: 'oi' })).toBe(false);
+    expect(h.enviadas).toEqual([AVISO_SEM_CONVERSA, AVISO_SEM_CONVERSA]);
+    h.andar(AVISO_INTERVALO_MS + 1);
+    expect(await h.motor.receber({ de: DESTINO, texto: 'oi' })).toBe(false);
+    expect(h.enviadas).toHaveLength(3);
+    // Conversa aberta para o numero: o aviso nao sai, a fala entra.
+    await abrir(h);
+    expect(await h.motor.receber({ de: DESTINO, texto: 'agora dentro' })).toBe(true);
+    await h.motor.ocioso();
+    expect(h.enviadas.at(-1)).toBe(RESPOSTA_ABERTA.resposta);
+  });
+
+  it('aviso sem conversa: limite persiste na porta kv e envio falho nao marca', async () => {
+    const enviadas: string[] = [];
+    let ms = 1_000_000;
+    let fora = true;
+    const avisos = kv();
+    const motor = criarConversasWhatsapp({
+      conversas: portaConversasDoKV(kv()),
+      cliente: clienteDe(RESPOSTA_ABERTA),
+      responder: () => (fora ? null : async (_d, t) => (enviadas.push(t), { idExterno: 'x' })),
+      podeResponder: async () => true,
+      destinosPermitidos: () => [DESTINO],
+      avisos,
+      concluir: async () => {},
+      agora: () => ms,
+      rajadaMs: 5,
+    });
+    // Motor fora: nada sai e o numero nao fica marcado.
+    await motor.receber({ de: DESTINO, texto: 'oi' });
+    fora = false;
+    await motor.receber({ de: DESTINO, texto: 'oi' });
+    expect(enviadas).toEqual([AVISO_SEM_CONVERSA]);
+    // Segundo processo com o mesmo kv: o limite sobrevive ao restart.
+    const outro = criarConversasWhatsapp({
+      conversas: portaConversasDoKV(kv()),
+      cliente: clienteDe(RESPOSTA_ABERTA),
+      responder: () => async (_d, t) => (enviadas.push(t), { idExterno: 'y' }),
+      podeResponder: async () => true,
+      destinosPermitidos: () => [DESTINO],
+      avisos,
+      concluir: async () => {},
+      agora: () => ms,
+    });
+    await outro.receber({ de: DESTINO, texto: 'oi' });
+    expect(enviadas).toHaveLength(1);
+    ms += AVISO_INTERVALO_MS + 1;
+    await outro.receber({ de: DESTINO, texto: 'oi' });
+    expect(enviadas).toHaveLength(2);
   });
 
   it('transcricao rotula os lados', async () => {

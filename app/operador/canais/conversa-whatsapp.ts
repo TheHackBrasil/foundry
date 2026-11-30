@@ -33,7 +33,13 @@ export const MAX_TEXTO_RESPOSTA = 600;
 export const INATIVIDADE_MS = 30 * 60_000;
 export const ABANDONO_MS = 24 * 3_600_000;
 export const RAJADA_MS = 4_000;
+export const AVISO_INTERVALO_MS = 24 * 3_600_000;
 const MAX_TEXTO_FALA = 2_000;
+
+// Quem escreve sem conversa aberta (RF11) ganha um retorno fixo, no maximo
+// um por numero a cada 24h: texto unico, sem dado de caso nem compromisso.
+export const AVISO_SEM_CONVERSA =
+  'Olá! Este canal responde apenas a solicitações em aberto. No momento não há nenhuma pendência para este número.';
 
 export const RESULTADOS_TURNO = ['respondida', 'sem_informacao', 'retorno_combinado', 'optout', 'pessoa_errada', 'em_andamento'] as const;
 export type ResultadoTurno = (typeof RESULTADOS_TURNO)[number];
@@ -167,6 +173,7 @@ export interface PortaKV {
 
 export const chaveConversa = (chave: string): string => `conversa_wa:${chave}`;
 const chaveDestino = (e164: string): string => `conversa_wa_destino:${e164}`;
+const chaveAviso = (e164: string): string => `conversa_wa_aviso:${e164}`;
 const CHAVE_ABERTAS = 'conversa_wa_abertas';
 
 export interface PortaConversas {
@@ -287,6 +294,8 @@ export interface DepsConversas {
   responder: () => ResponderWhatsapp | null;
   podeResponder: (workspace: string) => Promise<boolean>; // kill switch
   destinosPermitidos: () => readonly string[] | Promise<readonly string[]>;
+  // KV do aviso "sem conversa" (RF11); sem ele o limite vale so neste processo.
+  avisos?: PortaKV;
   concluir: (c: ConversaWhatsapp, resultado: ResultadoConversa) => Promise<void>;
   agora?: () => number;
   rajadaMs?: number;
@@ -324,6 +333,25 @@ export function criarConversasWhatsapp(d: DepsConversas): MotorConversas {
     await d.conversas.fechar(c);
     await d.concluir(c, resultado);
     log('conversa whatsapp: encerrada', { casoId: c.casoId, resultado });
+  };
+
+  // Aviso fixo para quem escreve sem conversa aberta (RF11): um por numero
+  // a cada 24h, melhor esforco — nunca derruba o roteamento da mensagem.
+  const avisosMemoria = new Map<string, number>();
+  const avisarSemConversa = async (destino: string): Promise<void> => {
+    try {
+      const ms = agora();
+      const ultimo = d.avisos ? Number(await d.avisos.ler(chaveAviso(destino))) || 0 : (avisosMemoria.get(destino) ?? 0);
+      if (ultimo > 0 && ms - ultimo < AVISO_INTERVALO_MS) return;
+      const responder = d.responder();
+      if (!responder) return;
+      await responder(destino, AVISO_SEM_CONVERSA);
+      if (d.avisos) await d.avisos.gravar(chaveAviso(destino), ms);
+      else avisosMemoria.set(destino, ms);
+      log('conversa whatsapp: aviso sem conversa enviado', { destino });
+    } catch (e) {
+      log('conversa whatsapp: aviso sem conversa falhou', e);
+    }
   };
 
   const turno = async (chave: string): Promise<void> => {
@@ -372,7 +400,10 @@ export function criarConversasWhatsapp(d: DepsConversas): MotorConversas {
       const limpo = texto.trim().slice(0, MAX_TEXTO_FALA);
       if (!destino || !limpo) return false;
       const chave = await d.conversas.chaveDoDestino(destino);
-      if (!chave) return false;
+      if (!chave) {
+        await avisarSemConversa(destino);
+        return false;
+      }
       // A fala entra na mesma fila dos turnos: a rajada so agenda um turno.
       let aceita = false;
       await emSerie(chave, async () => {

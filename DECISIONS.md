@@ -844,3 +844,10 @@ divergências abertas da mesma transportadora no dia, 10 tentativas somando
 todos os casos travavam o operador cedo demais. O padrão do env segue 2
 (`OPERADOR_TENTATIVAS_DIA`); o valor alto é escolha explícita no
 backoffice, e a política continua barrando ao chegar nele.
+
+D-077: quem escreve para o número do operador no WhatsApp sem conversa
+aberta recebe um aviso fixo (RF11 da spec 0027): texto único, sem dado
+de caso nem compromisso, no máximo um por número a cada 24h, marcado em
+`operador_config`. Antes a mensagem só seguia o caminho genérico e a
+pessoa ficava sem retorno nenhum. O registro genérico continua igual;
+o envio é melhor esforço e falha não conta para o limite.

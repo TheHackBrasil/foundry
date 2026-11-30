@@ -42,8 +42,9 @@ revisão (canal sem assinatura, como a ligação) e o fluxo do caso acorda.
   a nova substitui a anterior do mesmo número.
 - RF2 (rotear): mensagem de texto recebida de um número com conversa
   aberta entra na conversa e não passa pelo caminho genérico. Sem
-  conversa aberta, nada muda (o caminho genérico segue como hoje). Vale
-  para os três motores (Meta, Twilio, Baileys).
+  conversa aberta, o caminho genérico segue como hoje, e o RF11
+  acrescenta o aviso fixo. Vale para os três motores (Meta, Twilio,
+  Baileys).
 - RF3 (sempre responder): cada mensagem recebida numa conversa aberta
   gera exatamente uma resposta. Mensagens que chegam em rajada (janela de
   alguns segundos) viram um turno só. Turnos da mesma conversa são
@@ -90,12 +91,20 @@ revisão (canal sem assinatura, como a ligação) e o fluxo do caso acorda.
 - RF10 (registro): rótulo "Conversa no WhatsApp concluída" na linha do
   tempo; a memória da transportadora conta conversa com resposta como
   resposta do canal WhatsApp.
+- RF11 (aviso sem conversa): mensagem de texto de número sem conversa
+  aberta recebe, além do registro pelo caminho genérico, uma resposta
+  fixa de aviso, texto único sem dado de caso, de terceiro ou
+  compromisso, no máximo uma vez a cada 24h por número (o horário do
+  último aviso fica em `operador_config`; sem persistência, o limite
+  vale só no processo). Falha de envio não marca o número: a próxima
+  mensagem tenta de novo.
 
 ## Não-escopo
 
 - Mídia (áudio, foto, documento) na conversa: segue ignorada.
-- Conversa iniciada pela transportadora sem contato do operador: segue o
-  caminho genérico.
+- Conversa iniciada pela transportadora sem contato do operador: não
+  abre conversa; o registro segue o caminho genérico e o aviso fixo do
+  RF11 responde uma vez a cada 24h.
 - Edição da resposta pelo analista antes do envio.
 
 ## Riscos

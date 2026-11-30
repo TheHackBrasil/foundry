@@ -918,6 +918,10 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
               : responderWhatsappFixo,
           podeResponder: async (ws) => !(await efeitoBloqueado(store, ws)),
           destinosPermitidos: () => backoffice.destinos(),
+          avisos: {
+            ler: (k) => store.lerConfigOperador(k),
+            gravar: (k, v) => store.gravarConfigOperador(k, v),
+          },
           concluir: concluirConversaNoStore({
             raiz: store,
             evidencias: portaEvidenciasDoStore(store),
