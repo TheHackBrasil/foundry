@@ -10,6 +10,10 @@
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://forseti-production-fcb91f35.up.railway.app/landing/">
   <meta property="og:image" content="https://forseti-production-fcb91f35.up.railway.app/landing/assets/og.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Forseti — visibilidade e coordenação de entregas B2B">
   <meta property="og:locale" content="pt_BR">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Forseti — Visibilidade e Coordenação de Entregas B2B">
@@ -213,7 +217,7 @@
 
   <header class="site-header">
     <div class="shell header-inner">
-      <a class="brand" href="#inicio" aria-label="Forseti, início"><img src="https://forseti-production-fcb91f35.up.railway.app/landing/assets/forseti-logo-petroleo.svg" width="786" height="299" alt="Forseti"></a>
+      <a class="brand" href="#inicio" aria-label="Forseti, início"><img class="brand-logo logo-on-light" src="https://forseti-production-fcb91f35.up.railway.app/landing/assets/forseti-logo-petroleo.svg" width="786" height="299" alt="Forseti"><img class="brand-logo logo-on-dark" src="https://forseti-production-fcb91f35.up.railway.app/landing/assets/forseti-logo-claro.svg" width="786" height="299" alt="" aria-hidden="true"></a>
       <button id="menu-toggle" class="menu-toggle" type="button" aria-controls="navegacao" aria-expanded="false" hidden>
         <svg class="od-icon" aria-hidden="true"><use href="#i-menu"/></svg><span>Menu</span>
       </button>
@@ -231,7 +235,7 @@
   </header>
 
   <main id="conteudo">
-    <section class="hero" aria-labelledby="hero-title">
+    <section data-header-dark class="hero" aria-labelledby="hero-title">
       <div class="hero-stage">
         <picture class="hero-sky" aria-hidden="true">
           <source media="(orientation: portrait)" srcset="https://forseti-production-fcb91f35.up.railway.app/landing/assets/hero-ceu-retrato.webp">
@@ -412,7 +416,7 @@
          divergência, sem unificar nem substituir sistema algum.
          ================================================================= -->
     <div class="paper-tear paper-tear--into-dark" aria-hidden="true"></div>
-    <section class="rec-section" id="como-funciona" data-sc-act="pin" data-sc-span="4.4" data-sc-drift="#0B211D" aria-labelledby="rec-title">
+    <section data-header-dark class="rec-section" id="como-funciona" data-sc-act="pin" data-sc-span="4.4" data-sc-drift="#0B211D" aria-labelledby="rec-title">
       <div class="sc-stage rec-stage" data-sc-stage>
         <div class="rec-stone" aria-hidden="true"></div>
 
@@ -526,7 +530,7 @@
          base de demonstração ao longo da rodovia, estação a estação, com a
          fita asfáltica ligando os marcos.
          ================================================================= -->
-    <section class="caso-section" id="caso" data-sc-act="pan" data-sc-span="4.6" data-sc-drift="#0A1D1A" aria-labelledby="caso-title">
+    <section data-header-dark class="caso-section" id="caso" data-sc-act="pan" data-sc-span="4.6" data-sc-drift="#0A1D1A" aria-labelledby="caso-title">
       <div class="sc-stage caso-stage" data-sc-stage>
         <div class="caso-rail" data-sc-pan="0.06">
 
@@ -856,7 +860,7 @@
 
   </main>
 
-  <footer class="site-footer">
+  <footer class="site-footer" data-header-dark>
     <div class="shell footer-inner">
       <div><a class="brand" href="#inicio" aria-label="Forseti, início"><img src="https://forseti-production-fcb91f35.up.railway.app/landing/assets/forseti-logo-claro.svg" width="786" height="299" alt="Forseti"></a><p>Visibilidade centralizada e coordenação de entregas B2B.</p><p class="footer-note">Cenários e dados operacionais nesta página são demonstrativos.</p></div>
       <div class="footer-links"><a href="#caso">Caso prático</a><a href="https://forseti-production-fcb91f35.up.railway.app/landing/sobre-nos/">Sobre nós</a><a href="#contato">Demonstração local</a><a href="#inicio">Voltar ao topo <svg class="od-icon" aria-hidden="true"><use href="#i-up"/></svg></a></div>

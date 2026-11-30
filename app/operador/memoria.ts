@@ -19,10 +19,11 @@
 // (pipeline da base, classes status_informado/retorno_prometido/...) e
 // resposta_classificada (spec 0019, classes status/promessa_com_prazo/...).
 // automatica e nao_relacionada nunca contam como resposta com conteudo.
+// conversa_concluida conta quando houve fala da transportadora (spec 0027).
 
 import type { Evento } from '../shared/model.js';
 
-export const TIPOS_MEMORIA = ['contato_aceito', 'resposta_cobranca', 'resposta_classificada', 'ligacao_concluida'] as const;
+export const TIPOS_MEMORIA = ['contato_aceito', 'resposta_cobranca', 'resposta_classificada', 'ligacao_concluida', 'conversa_concluida'] as const;
 
 // A projecao semantica precisa tambem do contato_iniciado: e ele quem liga a
 // chave do contato ao contatoId da agenda. E do transportadora_vinculada:
@@ -105,7 +106,9 @@ function eventoRespondeu(ev: Evento, p: Record<string, unknown>): boolean {
   return (
     ((ev.tipo === 'resposta_cobranca' || ev.tipo === 'resposta_classificada') &&
       CLASSES_COM_RESPOSTA.has(String(p['classe']))) ||
-    (ev.tipo === 'ligacao_concluida' && LIGACAO_ATENDIDA.has(String(p['resultado'])) && Number(p['duracaoS'] ?? 0) >= 10)
+    (ev.tipo === 'ligacao_concluida' && LIGACAO_ATENDIDA.has(String(p['resultado'])) && Number(p['duracaoS'] ?? 0) >= 10) ||
+    // Spec 0027: conversa no WhatsApp em que a transportadora escreveu.
+    (ev.tipo === 'conversa_concluida' && Number(p['mensagensTransportadora'] ?? 0) > 0)
   );
 }
 

@@ -558,6 +558,7 @@ const CATEGORIA_OPERADOR: Partial<Record<Evento['tipo'], CategoriaLinhaTempo>> =
   contato_incerto: 'tentativa',
   contato_falhou: 'tentativa',
   ligacao_concluida: 'evidencia',
+  conversa_concluida: 'evidencia',
   // Spec 0032 e operador autonomo: leitura e conferencia do comprovante e
   // a classe lida da resposta sao evidencia do caso; a decisao registrada
   // do fluxo e ato do operador. O veredito humano da revisao

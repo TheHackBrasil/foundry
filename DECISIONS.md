@@ -793,11 +793,72 @@ existia, tem API de WhatsApp mas é BSP oficial: exige a mesma
 verificação Meta, não resolve. Registrado em
 [spec 0026](specs/0026-whatsapp-twilio/spec.md).
 
-D-074: a consolidação das duas linhagens (`integra/gui-sobre-devin` com
+D-074 (errata de D-073): o chip não foi banido pela Meta. A sessão
+pareada caía no restart por três bugs do `whatsapp-baileys.ts`: o reset do
+`loggedOut` trocava `auth.state.creds` mas o `persistir` seguia gravando
+o objeto antigo (o restart logava com chave errada e levava 401); o
+código de pareamento era pedido de novo a cada QR, invalidando o que a
+pessoa digitava; e qualquer close com pareamento pela metade (`creds.me`
+sem `account`) religava fazendo login em vez de registro. Corrigido: o
+reset recarrega o auth inteiro, um código por socket, e close sem
+`account` recomeça do zero. Com isso o chip pareou por código e a
+sessão sobreviveu ao restart. A Baileys subiu para 7.0.0-rc14 (a `latest`
+do npm; a 6.7.24 virou `legacy`): conversa nova chega endereçada por
+`@lid` e a 6.x não casava a sessão do Signal entre `@lid` e o número,
+então a resposta ao envio do operador falhava ao decifrar. O parser lê
+o número em `key.remoteJidAlt`. Sobre a Twilio (D-073): conta paga criada
+no console novo não tem sandbox (só o console legado tem) e o número do
+fluxo "Try out WhatsApp" some no upgrade, então ela só serve com
+remetente próprio registrado na Meta; o motor da Twilio segue no código,
+desligado por env. `TWILIO_CONTENT_SID` passa a mandar template com o
+texto em {{1}} quando configurado.
+
+D-075: resposta no WhatsApp deixa de cair no caso errado e passa a virar
+conversa. Antes, o caminho genérico (`efeitoRespostaFone`) prendia a
+mensagem ao caso aberto mais recente do pedido, não ao caso que contatou
+o número, e o leitor determinístico só entendia status de transporte.
+Agora o `contato_aceito` de canal whatsapp abre uma conversa do contato
+(chave, caso, pedido, workspace e destino lidos do roteiro aprovado,
+estado em operador_config); enquanto ela existe, toda mensagem daquele
+número entra nela antes do caminho genérico, nos três motores (Meta,
+Twilio e Baileys respondem com texto livre na janela do inbound). Cada
+mensagem recebida gera exatamente uma resposta do agente, como na
+ligação: rajada vira um turno, turnos vão em série, o prompt
+`PROMPT_CONVERSA_WHATSAPP` é fixo e espelha o roteiro da ligação, e a
+aprovacao do analista cobre a conversa inteira. A saída passa por
+`filtrarCompromisso`, tamanho e forma; qualquer falha sai na frase
+padrão de encerramento e fecha. Teto de 6 respostas, kill switch e
+lista de destinos seguem valendo. Ao encerrar grava
+`conversa_concluida` sem texto nem telefone, a transcrição vira
+evidência whatsapp, a declaração extraída vai à revisão com fonte
+whatsapp_transportadora, opt-out vira `contato_optout` e o fluxo
+acorda. Enquanto a transportadora conversa, o degrau espera como na
+ligação (`fimContatoMs` nulo via `fimDaConversa`); sem fala dela o
+prazo corre como antes. Varredura de 60s fecha conversa parada há 30
+minutos e descarta sem evento a que nunca teve resposta em 24h.
+Registrado em [spec 0027](specs/0027-conversa-whatsapp/spec.md).
+
+D-076: o teto do ajuste "contatos por número por dia" (`tentativasDia`,
+backoffice) sobe de 10 para 100, a pedido do dono do produto: com várias
+divergências abertas da mesma transportadora no dia, 10 tentativas somando
+todos os casos travavam o operador cedo demais. O padrão do env segue 2
+(`OPERADOR_TENTATIVAS_DIA`); o valor alto é escolha explícita no
+backoffice, e a política continua barrando ao chegar nele.
+
+D-077: quem escreve para o número do operador no WhatsApp sem conversa
+aberta recebe um aviso fixo (RF11 da spec 0027): texto único, sem dado
+de caso nem compromisso, no máximo um por número a cada 24h, marcado em
+`operador_config`. Antes a mensagem só seguia o caminho genérico e a
+pessoa ficava sem retorno nenhum. O registro genérico continua igual;
+o envio é melhor esforço e falha não conta para o limite.
+
+D-078: a consolidação das duas linhagens (`integra/gui-sobre-devin` com
 o núcleo essencial e os mandatos, `origin/main` com o operador
 autônomo, landing e WhatsApp) acontece em branch própria
 (`integra/main-consolidada`), sem reescrever nenhum dos dois lados.
-Quatro decisões estruturantes. Primeira: a numeração 0019 a 0026
+Esta decisão entrou como D-074 na branch de integração e foi renumerada
+aqui porque `origin/main` já usou D-074 a D-077.
+Quatro decisões estruturantes. Primeira: a numeração 0019 a 0027
 colide de forma deliberada, porque as linhagens se numeraram em
 paralelo; os diretórios se distinguem pelo slug, a nota no índice de
 specs documenta as duas linhas e o repo-guard passa a aceitar só as

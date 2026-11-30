@@ -27,7 +27,7 @@
     "@fastify/rate-limit": "^11.3.0",
     "@fastify/static": "^10.1.12",
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "@whiskeysockets/baileys": "^6.7.24",
+    "@whiskeysockets/baileys": "7.0.0-rc14",
     "dotenv": "^18.0.10",
     "ethers": "^6.17.0",
     "exceljs": "4.4.0",
@@ -53,8 +53,5 @@
     "@types/qrcode-terminal": "^0.12.2",
     "typescript": "^7.0.2",
     "vitest": "^5.1.1"
-  },
-  "overrides": {
-    "libsignal": "6.0.0"
   }
 }

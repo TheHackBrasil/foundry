@@ -300,6 +300,7 @@ const ROTULO_TIPO: Record<string, string> = {
   contato_incerto: 'Resultado do contato incerto',
   contato_falhou: 'Contato falhou',
   ligacao_concluida: 'Ligação concluída',
+  conversa_concluida: 'Conversa no WhatsApp concluída',
   status_declarado: 'Declaração extraída',
   // Veredito humano e leitura de comprovante (contrato 0032, RF3/RF8).
   documento_lido: 'Documento lido por visão',

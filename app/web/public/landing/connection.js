@@ -32,7 +32,7 @@
     section.style.setProperty("--hands-opacity", 1 - smooth(clamp(opening / .48)));
     section.style.setProperty("--contact-glow", pulse * (1 - smooth(clamp(opening / .52))) * .65);
     section.style.setProperty("--screen-open", smooth(opening));
-    section.style.setProperty("--screen-opacity", smooth(clamp((opening - .22) / .71)));
+    section.style.setProperty("--screen-opacity", smooth(clamp((opening - .1) / .3)));
     section.style.setProperty("--ui-opacity", smooth(clamp((opening - .42) / .55)));
     reveal.inert = opening < .88 && !reveal.contains(document.activeElement);
   }

@@ -170,9 +170,12 @@ export function entradaDeMensagemBaileys(
   idsEnviados: ReadonlySet<string>,
 ): MensagemBaileysEntrada | null {
   const key = msg.key;
-  const jid = key?.remoteJid;
-  // Grupo, broadcast e endereco de privacidade (@lid) ficam fora: o
-  // efeito espera um numero de telefone, e @lid nao o revela.
+  // Conversa nova chega enderecada por @lid (endereco de privacidade, sem
+  // telefone); o servidor manda o numero junto em sender_pn, que a lib
+  // expoe como key.remoteJidAlt. Grupo, broadcast e @lid sem numero ficam
+  // fora: o efeito espera um telefone.
+  const alt = key?.remoteJidAlt;
+  const jid = key?.remoteJid?.endsWith('@lid') && alt?.endsWith('@s.whatsapp.net') ? alt : key?.remoteJid;
   if (!jid || !jid.endsWith('@s.whatsapp.net')) return null;
   const id = typeof key?.id === 'string' && key.id ? key.id : null;
   if (!id) return null;
@@ -218,13 +221,23 @@ export interface OpcoesSocketBaileys {
 
 export async function iniciarSocketBaileys(o: OpcoesSocketBaileys): Promise<SocketBaileys> {
   const log = o.log ?? (() => {});
-  const auth = await useDbAuthState({ sessao: o.sessao, ...(o.logger ? { logger: o.logger } : {}) });
+  const carregar = () => useDbAuthState({ sessao: o.sessao, ...(o.logger ? { logger: o.logger } : {}) });
+  // Recomecar troca o auth inteiro (creds, mapa e cache do Signal): so
+  // trocar auth.state.creds deixava o persistir gravando o objeto velho,
+  // e o restart seguinte logava com chave errada (401 em loop).
+  const recomecar = async () => {
+    await auth.limpar();
+    auth = await carregar();
+  };
+  let auth = await carregar();
+  // Pareamento pela metade (codigo pedido, nunca confirmado): creds.me
+  // existe sem account e o login seria recusado com 401.
+  if (auth.state.creds.me && !auth.state.creds.account) await recomecar();
   const idsEnviados = new Set<string>();
   let jidProprio: string | null = null;
   let aberto = false;
   let parado = false;
   let sock: WASocket | null = null;
-  let ultimoQr: string | null = null;
   // A versao do WA Web embutida na lib pode ja estar rejeitada pela
   // Meta (o pareamento falha com "nao foi possivel conectar"): busca a
   // vigente; se a busca falhar, segue com a embutida mesmo.
@@ -236,6 +249,7 @@ export async function iniciarSocketBaileys(o: OpcoesSocketBaileys): Promise<Sock
 
   const ligar = (): void => {
     if (parado) return;
+    let codigoPedido = false;
     const s = (o.fazerSocket ?? makeWASocket)({
       auth: auth.state,
       printQRInTerminal: false,
@@ -261,10 +275,10 @@ export async function iniciarSocketBaileys(o: OpcoesSocketBaileys): Promise<Sock
         } catch {
           /* log sem TTY: o QR cru ja bastava */
         }
-        // O QR (e o codigo junto) expira rapido e a baileys emite outro;
-        // pedir um codigo por QR novo mantem sempre um fresco no log.
-        if (u.qr !== ultimoQr && !auth.state.creds.registered && o.config.numeroPareamento) {
-          ultimoQr = u.qr;
+        // Um codigo por socket: pedir outro invalida o que a pessoa esta
+        // digitando, e so vale com creds virgens (sem creds.me).
+        if (!codigoPedido && !auth.state.creds.me && o.config.numeroPareamento) {
+          codigoPedido = true;
           void s
             .requestPairingCode(o.config.numeroPareamento)
             .then((c) => log(`whatsapp baileys: codigo de pareamento ${c}`))
@@ -280,19 +294,16 @@ export async function iniciarSocketBaileys(o: OpcoesSocketBaileys): Promise<Sock
         aberto = false;
         const code = (u.lastDisconnect?.error as { output?: { statusCode?: number } } | undefined)?.output
           ?.statusCode;
-        if (code === DisconnectReason.loggedOut) {
-          // Sessao morta (despareada no celular, conflito de sessao ou
-          // o QR expirou de vez): a linha some E as creds em memoria
-          // viram do zero — religar com creds velha faz a Meta matar
-          // o socket novo na hora, em loop.
-          void auth
-            .limpar()
-            .then(() => {
-              auth.state.creds = initAuthCreds();
-              setTimeout(ligar, RETENTA_MS).unref();
-            })
-            .catch(() => {});
-          log('whatsapp baileys: loggedOut; sessao limpa, novo pareamento necessario');
+        // Sessao morta (despareada no celular, conflito) ou close antes de
+        // o pareamento fechar (QR expirou, codigo pendente): religar com
+        // essas creds faz login em vez de registro e a Meta devolve 401.
+        // Sem account, recomeca do zero; com account, so retenta (515 do
+        // pos-pareamento, queda de rede).
+        if (code === DisconnectReason.loggedOut || !auth.state.creds.account) {
+          void recomecar()
+            .then(() => setTimeout(ligar, RETENTA_MS).unref())
+            .catch((e) => log('whatsapp baileys: falha ao recomecar a sessao', e));
+          log(`whatsapp baileys: close ${code ?? '?'} sem sessao valida; novo pareamento`);
           return;
         }
         setTimeout(ligar, RETENTA_MS).unref();
@@ -303,7 +314,7 @@ export async function iniciarSocketBaileys(o: OpcoesSocketBaileys): Promise<Sock
       for (const m of ev.messages) {
         const entrada = entradaDeMensagemBaileys(m, jidProprio, idsEnviados);
         if (!entrada) {
-          log('whatsapp baileys: mensagem ignorada', { jid: m.key?.remoteJid, fromMe: m.key?.fromMe });
+          log('whatsapp baileys: mensagem ignorada', { jid: m.key?.remoteJid, remoteJidAlt: m.key?.remoteJidAlt, fromMe: m.key?.fromMe });
           continue;
         }
         log('whatsapp baileys: mensagem recebida', { de: entrada.de });

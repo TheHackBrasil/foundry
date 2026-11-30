@@ -52,6 +52,9 @@ export interface DepsWebhookWhatsapp {
   // Workspaces candidatas da mensagem (META_WA_WORKSPACE, por virgula).
   workspaces: readonly string[] | (() => readonly string[]);
   extrator?: (texto: string) => Promise<ExtracaoDeclarada | null>;
+  // Spec 0027: numero com conversa aberta entra na conversa e nao passa
+  // pelo caminho generico. true = mensagem aceita pela conversa.
+  conversa?: (m: { de: string; texto: string }) => Promise<boolean>;
   hoje?: () => string;
   agora?: () => number;
   limiteEscrita?: Record<string, unknown>;
@@ -110,7 +113,7 @@ const cabecalhoUnico = (req: FastifyRequest, nome: string): string | undefined =
 // HTTP.
 export type DepsEfeitoWhatsapp = Pick<
   DepsWebhookWhatsapp,
-  'store' | 'canal' | 'workspaces' | 'extrator' | 'hoje' | 'agora'
+  'store' | 'canal' | 'workspaces' | 'extrator' | 'conversa' | 'hoje' | 'agora'
 >;
 
 // A agenda decide a workspace: cada candidata recebe a chamada e a via
@@ -120,6 +123,10 @@ export type DepsEfeitoWhatsapp = Pick<
 export async function efeitoWhatsapp(deps: DepsEfeitoWhatsapp, msg: MensagemWhatsapp): Promise<RespostaEfeitoEntrada> {
   const remetente = normalizarTelefoneE164(`+${msg.de}`);
   if (!remetente) return { efeito: false, motivo: 'remetente_invalido' };
+
+  // Numero em conversa (spec 0027): a mensagem e do caso que a contatou,
+  // nao uma resposta espontanea para o roteador generico.
+  if (deps.conversa && (await deps.conversa({ de: remetente, texto: msg.texto }))) return { efeito: true };
 
   const candidatas = (typeof deps.workspaces === 'function' ? deps.workspaces() : deps.workspaces).slice(
     0,

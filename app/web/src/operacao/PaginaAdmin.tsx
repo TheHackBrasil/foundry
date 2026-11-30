@@ -59,7 +59,7 @@ const CAMPOS_AJUSTE: Array<{ chave: CampoNumero; rotulo: string; unidade: string
     rotulo: 'Contatos por número por dia',
     unidade: 'vezes',
     min: 1,
-    max: 10,
+    max: 100,
     ajuda: 'Quantas vezes a IA pode ligar ou mandar WhatsApp para o mesmo número no mesmo dia, somando todos os casos.',
   },
   {

@@ -61,6 +61,8 @@ export type TipoEvento =
   | 'contato_incerto'
   | 'contato_falhou'
   | 'ligacao_concluida'
+  // Spec 0027: fim da conversa no WhatsApp (resultado, contagens e hash).
+  | 'conversa_concluida'
   | 'contato_optout'
   | 'cobranca_enviada'
   | 'cobranca_expirada'
@@ -119,6 +121,7 @@ export const TIPOS_OPERADOR = [
   'contato_incerto',
   'contato_falhou',
   'ligacao_concluida',
+  'conversa_concluida',
   'contato_optout',
   'cobranca_enviada',
   'cobranca_expirada',

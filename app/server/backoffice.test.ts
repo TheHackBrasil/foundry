@@ -88,7 +88,7 @@ describe('ajustes do operador', () => {
     const r = await app.inject({ method: 'PUT', url: '/api/admin/config', headers: auth, payload: { ajustes: { prazoEmailMin: 2, janelaInicio: 0, janelaFim: 24 } } });
     expect(r.statusCode).toBe(200);
     expect(r.json().ajustes).toMatchObject({ prazoEmailMin: 2, janelaInicio: 0, janelaFim: 24 });
-    const ruim = await app.inject({ method: 'PUT', url: '/api/admin/config', headers: auth, payload: { ajustes: { tentativasDia: 99 } } });
+    const ruim = await app.inject({ method: 'PUT', url: '/api/admin/config', headers: auth, payload: { ajustes: { tentativasDia: 101 } } });
     expect(ruim.statusCode).toBe(400);
     await app.close();
   });

@@ -80,6 +80,28 @@ interface ErroMeta {
 // janela de 24h e so template passa.
 const CODIGO_JANELA_META = 131047;
 
+// Resposta livre da conversa (spec 0027): sempre dentro da janela de 24h
+// aberta pela mensagem recebida, entao sai texto, nunca template.
+export function criarResponderWhatsappMeta(o: { config: ConfigWhatsapp; fetch?: FetchWhatsapp }): (destino: string, texto: string) => Promise<{ idExterno: string }> {
+  const fetcher = o.fetch ?? ((url, init) => fetch(url, init));
+  const url = `${URL_API_META}/${o.config.apiVersion}/${o.config.phoneNumberId}/messages`;
+  return async (destino, texto) => {
+    const r = await fetcher(url, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${o.config.token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ messaging_product: 'whatsapp', to: destino.replace(/^\+/, ''), type: 'text', text: { body: texto } }),
+    });
+    const corpo: unknown = await r.json().catch(() => null);
+    if (!r.ok) {
+      const c = Number((corpo as ErroMeta | null)?.error?.code);
+      throw new Error(`meta_${Number.isFinite(c) && c > 0 ? c : r.status}`);
+    }
+    const id = (corpo as { messages?: Array<{ id?: unknown }> } | null)?.messages?.[0]?.id;
+    if (typeof id !== 'string' || !id) throw new Error('meta: id da mensagem ausente');
+    return { idExterno: id };
+  };
+}
+
 export function criarCanalWhatsappCloud(o: OpcoesCanalWhatsapp): AdaptadorCanal {
   const fetcher = o.fetch ?? ((url, init) => fetch(url, init));
   const url = `${URL_API_META}/${o.config.apiVersion}/${o.config.phoneNumberId}/messages`;

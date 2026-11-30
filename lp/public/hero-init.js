@@ -20,18 +20,37 @@
           if (!r.ok) throw new Error('manifesto da cena');
           return r.json();
         }),
-        fetch(new URL('assets/hero-logistics.bin.gz', base)),
+        fetch(new URL('assets/hero-logistics-base.bin.gz', base)),
       ]);
       if (!gzResponse.ok || !gzResponse.body) throw new Error('binário da cena');
       const stream = gzResponse.body.pipeThrough(new DecompressionStream('gzip'));
       const binary = await new Response(stream).arrayBuffer();
       for (const model of Object.values(manifest.models)) {
         model.vertices = { buffer: binary, ...model.vertices };
-        if (model.splats) model.splats = { buffer: binary, ...model.splats };
+        // Os splats ficam fora da base: chegam na segunda fase, depois do
+        // primeiro paint, e o renderer os acopla sem reiniciar a cena.
       }
       return manifest;
     } catch (error) {
       console.info('Forseti: cena binária indisponível, usando formato legado.', error.message);
+      return null;
+    }
+  }
+
+  async function loadDetailData() {
+    try {
+      const gzResponse = await fetch(new URL('assets/hero-logistics-splats.bin.gz', base));
+      if (!gzResponse.ok || !gzResponse.body) throw new Error('detalhe da cena');
+      const stream = gzResponse.body.pipeThrough(new DecompressionStream('gzip'));
+      const binary = await new Response(stream).arrayBuffer();
+      const data = window.ForsetiLogisticsData;
+      if (!data?.models) return null;
+      for (const model of Object.values(data.models)) {
+        if (model.splats) model.splats = { buffer: binary, ...model.splats };
+      }
+      return data;
+    } catch (error) {
+      console.info('Forseti: textura fina da cena indisponível.', error.message);
       return null;
     }
   }
@@ -53,6 +72,11 @@
         }),
       ]);
       if (!window.ForsetiLogisticsData) throw new Error('dados da cena indisponíveis');
+      // Segunda fase serial: a base já chegou, então o detalhe não disputa
+      // banda com o primeiro paint. A promessa fica exposta para a cena
+      // acoplar os splats quando terminarem de descarregar.
+      const binaryScene = Object.values(window.ForsetiLogisticsData.models ?? {}).some((model) => model.vertices?.buffer);
+      if (binaryScene) window.ForsetiLogisticsDetail = loadDetailData();
       await load('logistics-three.js');
       await load('hero-logistica.js');
     } catch (error) {

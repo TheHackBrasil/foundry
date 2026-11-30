@@ -52,7 +52,7 @@ const pedido = (extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
-const config = { sid: SID, token: TOKEN, de: WHATSAPP_TWILIO_PADRAO };
+const config = { sid: SID, token: TOKEN, de: WHATSAPP_TWILIO_PADRAO, contentSid: null as string | null };
 const respostaOk = () => new Response(JSON.stringify({ sid: 'SM' + 'a'.repeat(32) }), { status: 201 });
 
 function canal(resposta: () => Response | Promise<Response>, lerRoteiro: () => Promise<RoteiroPlano | null> = async () => roteiro()) {
@@ -82,6 +82,7 @@ describe('config do env', () => {
       sid: SID,
       token: TOKEN,
       de: WHATSAPP_TWILIO_PADRAO,
+      contentSid: null,
     });
   });
 });
@@ -112,6 +113,25 @@ describe('adaptador enviar', () => {
     expect(chamadas[0]!.form.get('From')).toBe(WHATSAPP_TWILIO_PADRAO);
     expect(chamadas[0]!.form.get('To')).toBe(`whatsapp:${FONE}`);
     expect(chamadas[0]!.form.get('Body')).toContain('Embarcador Teste');
+  });
+
+  it('com contentSid manda ContentSid+ContentVariables, sem Body', async () => {
+    const chamadas: URLSearchParams[] = [];
+    const c = criarCanalWhatsappTwilio({
+      config: { ...config, contentSid: 'HXtemplate1' },
+      destinosPermitidos: [FONE],
+      lerRoteiro: async () => roteiro(),
+      fetch: async (_url, init) => {
+        chamadas.push(new URLSearchParams(String(init.body)));
+        return respostaOk();
+      },
+    });
+    const r = await c.enviar(pedido());
+    expect(r.status).toBe('aceito');
+    expect(chamadas[0]!.get('ContentSid')).toBe('HXtemplate1');
+    const vars = JSON.parse(chamadas[0]!.get('ContentVariables') ?? '{}') as Record<string, string>;
+    expect(vars['1']).toContain('Embarcador Teste');
+    expect(chamadas[0]!.get('Body')).toBeNull();
   });
 
   it('erro 4xx vira recusado twilio_<code>; 5xx lanca (incerto)', async () => {
