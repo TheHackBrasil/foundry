@@ -520,9 +520,18 @@ h4 { font-size: 1.125rem; line-height: 1.25; letter-spacing: -.03em; }
 .contact-form h3 { font-size: clamp(1.35rem, 2.3vw, 2rem); }
 .contact-form > .form-note { margin: .55rem 0 1.05rem; padding-left: .65rem; border-left: .22rem solid var(--marmore-base); }
 .contact-stack { min-width: 0; display: grid; gap: clamp(1rem, 2.4vw, 1.6rem); }
-.diag-card { min-width: 0; padding: clamp(1.1rem, 3.4vw, 2.3rem); background: var(--white); border: 1px solid #d3cbbe; border-top: .32rem solid var(--petroleo); }
-.diag-card h3 { font-size: clamp(1.35rem, 2.3vw, 2rem); }
-.diag-card > .form-note { margin: .55rem 0 1.05rem; padding-left: .65rem; border-left: .22rem solid var(--marmore-base); }
+.diag-card,
+.demo-launch-card { min-width: 0; padding: clamp(1.1rem, 3.4vw, 2.3rem); background: var(--white); border: 1px solid #d3cbbe; border-top: .32rem solid var(--petroleo); }
+.diag-card h3,
+.demo-launch-card h3 { font-size: clamp(1.35rem, 2.3vw, 2rem); }
+.diag-card > .form-note,
+.demo-launch-card > .form-note { margin: .55rem 0 1.25rem; padding-left: .65rem; border-left: .22rem solid var(--marmore-base); }
+.demo-launch-actions { --od-gap: 1.25rem; align-items: center; }
+@media (prefers-reduced-motion: no-preference) {
+  .faq-list details { interpolate-size: allow-keywords; }
+  .faq-list details::details-content { block-size: 0; opacity: 0; overflow: hidden; transition: block-size 220ms var(--ease), opacity 180ms ease, content-visibility 220ms allow-discrete; }
+  .faq-list details[open]::details-content { block-size: auto; opacity: 1; }
+}
 .diag-presets { margin: 0 0 1rem; padding: .72rem .8rem; background: var(--papel); border: 1px solid #d3cbbe; }
 .diag-presets-label { display: block; margin-bottom: .5rem; color: var(--deep); font-family: var(--mono); font-size: .7rem; font-weight: 700; letter-spacing: .055em; text-transform: uppercase; }
 .diag-preset-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .45rem; }

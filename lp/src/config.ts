@@ -5,7 +5,7 @@ export const DEMO_URL = 'https://forseti-production-fcb91f35.up.railway.app';
 
 // Absolute base for og:url and og:image once the LP domain is defined.
 // Leave empty to emit relative image paths only.
-export const SITE_URL = 'https://forseti-br.vercel.app';
+export const SITE_URL = 'https://forseti-production-fcb91f35.up.railway.app/landing';
 
 /** The URL when it is a full https link, otherwise null (empty or mistyped). */
 export const live = (url: string): string | null => {
