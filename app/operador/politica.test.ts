@@ -203,6 +203,11 @@ describe('lista de destinos em E.164 (RF8)', () => {
   it('e-mail nao passa pela lista de telefones', () => {
     expect(avaliar({ canal: 'email', config: { destinosPermitidos: [] } }).permitido).toBe(true);
   });
+
+  it("'*' na lista libera qualquer telefone valido, nao libera invalido", () => {
+    expect(avaliar({ config: { destinosPermitidos: ['*'] }, contato: { destino: '+55 11 91234-0000' } }).permitido).toBe(true);
+    expect(avaliar({ config: { destinosPermitidos: ['*'] }, contato: { destino: 'nada' } }).motivos).toEqual(['destino_invalido']);
+  });
 });
 
 describe('janela em America/Sao_Paulo (RF9)', () => {

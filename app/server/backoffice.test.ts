@@ -53,6 +53,12 @@ describe('rotas do backoffice', () => {
     expect(r.json()).toMatchObject({ destinos: ['+5511900000001'], origemDestinos: 'banco', aprovacaoAberta: false });
   });
 
+  it("'*' na lista e valido e volta normalizado", async () => {
+    const r = await app.inject({ method: 'PUT', url: '/api/admin/config', headers: auth, payload: { destinos: [' * '] } });
+    expect(r.statusCode).toBe(200);
+    expect(r.json()).toMatchObject({ destinos: ['*'], origemDestinos: 'banco' });
+  });
+
   it('aprovacao aberta aparece na rota publica', async () => {
     expect((await app.inject({ method: 'GET', url: '/api/operador/aprovacao' })).json()).toEqual({ aberta: false });
     await app.inject({ method: 'PUT', url: '/api/admin/config', headers: auth, payload: { aprovacaoAberta: true } });

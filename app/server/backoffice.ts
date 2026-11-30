@@ -269,8 +269,13 @@ export function normalizarLista(lista: readonly string[]): { validos: string[]; 
   const validos: string[] = [];
   const invalidos: string[] = [];
   for (const bruto of lista) {
-    const n = normalizarTelefoneE164(String(bruto));
-    if (!n) invalidos.push(String(bruto).slice(0, 40));
+    const s = String(bruto).trim();
+    if (s === '*') {
+      if (!validos.includes('*')) validos.push('*');
+      continue;
+    }
+    const n = normalizarTelefoneE164(s);
+    if (!n) invalidos.push(s.slice(0, 40));
     else if (!validos.includes(n)) validos.push(n);
   }
   return { validos, invalidos };

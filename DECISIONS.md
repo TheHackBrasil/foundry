@@ -880,3 +880,15 @@ a infraestrutura de roteiros/personas da linha autônoma restaurada e
 as duplicatas silenciosas do auto-merge removidas (MONTADORES com
 chave duplicada, visão em duas pilhas, eventosDoWorkspaceDesde em
 sobrecarga dupla).
+
+D-079: a lista de destinos permitidos aceita `*` como entrada literal,
+liberando qualquer telefone valido em E.164. Motivo: a demo publica em
+producao precisa que cada avaliador receba WhatsApp e ligacao no
+proprio numero sem pre-cadastro; o risco (qualquer visitante faz o
+chip contatar terceiros) foi assumido conscientemente para a demo.
+O `*` vale igual no env `OPERADOR_DESTINOS_PERMITIDOS` e na lista do
+backoffice; `destino_invalido` continua barrando o que nao e E.164.
+Janela de contato aberta em 0-24 no env de prod, com o checkbox
+"todos os dias" do backoffice cobrindo sabado e domingo, e prazos de
+escada encurtados (e-mail 0,5h, WhatsApp 0,25h) para o avaliador ver
+a escada inteira dentro da sessao.

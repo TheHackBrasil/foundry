@@ -329,10 +329,11 @@ export function avaliarPolitica(entrada: EntradaPolitica): DecisaoPolitica {
   const requerAprovacao = (CANAIS_COM_APROVACAO as readonly string[]).includes(acao.canal);
   if (requerAprovacao) {
     // Lista de destinos em E.164 (RF8): os dois lados normalizados.
+    // '*' libera qualquer numero valido (demo publica; o admin assume o risco).
     const destino = normalizarTelefoneE164(acao.contato.destino);
     if (!destino) {
       motivos.push('destino_invalido');
-    } else {
+    } else if (!config.destinosPermitidos.includes('*')) {
       const permitidos = new Set(config.destinosPermitidos.map(normalizarTelefoneE164));
       if (!permitidos.has(destino)) motivos.push('destino_nao_permitido');
     }
