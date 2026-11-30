@@ -12,7 +12,7 @@ import type {
 } from '../../../shared/model.ts';
 import type { ItemLinhaTempo, PlanoContatoProjetado } from '../../../shared/casos.ts';
 import type { EstimativaCusto } from '../../../shared/custo.ts';
-import { ErroApi } from '../api.ts';
+import { ErroApi, notificarLimiteDemo } from '../api.ts';
 import type { CasoLista, CobrancaLista, CompromissoLista } from './dominio.ts';
 
 async function pedirJson<T>(caminho: string, init?: RequestInit): Promise<T> {
@@ -24,13 +24,16 @@ async function pedirJson<T>(caminho: string, init?: RequestInit): Promise<T> {
   }
   if (!resposta.ok) {
     const corpo: unknown = await resposta.json().catch(() => null);
+    const obj = typeof corpo === 'object' && corpo !== null ? (corpo as Record<string, unknown>) : null;
+    const msgBruta =
+      (typeof obj?.['mensagem'] === 'string' && obj['mensagem'].trim()) ||
+      (typeof obj?.['erro'] === 'string' && obj['erro'].trim()) ||
+      '';
     const msg =
-      (typeof (corpo as Record<string, unknown> | null)?.['mensagem'] === 'string' &&
-        (corpo as Record<string, unknown>)['mensagem']) ||
-      (typeof (corpo as Record<string, unknown> | null)?.['erro'] === 'string' &&
-        (corpo as Record<string, unknown>)['erro']) ||
-      `O servidor respondeu ${resposta.status}.`;
-    throw new ErroApi(String(msg), resposta.status);
+      resposta.status === 429
+        ? notificarLimiteDemo(msgBruta)
+        : msgBruta || `O servidor respondeu ${resposta.status}.`;
+    throw new ErroApi(msg, resposta.status);
   }
   return (await resposta.json()) as T;
 }

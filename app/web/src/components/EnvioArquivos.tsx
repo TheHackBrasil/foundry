@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
-import { ErroApi, enviarArquivo } from '../api.ts';
+import { ErroApi, MENSAGEM_ESCRITA_DESABILITADA, enviarArquivo } from '../api.ts';
 import { enviarExemploPorNome } from '../apiOps.ts';
 import { chaveCurta } from '../format.ts';
 import { CamadaShader } from '../shaders/index.ts';
@@ -19,6 +19,7 @@ interface Props {
   aoAtualizarRevisao?: () => void;
   aoEncaminharRevisao?: (revisaoId: number, nomeArquivo: string) => void;
   emModal?: boolean;
+  escritaDesabilitada?: boolean;
 }
 
 const KIT_INGESTAO = [
@@ -84,6 +85,7 @@ export function EnvioArquivos({
   aoAtualizarRevisao,
   aoEncaminharRevisao,
   emModal = false,
+  escritaDesabilitada = false,
 }: Props) {
   const entrada = useRef<HTMLInputElement>(null);
   const [enviando, setEnviando] = useState(false);
@@ -193,6 +195,12 @@ export function EnvioArquivos({
       aria-labelledby={emModal ? undefined : 'envio-titulo'}
     >
       {!emModal && <h2 id="envio-titulo">Ingestão de documentos</h2>}
+
+      {escritaDesabilitada && (
+        <p className="envio-aviso-leitura" role="status">
+          {MENSAGEM_ESCRITA_DESABILITADA}
+        </p>
+      )}
 
       <label
         className={`envio-zona${sobre ? ' envio-sobre' : ''}`}
