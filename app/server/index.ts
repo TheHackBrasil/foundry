@@ -378,7 +378,8 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
   app.addHook('onRequest', async (req, reply) => {
     reply.header('x-content-type-options', 'nosniff');
     reply.header('referrer-policy', 'same-origin');
-    if (req.url === '/api/health') return; // healthcheck da hospedagem: sem sessao
+    const caminho = req.url.split('?')[0];
+    if (caminho === '/api/health' || caminho === '/api/demo/estado') return; // leitura operacional: sem sessao
     const cookie = req.headers.cookie?.match(new RegExp(`(?:^|;\\s*)${COOKIE_WS}=([^;]+)`))?.[1];
     const uuidValido = cookie !== undefined && REGEX_WS.test(cookie) && cookie !== seedWs;
     const demoValido = cookie !== undefined &&
@@ -443,6 +444,10 @@ export async function buildServer(dbInjetado?: Db, opts: BuildOpts = {}) {
       ...(valorSimulado !== undefined ? { valorSimulado } : {}),
     });
   }
+
+  // Estado público mínimo da demo para a UI avisar o kill-switch sem criar
+  // sessão. Não expõe contadores nem configuração além do booleano necessário.
+  app.get('/api/demo/estado', async () => ({ escritaDesabilitada: limites.workspacesComEscrita === 0 }));
 
   // Healthcheck do deploy: 200 so com o banco respondendo.
   app.get('/api/health', async (req, reply) => {

@@ -322,6 +322,20 @@ describe('rate limit por IP', () => {
 });
 
 describe('healthcheck, erros e arquivos estaticos', () => {
+  it('estado da demo informa kill-switch sem criar sessao nem cookie', async () => {
+    const aberta = await subir({ MAX_WRITING_WORKSPACES: '1' });
+    const livre = await aberta.app.inject({ method: 'GET', url: '/api/demo/estado' });
+    expect(livre.statusCode).toBe(200);
+    expect(livre.json()).toEqual({ escritaDesabilitada: false });
+    expect(livre.headers['set-cookie']).toBeUndefined();
+
+    const fechada = await subir({ MAX_WRITING_WORKSPACES: '0' });
+    const bloqueada = await fechada.app.inject({ method: 'GET', url: '/api/demo/estado' });
+    expect(bloqueada.statusCode).toBe(200);
+    expect(bloqueada.json()).toEqual({ escritaDesabilitada: true });
+    expect(bloqueada.headers['set-cookie']).toBeUndefined();
+  });
+
   it('health responde 200 sem criar sessao e 503 com o banco fora', async () => {
     const lite = await createLiteDb();
     let fora = false;
