@@ -39,6 +39,7 @@ export interface BlocoPropostaMandatoProps {
   proposta: PropostaMandatoDados;
   estadoInicial?: EstadoPropostaMandato;
   detalheInicial?: MandatoDetalhe | null;
+  credencialInicial?: string;
   aoAnunciar?: (texto: string) => void;
   aoRecusar?: () => void;
 }
@@ -72,8 +73,8 @@ async function enviarJsonMandato<T>(url: string, init: RequestInit): Promise<T> 
 
 function mensagemErroMandato(err: unknown): string {
   if (err instanceof ErroApi) {
-    if (err.status === 403 || err.codigo === 'seed_somente_leitura') {
-      return 'Este pedido é de exemplo somente leitura. Envie documentos na sua sessão para criar e aprovar um mandato real.';
+    if (err.codigo === 'seed_somente_leitura' || err.status === 403) {
+      return 'O workspace de exemplo é somente leitura. Envie documentos na sua sessão para registrar e aprovar um mandato.';
     }
     if (err.status === 401) {
       return 'Credencial de aprovador ausente ou inválida. Confira o token e tente novamente.';
@@ -94,6 +95,7 @@ export function BlocoPropostaMandato({
   proposta,
   estadoInicial = 'proposto',
   detalheInicial = null,
+  credencialInicial = '',
   aoAnunciar,
   aoRecusar,
 }: BlocoPropostaMandatoProps) {
@@ -114,12 +116,13 @@ export function BlocoPropostaMandato({
   const [alvos, setAlvos] = useState<PropostaMandatoAlvo[]>(() =>
     proposta.alvos.map((a) => ({ ...a })),
   );
-  const [credencial, setCredencial] = useState('');
+  const [credencial, setCredencial] = useState(credencialInicial);
   const [enviando, setEnviando] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
 
   const pedidoCodigo = codigoCurtoPedido(proposta.pedidoId);
+  const temCredencial = credencial.trim().length > 0;
 
   function atualizarAlvo(idx: number, campo: 'casoId' | 'destinatario', valor: string) {
     setAlvos((prev) => prev.map((a, i) => (i === idx ? { ...a, [campo]: valor } : a)));
@@ -307,7 +310,7 @@ export function BlocoPropostaMandato({
   })();
 
   const notaHonesta = proposta.somenteLeitura
-    ? 'Pedido de exemplo somente leitura: ao tentar gravar ou aprovar, o servidor recusará até que você envie documentos na sua sessão.'
+    ? 'Pedido de exemplo da demonstração: se você ainda estiver no workspace de exemplo (somente leitura), o servidor recusa gravar ou aprovar mandatos até o envio de documentos na sua sessão.'
     : proposta.notaEscopo ?? null;
 
   return (
@@ -535,7 +538,9 @@ export function BlocoPropostaMandato({
               disabled={enviando}
               onClick={() => void criarEAprovarSePossivel()}
             >
-              {enviando ? 'Enviando proposta…' : 'Aprovar mandato'}
+              {enviando
+                ? (temCredencial ? 'Aprovando mandato…' : 'Registrando proposta…')
+                : (temCredencial ? 'Aprovar mandato' : 'Registrar proposta')}
             </button>
             <button
               type="button"

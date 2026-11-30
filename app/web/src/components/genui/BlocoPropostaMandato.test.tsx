@@ -93,12 +93,25 @@ describe('BlocoPropostaMandato', () => {
     expect(html).toContain('Ajustar vigência, teto ou alvos');
     expect(html).not.toContain('<details class="ia-mandato-ajuste" open');
 
-    expect(html).toContain('Aprovar mandato');
+    expect(html).toContain('Registrar proposta');
+    expect(html).not.toContain('Aprovar mandato');
     expect(html).toContain('Recusar proposta');
     expect(html).toContain('Credencial de aprovador');
   });
 
-  it('expõe aviso honesto quando o pedido é exemplo somente leitura', () => {
+  it('mostra "Aprovar mandato" apenas quando há credencial de aprovador informada', () => {
+    const html = renderToStaticMarkup(
+      createElement(BlocoPropostaMandato, {
+        proposta: PROPOSTA_BASE,
+        credencialInicial: 'token-aprovador-teste',
+      }),
+    );
+
+    expect(html).toContain('Aprovar mandato');
+    expect(html).not.toContain('Registrar proposta');
+  });
+
+  it('expõe aviso fiel ao comportamento do servidor quando o pedido é exemplo da demonstração', () => {
     const html = renderToStaticMarkup(
       createElement(BlocoPropostaMandato, {
         proposta: { ...PROPOSTA_BASE, somenteLeitura: true },
@@ -106,7 +119,9 @@ describe('BlocoPropostaMandato', () => {
     );
 
     expect(html).toContain('role="note"');
+    expect(html).toContain('Pedido de exemplo da demonstração');
     expect(html).toContain('somente leitura');
+    expect(html).not.toContain('o servidor recusará');
   });
 
   it('no estado criado_pendente_aprovacao pede credencial inline e oferece link para Mandatos', () => {
@@ -153,6 +168,7 @@ describe('BlocoPropostaMandato', () => {
     expect(html).toContain('Nenhum mandato foi gravado ou enviado');
     expect(html).toContain('Reabrir proposta');
     expect(html).not.toContain('Aprovar mandato');
+    expect(html).not.toContain('Registrar proposta');
   });
 
   it('liga região semântica ao título e associa labels aos campos de formulário', () => {

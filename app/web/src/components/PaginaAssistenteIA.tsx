@@ -95,12 +95,10 @@ import {
   type PropostaMandatoAlvo,
   type PropostaMandatoDados,
 } from './genui/BlocoPropostaMandato.tsx';
+import { despacharComandoAssistente } from './assistente/intencaoMandato.ts';
 import { PalcoGenUI } from './PalcoGenUI.tsx';
 import { SuperficieMineralIA, type EstadoSuperficieIA } from './SuperficieMineralIA.tsx';
 import { VisualizadorVoz } from './VisualizadorVoz.tsx';
-
-const RE_INTENCAO_MANDATO =
-  /\b(propor|criar|gerar|montar|abrir)\b.*\bmandat|\bmandato\s+aut[oô]nomo/i;
 
 function iconeDaPartida(tipo: TipoPartida) {
   switch (tipo) {
@@ -508,7 +506,7 @@ export function PaginaAssistenteIA({
         }));
         if (casosDoPedido.length === 1) {
           notaEscopo =
-            'Este pedido possui 1 caso aberto no servidor. Você pode ajustar ou incluir outro caso antes de aprovar.';
+            'Este pedido possui 1 caso aberto no servidor. Você pode revisar o escopo e ajustar vigência, limites ou destinatário antes de enviar.';
         }
       } else if (dadosProjecao && dadosProjecao.divergencias.length > 0 && pedidoAlvoId) {
         const camposUnicos = Array.from(
@@ -548,7 +546,7 @@ export function PaginaAssistenteIA({
 
       if (destinatariosAgenda.length === 0) {
         notaEscopo =
-          'Endereços controlados sugeridos (@loopback.test) para o transporte simulado; ajuste se necessário antes de aprovar.';
+          'Endereços controlados sugeridos (@loopback.test) para o transporte simulado; ajuste se necessário antes de enviar.';
       }
 
       const pedidoResumoAlvo = pedidos.find((p) => p.pedidoId === pedidoAlvoId) ?? pedidoAtual;
@@ -609,17 +607,22 @@ export function PaginaAssistenteIA({
       const limpo = comandoBruto.trim();
       if (algumTurnoStreaming) return;
 
-      if (RE_INTENCAO_MANDATO.test(limpo)) {
-        await executarPropostaMandato(limpo, limparCampo, origem);
-        return;
-      }
-
       if (!limpo) {
         setErroInput('Digite uma pergunta ou comando em português para continuar.');
         inputRef.current?.focus();
         aoAnunciar('Digite uma pergunta ou comando em português para continuar.');
         return;
       }
+
+      let interceptadoPorMandato = false;
+      await despacharComandoAssistente(limpo, {
+        proporMandato: async (comandoLimpo) => {
+          interceptadoPorMandato = true;
+          await executarPropostaMandato(comandoLimpo, limparCampo, origem);
+        },
+        enviarAssistente: () => {},
+      });
+      if (interceptadoPorMandato) return;
 
       if (voz.ouvindo) {
         concluiuComFocoRef.current = true;
