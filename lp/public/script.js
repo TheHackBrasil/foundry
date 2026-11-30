@@ -76,77 +76,8 @@
     updateHeaderTheme();
   }
 
-  const form = document.querySelector("#contact-form");
-  const formButton = form.querySelector("#form-send");
-  formButton.disabled = false;
-  const formStatus = form.querySelector("#form-status");
-  const mandatory = Array.from(form.querySelectorAll("input[required]"));
-  let attempted = false;
-
-  function validateField(field) {
-    const missing = {
-      nome: "Informe seu nome.",
-      email: "Informe seu e-mail corporativo.",
-      empresa: "Informe o nome da empresa.",
-    };
-    let message = "";
-    if (!field.value.trim()) message = missing[field.id];
-    else if (field.validity.typeMismatch) message = "Use o formato nome@empresa.com.";
-
-    const feedback = document.getElementById(field.getAttribute("aria-describedby"));
-    feedback.textContent = message;
-    feedback.hidden = !message;
-    if (message) field.setAttribute("aria-invalid", "true");
-    else field.removeAttribute("aria-invalid");
-    return !message;
-  }
-
-  function showFormStatus(state, message) {
-    formStatus.dataset.result = state;
-    formStatus.textContent = message;
-    formStatus.hidden = false;
-  }
-
-  function tryForm() {
-    attempted = true;
-    const invalid = mandatory.filter((field) => !validateField(field));
-    if (invalid.length) {
-      showFormStatus("error", "Revise os campos sinalizados para continuar.");
-      invalid[0].focus();
-      return;
-    }
-    form.reset();
-    attempted = false;
-    showFormStatus("success", "Validação do formulário concluída. Nenhum dado foi enviado.");
-  }
-
-  mandatory.forEach((field) => {
-    field.addEventListener("blur", () => {
-      if (attempted || field.value.trim()) validateField(field);
-    });
-  });
-  form.addEventListener("input", (event) => {
-    formStatus.hidden = true;
-    if (mandatory.includes(event.target) && event.target.hasAttribute("aria-invalid")) {
-      validateField(event.target);
-    }
-  });
-  form.addEventListener("keydown", (event) => {
-    if (event.key === "Enter" && !event.isComposing && mandatory.includes(event.target)) {
-      event.preventDefault();
-      tryForm();
-    }
-  });
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
-    tryForm();
-  });
-  formButton.disabled = false;
-
-  // Simulador de cenários fictícios (#contato): independente do formulário de
-  // validação. O painel abre somente por escolha explícita de cenário; o submit
-  // do formulário nunca aciona nem altera a simulação, e nenhum campo é lido
-  // ou preenchido por este bloco.
+  // Simulador de cenários operacionais (#contato): abre somente por escolha
+  // explícita de cenário no navegador, sem envio de dados.
   const diagOutput = document.querySelector("#diag-output");
   if (diagOutput) {
     const diagTitle = diagOutput.querySelector("#diag-output-title");
@@ -292,128 +223,6 @@
   staticArt.addEventListener("change", scheduleScroll);
   scheduleScroll();
 
-  const auditToggle = document.querySelector(".audit-toggle");
-  const auditPanel = document.querySelector("#audit-panel");
-  const auditNotes = Array.from(document.querySelectorAll(".audit-note"));
-  const auditCurrentTitle = document.querySelector("#audit-current-title");
-  const auditCurrentBody = document.querySelector("#audit-current-body");
-  const auditEmptyTitle = "Selecione uma etiqueta para ver o que é dado real, ilustração ou hipótese.";
-  const auditEmptyBody = "A explicação aparece aqui, sem sair da leitura.";
-
-  function resetAuditSelection() {
-    auditNotes.forEach((note) => note.setAttribute("aria-pressed", "false"));
-    auditCurrentTitle.textContent = auditEmptyTitle;
-    auditCurrentBody.textContent = auditEmptyBody;
-  }
-
-  function selectAuditNote(selected) {
-    auditNotes.forEach((note) => note.setAttribute("aria-pressed", String(note === selected)));
-    auditCurrentTitle.textContent = selected.dataset.auditTitle;
-    auditCurrentBody.textContent = selected.dataset.auditBody;
-  }
-
-  const mobileDock = matchMedia("(max-width: 59.99rem)");
-  let versoesVisible = false;
-  let dockExplicitInVersoes = false;
-
-  // No epílogo (.versoes-section) a doca fixa cobriria o inspetor em telas
-  // estreitas: ela recolhe sozinha ao entrar na seção e só reabre por ação
-  // explícita (ligar o modo ali ou tocar numa etiqueta). Ao sair da seção o
-  // painel volta ao estado aberto, porque o modo continua ligado.
-  function applyDockState() {
-    const auditOn = auditToggle.getAttribute("aria-pressed") === "true";
-    if (!auditOn) return;
-    auditPanel.hidden = mobileDock.matches && versoesVisible && !dockExplicitInVersoes;
-  }
-
-  function setAuditMode(open) {
-    document.body.classList.toggle("audit-on", open);
-    auditToggle.setAttribute("aria-pressed", String(open));
-    auditPanel.hidden = !open;
-    if (open) {
-      dockExplicitInVersoes = versoesVisible;
-      applyDockState();
-    } else {
-      dockExplicitInVersoes = false;
-    }
-    resetAuditSelection();
-  }
-
-  if (auditToggle && auditPanel && auditCurrentTitle && auditCurrentBody) {
-    auditToggle.addEventListener("click", () => {
-      setAuditMode(auditToggle.getAttribute("aria-pressed") !== "true");
-    });
-    auditNotes.forEach((note) => {
-      note.addEventListener("click", () => {
-        if (note.getAttribute("aria-pressed") === "true") resetAuditSelection();
-        else selectAuditNote(note);
-        if (versoesVisible) {
-          dockExplicitInVersoes = true;
-          applyDockState();
-        }
-      });
-    });
-    const auditSections = [...new Set(auditNotes.map((note) => note.closest("section")).filter(Boolean))];
-    if ("IntersectionObserver" in window && auditSections.length > 0) {
-      const visibleSections = new Set();
-      const zoneObserver = new IntersectionObserver((entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) visibleSections.add(entry.target);
-          else visibleSections.delete(entry.target);
-        });
-        document.body.classList.toggle("audit-zone", visibleSections.size > 0);
-      });
-      auditSections.forEach((section) => zoneObserver.observe(section));
-    } else {
-      document.body.classList.add("audit-zone");
-    }
-
-    const versoesSection = document.querySelector(".versoes-section");
-    if (versoesSection && "IntersectionObserver" in window) {
-      const epilogueObserver = new IntersectionObserver((entries) => {
-        versoesVisible = entries[0].isIntersecting;
-        if (!versoesVisible) dockExplicitInVersoes = false;
-        applyDockState();
-      });
-      epilogueObserver.observe(versoesSection);
-    }
-    mobileDock.addEventListener("change", applyDockState);
-
-    // Em tela estreita o acionador flutuante cobriria o centro dos botões do
-    // inspetor de versões: enquanto o inspetor estiver visível ele sai da
-    // tela. O modo auditor segue ligado e a etiqueta do epílogo reabre a doca.
-    const versoesInspector = document.getElementById("versoes-inspector");
-    let inspectorVisible = false;
-    function applyTriggerState() {
-      document.body.classList.toggle("audit-trigger-hidden", mobileDock.matches && inspectorVisible);
-    }
-    if (versoesInspector && "IntersectionObserver" in window) {
-      const inspectorObserver = new IntersectionObserver((entries) => {
-        inspectorVisible = entries[0].isIntersecting;
-        applyTriggerState();
-      });
-      inspectorObserver.observe(versoesInspector);
-    }
-    mobileDock.addEventListener("change", applyTriggerState);
-
-    const auditClose = auditPanel.querySelector(".audit-close");
-    if (auditClose) {
-      auditClose.addEventListener("click", () => {
-        if (auditToggle.getAttribute("aria-pressed") === "true") {
-          setAuditMode(false);
-          auditToggle.focus();
-        }
-      });
-    }
-
-    document.addEventListener("keydown", (event) => {
-      if (event.key !== "Escape" || auditToggle.getAttribute("aria-pressed") !== "true") return;
-      const active = document.activeElement;
-      const inAudit = active instanceof Element && Boolean(active.closest(".audit-panel") || active.closest(".audit-note") || active === auditToggle);
-      setAuditMode(false);
-      if (inAudit) auditToggle.focus();
-    });
-  }
   const inspector = document.getElementById('versoes-inspector');
   if (inspector) {
     const tabs = Array.from(inspector.querySelectorAll('.vi-tab'));
@@ -438,7 +247,7 @@
           doca: {
             status: 'DESALINHADO',
             title: 'CD espera carga em 20/01',
-            body: 'Sem o aviso da nova previsão (25/01), a janela da doca fica bloqueada na data antiga (no cenário).'
+            body: 'Sem o aviso da nova previsão (25/01), a janela da doca fica bloqueada na data antiga.'
           },
           financeiro: {
             status: 'SEM PROVA',
@@ -464,7 +273,7 @@
           doca: {
             status: 'ALINHADO',
             title: 'Janela ajustada para 25/01',
-            body: 'O armazém recebe a nova data antes do caminhão chegar e evita fila ou espera ociosa (no cenário).'
+            body: 'O armazém recebe a nova data antes do caminhão chegar e evita fila ou espera ociosa.'
           },
           financeiro: {
             status: 'RASTREÁVEL',

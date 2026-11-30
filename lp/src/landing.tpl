@@ -78,7 +78,7 @@
           "name": "Como a plataforma busca dados de transportadoras sem API nem portal?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "A operação pode configurar cobranças de status por e-mail dentro de mandatos autorizados, com limites de frequência e aprovação. Ligações de voz fazem parte de um recorte controlado e passam por revisão. Há um canal de WhatsApp implementado para demonstração em sandbox com número compartilhado, dependente de opt-in, configuração e limites da plataforma; o canal é exclusivo do ambiente de demonstração. A Forseti relaciona o retorno ao pedido e registra a fonte para conferência."
+            "text": "A operação configura cobranças de status por e-mail dentro de mandatos autorizados, com limites de frequência e aprovação. Ligações de voz passam por revisão humana e o canal de WhatsApp roda em sandbox no ambiente de demonstração, sujeito a opt-in e limites da plataforma. A Forseti relaciona cada retorno ao pedido e registra a fonte para conferência."
           }
         },
         {
@@ -94,7 +94,7 @@
           "name": "O que o histórico auditável da Forseti comprova?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Comprova a cronologia da entrega dentro do recorte implementado: fonte original, canal de contato, horário e evidências associadas ao pedido. E-mail e voz dependem de autorização e revisão; quando configurado, o WhatsApp em sandbox usa número compartilhado, exige opt-in e segue limites da plataforma; o canal é exclusivo do ambiente de demonstração."
+            "text": "Comprova a cronologia da entrega com fonte original, canal de contato, horário e evidências associadas ao pedido. E-mail e voz operam sob autorização e revisão; no ambiente de demonstração, o WhatsApp em sandbox segue opt-in e limites da plataforma."
           }
         }
       ]
@@ -167,12 +167,12 @@
 :root [hidden]:where(:not([hidden="until-found" i])) { display: none; }
 /* /OD-LAYOUT-PRIMITIVES v1 */
   </style>
-  <link rel="stylesheet" href="https://forseti-production-fcb91f35.up.railway.app/landing/styles.css?v=forseti-2026-11-29-diag-1">
+  <link rel="stylesheet" href="https://forseti-production-fcb91f35.up.railway.app/landing/styles.css?v=forseti-2026-11-30-final">
   <link rel="stylesheet" href="https://forseti-production-fcb91f35.up.railway.app/landing/gargalo.css?v=templo-10">
   <link rel="stylesheet" href="https://forseti-production-fcb91f35.up.railway.app/landing/renaissance-signals.css?v=papel-forseti-2">
   <link rel="stylesheet" href="https://forseti-production-fcb91f35.up.railway.app/landing/signal-scroll.css?v=clear-2">
   <link rel="stylesheet" href="https://forseti-production-fcb91f35.up.railway.app/landing/reconciliacao.css?v=audit-forseti-1">
-  <script src="https://forseti-production-fcb91f35.up.railway.app/landing/script.js?v=forseti-2026-11-29-diag-1" defer></script>
+  <script src="https://forseti-production-fcb91f35.up.railway.app/landing/script.js?v=forseti-2026-11-30-final" defer></script>
   <script src="https://forseti-production-fcb91f35.up.railway.app/landing/gargalo.js?v=templo-3" defer></script>
   <script src="https://forseti-production-fcb91f35.up.railway.app/landing/assets/forseti-stickers.js?v=truck-2" defer></script>
   <script src="https://forseti-production-fcb91f35.up.railway.app/landing/signal-scroll.js?v=clear-2" defer></script>
@@ -187,33 +187,8 @@
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14m-7-7v14"/></symbol>
     <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 8h16M4 16h16"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
-    <symbol id="i-audit" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m14.8 14.8 4.7 4.7M8.2 10.4l1.7 1.7 3-3.2"/></symbol>
   </svg>
   <a class="skip-link" href="#conteudo">Ir para o conteúdo</a>
-  <button class="audit-toggle" type="button" aria-pressed="false" aria-controls="audit-panel">
-    <svg class="od-icon" aria-hidden="true"><use href="#i-audit"/></svg><span>Ler como auditor</span>
-  </button>
-  <aside class="audit-panel" id="audit-panel" aria-labelledby="audit-panel-title" hidden>
-    <div class="audit-panel-meta">
-      <div class="audit-panel-top">
-        <h2 id="audit-panel-title">Esta página separa evidência, cenário e visão.</h2>
-        <button class="audit-close" type="button" aria-label="Fechar painel do modo auditor">Fechar</button>
-      </div>
-      <ol class="audit-chain" aria-label="Cadeia de execução de uma exceção">
-        <li>Detectar</li>
-        <li>Confirmar</li>
-        <li>Comunicar</li>
-        <li>Coordenar</li>
-        <li>Registrar</li>
-      </ol>
-      <p class="audit-panel-note">Cadeia ilustrada no cenário Krona. Não é certificação independente.</p>
-    </div>
-    <div class="audit-current" aria-live="polite">
-      <p class="mono">ETIQUETA SELECIONADA</p>
-      <strong id="audit-current-title">Selecione uma etiqueta para ver o que é dado real, ilustração ou hipótese.</strong>
-      <p id="audit-current-body">A explicação aparece aqui, sem sair da leitura.</p>
-    </div>
-  </aside>
 
   <header class="site-header">
     <div class="shell header-inner">
@@ -495,7 +470,7 @@
 
                 <article class="rec-doc rec-doc--canal">
                   <header><span class="rec-doc-tag">Busca ativa</span><span class="rec-doc-src">AGENTE FORSETI · 22/01 14:02</span></header>
-                  <p class="rec-canal-note">Cenário ilustrado; a conversa não é um registro operacional real.</p>
+                  <p class="rec-canal-note">Exemplo ilustrativo do cenário de demonstração.</p>
                   <p class="rec-canal-msg"><span class="rec-canal-who">WhatsApp, transportadora</span>“A carga foi reconsolidada em Jundiaí. Sai amanhã no primeiro caminhão.”</p>
                   <p class="rec-canal-msg"><span class="rec-canal-who">Voz, CD Anhanguera</span>“Doca de quinta remanejada para segunda-feira.”</p>
                 </article>
@@ -515,8 +490,7 @@
             <figure class="rec-product" data-sc-cue="0.80 1 0.2 0.02">
               <img src="https://forseti-production-fcb91f35.up.railway.app/landing/assets/produto-torre-atual.webp?v=krona-2026-11-29b" alt="Torre operacional da Forseti com o pedido de demonstração da Krona Eletrônicos, quatro divergências entre documentos, tarefas por parceiro e mapa de impacto causal" width="1435" height="956" loading="lazy" decoding="async">
               <div class="rec-product-meta">
-                <figcaption class="mono">TORRE FORSETI · CAPTURA REAL DA DEMONSTRAÇÃO PÚBLICA</figcaption>
-                <button class="audit-note audit-note--real" type="button" aria-pressed="false" data-audit-title="Captura real da demonstração pública." data-audit-body="A imagem mostra dados fictícios da base Krona; não é conta de cliente nem prova de resultado de mercado.">captura real da demo</button>
+                <figcaption class="mono">TORRE FORSETI · CAPTURA DA DEMONSTRAÇÃO PÚBLICA</figcaption>
               </div>
             </figure>
           </div>
@@ -547,7 +521,6 @@
               <h3>A NF-e é emitida</h3>
               <p>A Krona emite a NF-e 3526: dez volumes, 510 kg, entrega prevista para o mesmo dia no CD Anhanguera. Para o ERP, o pedido está resolvido.</p>
               <div class="caso-evidence caso-evidence--doc"><span class="mono">NF-e 3526</span><span>10 vol · 510 kg</span><span>prev. 20/01</span></div>
-              <button class="audit-note audit-note--scenario" type="button" aria-pressed="false" data-audit-title="Documento ilustrativo." data-audit-body="A NF-e representa o tipo de fonte lida no recorte; empresas, valores e datas pertencem à base fictícia de demonstração.">cenário fictício</button>
             </div>
           </article>
 
@@ -561,7 +534,6 @@
                 <span><b>510 kg</b> × <b>520 kg</b></span>
                 <span><b>10 vol</b> × <b>12 vol</b></span>
               </div>
-              <button class="audit-note audit-note--implemented" type="button" aria-pressed="false" data-audit-title="Divergência comparável no recorte." data-audit-body="A demonstração lê documentos e evidencia campos divergentes; estes valores continuam sendo fictícios.">implementado no recorte</button>
             </div>
           </article>
 
@@ -575,7 +547,6 @@
                 <span>“Reconsolidada em Jundiaí, sai no primeiro caminhão.”</span>
                 <span class="caso-evidence-verdict">nova previsão <b>25/01 · +5d</b></span>
               </div>
-              <button class="audit-note audit-note--vision" type="button" aria-pressed="false" data-audit-title="Canal mostrado como cenário." data-audit-body="A conversa é ilustrativa. Há um canal de WhatsApp implementado para demonstração em sandbox, dependente de opt-in, configuração e limites da plataforma; voz permanece em recorte controlado com revisão. A cena não comprova canal ativo no deploy público.">cenário ilustrado</button>
             </div>
           </article>
 
@@ -583,14 +554,13 @@
             <div class="caso-post mono"><span>KM 150</span><span>22/01 · 14:06</span></div>
             <div class="caso-card">
               <h3>A decisão chega antes do caminhão</h3>
-              <p>Quatro minutos depois da confirmação, a torre já abriu quinze tarefas entre fiscal, financeiro, transporte e CD. No cenário, a equipe reagenda a doca antes de virar multa.</p>
+              <p>Quatro minutos depois da confirmação, a torre já abriu quinze tarefas entre fiscal, financeiro, transporte e CD. A equipe reagenda a doca antes de virar multa.</p>
               <div class="caso-evidence caso-evidence--tasks">
                 <span class="mono">TORRE FORSETI</span>
                 <span><b>15</b> tarefas abertas</span>
                 <span><b>4</b> divergências com fonte</span>
-                <span>doca reagendada <b>sem diária</b> (no cenário)</span>
+                <span>doca reagendada <b>sem diária</b></span>
               </div>
-              <button class="audit-note audit-note--real" type="button" aria-pressed="false" data-audit-title="Quantidades da base pública fictícia." data-audit-body="Elas demonstram o mecanismo de propagação; não são resultado medido em cliente.">dado da demo</button>
             </div>
           </article>
 
@@ -604,13 +574,12 @@
                 <span>reconciliadas <b>22/01 · 14:06</b></span>
                 <span>autor e origem em cada correção</span>
               </div>
-              <button class="audit-note audit-note--hypothesis" type="button" aria-pressed="false" data-audit-title="Desfecho ilustrativo." data-audit-body="A cena mostra o mecanismo pretendido de coordenação; não há medição de ROI nem validação de mercado nesta página.">hipótese de valor</button>
             </div>
           </article>
 
           <footer class="caso-outro">
-            <p class="mono">CENÁRIO DA BASE DE DEMONSTRAÇÃO PÚBLICA DA FORSETI</p>
-            <p>Pedido fictício da base de demonstração, com valores ilustrativos.</p>
+            <p class="mono">CENÁRIO DA BASE DE DEMONSTRAÇÃO DA FORSETI</p>
+            <p>Pedido demonstrativo com valores ilustrativos para acompanhar o fluxo ponta a ponta.</p>
           </footer>
 
           <div class="caso-road" aria-hidden="true"><span class="caso-road-line"></span></div>
@@ -621,13 +590,12 @@
     <!-- =================================================================
          EPÍLOGO ESTÁTICO DO CASO: VERSÕES PARCIAIS
          Síntese das três versões do prazo; fora do trilho de pan para
-         permanecer estático. Hipótese criativa vencedora (Crivo+Fábula).
+         permanecer estático.
          ================================================================= -->
     <section class="versoes-section" aria-labelledby="versoes-title">
       <div class="shell versoes-inner" data-sc-in>
         <header class="versoes-head">
           <h2 id="versoes-title">Duas versões do prazo. Uma reconciliada.</h2>
-          <button class="audit-note audit-note--scenario" type="button" aria-pressed="false" data-audit-title="Cenário de demonstração." data-audit-body="Dados e datas ilustram a reconciliação no protótipo; não representam operação homologada nem medição de mercado.">cenário fictício</button>
         </header>
         <ol class="versoes-list">
           <li class="versoes-card">
@@ -646,7 +614,7 @@
         <div class="versoes-inspector" id="versoes-inspector" data-vi-state="isolated">
           <div class="vi-bar">
             <div class="vi-heading">
-              <p class="vi-kicker mono">SIMULAÇÃO DE IMPACTO · CENÁRIO FICTÍCIO KRONA</p>
+              <p class="vi-kicker mono">SIMULAÇÃO DE IMPACTO · CENÁRIO KRONA</p>
               <p class="vi-sub">Alterne o estado para comparar o efeito da divergência nos quatro setores.</p>
             </div>
             <div class="vi-tabs" role="group" aria-label="Comparar operação sem e com versão compartilhada">
@@ -683,7 +651,7 @@
                 <span class="vi-status mono" data-vi-status>DESALINHADO</span>
               </div>
               <p class="vi-cell-title" data-vi-title>CD espera carga em 20/01</p>
-              <p class="vi-cell-body" data-vi-body>Sem o aviso da nova previsão (25/01), a janela da doca fica bloqueada na data antiga (no cenário).</p>
+              <p class="vi-cell-body" data-vi-body>Sem o aviso da nova previsão (25/01), a janela da doca fica bloqueada na data antiga.</p>
             </li>
             <li class="vi-cell" data-vi-sector="financeiro">
               <div class="vi-cell-head">
@@ -696,7 +664,7 @@
           </ul>
         </div>
 
-        <p class="versoes-close">Cada ponta opera no próprio sistema. A reconciliação evidencia a divergência na comparação das fontes, sem prometer automação fora do recorte documentado.</p>
+        <p class="versoes-close">Cada ponta opera no próprio sistema. A Forseti compara as fontes e destaca as divergências para que cada setor aja sobre a mesma referência.</p>
       </div>
     </section>
     <div class="paper-tear paper-tear--into-light" aria-hidden="true"></div>
@@ -784,33 +752,33 @@
       </div>
       <div class="faq-list" data-sc-in data-sc-stagger="60">
         <details><summary>A Forseti substitui nosso ERP, TMS ou WMS atual?<svg class="od-icon" aria-hidden="true"><use href="#i-plus"/></svg></summary><p>Não. A Forseti opera como camada de coordenação e busca ativa ao lado dos seus sistemas existentes, consumindo NF-e e CT-e sem exigir substituição nem migrações traumáticas.</p></details>
-        <details><summary>Como a plataforma busca dados de transportadoras sem API nem portal?<svg class="od-icon" aria-hidden="true"><use href="#i-plus"/></svg></summary><p>A operação pode configurar cobranças de status por e-mail dentro de mandatos autorizados, com limites de frequência e aprovação. Ligações de voz fazem parte de um recorte controlado e passam por revisão. Há um canal de WhatsApp implementado para demonstração em sandbox com número compartilhado, dependente de opt-in, configuração e limites da plataforma; o canal é exclusivo do ambiente de demonstração. A Forseti relaciona o retorno ao pedido e registra a fonte para conferência.</p></details>
+        <details><summary>Como a plataforma busca dados de transportadoras sem API nem portal?<svg class="od-icon" aria-hidden="true"><use href="#i-plus"/></svg></summary><p>A operação configura cobranças de status por e-mail dentro de mandatos autorizados, com limites de frequência e aprovação. Ligações de voz passam por revisão humana e o canal de WhatsApp roda em sandbox no ambiente de demonstração, sujeito a opt-in e limites da plataforma. A Forseti relaciona cada retorno ao pedido e registra a fonte para conferência.</p></details>
         <details><summary>Os transportadores parceiros precisam instalar novos softwares?<svg class="od-icon" aria-hidden="true"><use href="#i-plus"/></svg></summary><p>Sem instalação para o parceiro: ele responde no canal autorizado pela operação, sem mudar o sistema que já usa.</p></details>
-        <details><summary>O que o histórico auditável da Forseti comprova?<svg class="od-icon" aria-hidden="true"><use href="#i-plus"/></svg></summary><p>Comprova a cronologia da entrega dentro do recorte implementado: fonte original, canal de contato, horário e evidências associadas ao pedido. E-mail e voz dependem de autorização e revisão; quando configurado, o WhatsApp em sandbox usa número compartilhado, exige opt-in e segue limites da plataforma; o canal é exclusivo do ambiente de demonstração.</p></details>
+        <details><summary>O que o histórico auditável da Forseti comprova?<svg class="od-icon" aria-hidden="true"><use href="#i-plus"/></svg></summary><p>Comprova a cronologia da entrega com fonte original, canal de contato, horário e evidências associadas ao pedido. E-mail e voz operam sob autorização e revisão; no ambiente de demonstração, o WhatsApp em sandbox segue opt-in e limites da plataforma.</p></details>
       </div>
     </section>
 
     <!-- =================================================================
-         SEÇÃO 06: DIAGNÓSTICO OPERACIONAL (CONTATO NOBRE)
+         SEÇÃO 06: DIAGNÓSTICO OPERACIONAL E ACESSO À DEMONSTRAÇÃO
          ================================================================= -->
     <section class="contact-band section" id="contato" aria-labelledby="contato-title">
       <div class="shell contact-grid" data-sc-in>
         <div class="contact-copy">
           <p class="eyebrow"><span class="harmonic-mark" aria-hidden="true"></span> DIAGNÓSTICO OPERACIONAL</p>
           <h2 id="contato-title">Veja onde uma malha pode perder contexto.</h2>
-          <p class="lead">Escolha um cenário fictício para ver exemplos de sinais que a Forseti procuraria em uma malha terceirizada. A simulação acontece só no navegador.</p>
+          <p class="lead">Escolha um cenário operacional ao lado para ver quais sinais a Forseti monitora, quais fontes cruza e quais setores recebem alerta.</p>
           <ol class="contact-roadmap">
-            <li><span class="mono">01</span><div><strong>Você escolhe um cenário fictício</strong><p>Nenhum relato ou dado da operação é necessário.</p></div></li>
-            <li><span class="mono">02</span><div><strong>O painel mostra sinais do exemplo</strong><p>A leitura evidencia onde o status pode congelar, quais fontes seriam consultadas e quais setores receberiam o alerta nesse cenário.</p></div></li>
-            <li><span class="mono">03</span><div><strong>A avaliação de piloto fica para uma conversa real</strong><p>A simulação não coleta dados nem promete economia; ela mostra o método de leitura.</p></div></li>
+            <li><span class="mono">01</span><div><strong>Escolha um perfil de gargalo</strong><p>Divergência fiscal entre documentos, janela rígida de doca ou parceiro sem portal.</p></div></li>
+            <li><span class="mono">02</span><div><strong>Veja o mapa de sinais e fontes</strong><p>O painel evidencia onde o status trava, quais fontes entram no cruzamento e quem precisa agir primeiro.</p></div></li>
+            <li><span class="mono">03</span><div><strong>Explore o produto na prática</strong><p>Abra a demonstração interativa para testar a torre, o Assistente IA e a aprovação de mandatos.</p></div></li>
           </ol>
         </div>
         <div class="contact-stack">
           <section class="diag-card" aria-labelledby="diag-title">
             <h3 id="diag-title">Exemplos de sinais operacionais</h3>
-            <p class="form-note">Cenários fictícios, sem uso de dados da sua operação.</p>
+            <p class="form-note">Simulação interativa no navegador com cenários operacionais típicos.</p>
             <div class="diag-presets" role="group" aria-labelledby="diag-presets-label">
-              <span class="diag-presets-label" id="diag-presets-label">Escolha um cenário fictício</span>
+              <span class="diag-presets-label" id="diag-presets-label">Escolha um cenário</span>
               <div class="diag-preset-list">
                 <button type="button" class="diag-preset-btn" data-diag-preset="fiscal" aria-pressed="false" aria-controls="diag-output">Divergência NF-e × CT-e</button>
                 <button type="button" class="diag-preset-btn" data-diag-preset="doca" aria-pressed="false" aria-controls="diag-output">Janela rígida de doca</button>
@@ -819,8 +787,8 @@
             </div>
             <section class="diag-output" id="diag-output" aria-live="polite" aria-labelledby="diag-output-title" hidden>
               <div class="diag-output-head">
-                <span class="diag-output-kicker">CENÁRIO FICTÍCIO</span>
-                <span class="diag-output-badge">SIMULAÇÃO LOCAL</span>
+                <span class="diag-output-kicker">CENÁRIO DEMONSTRATIVO</span>
+                <span class="diag-output-badge">SIMULAÇÃO INTERATIVA</span>
               </div>
               <h4 class="diag-output-title" id="diag-output-title"></h4>
               <div class="diag-output-grid">
@@ -838,22 +806,19 @@
                 </div>
               </div>
               <div class="diag-output-foot">
-                <p class="diag-output-note">Cenário fictício executado no navegador. O painel não usa dados da sua operação, não envia informações e não calcula economia nem retorno financeiro.</p>
+                <p class="diag-output-note">Cenário demonstrativo executado no navegador, sem envio de dados.</p>
                 <button type="button" class="diag-clear-btn" id="diag-clear">Limpar simulação</button>
               </div>
             </section>
           </section>
-          <form id="contact-form" class="contact-form" novalidate data-sc-spotlight>
-            <h3>Testar validação de formulário</h3>
-            <p class="form-note" id="form-note">Demonstração local de validação de campos. Use dados fictícios; nada é enviado e este teste não altera o cenário acima.</p>
-            <div class="form-fields-pair">
-              <div class="form-field od-field"><label for="nome">Nome</label><input id="nome" autocomplete="name" required maxlength="120" aria-describedby="nome-erro"><span id="nome-erro" class="field-error" hidden></span></div>
-              <div class="form-field od-field"><label for="empresa">Empresa</label><input id="empresa" autocomplete="organization" required maxlength="120" aria-describedby="empresa-erro"><span id="empresa-erro" class="field-error" hidden></span></div>
+          <section class="demo-launch-card" aria-labelledby="demo-launch-title" data-sc-spotlight>
+            <h3 id="demo-launch-title">Explore a demonstração interativa</h3>
+            <p class="form-note">Acesse a torre de conciliação, converse com o Assistente IA e revise propostas de mandato em ambiente demonstrativo pronto para uso.</p>
+            <div class="demo-launch-actions od-cluster">
+              <a class="button" href="__PRODUCT_URL__">Abrir a demonstração <svg class="od-icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
+              <a class="text-link" href="https://forseti-production-fcb91f35.up.railway.app/landing/sobre-nos/">Sobre a equipe <svg class="od-icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
             </div>
-            <div class="form-field od-field"><label for="email">E-mail corporativo</label><input id="email" type="email" inputmode="email" spellcheck="false" autocomplete="email" required maxlength="200" aria-describedby="email-erro"><span id="email-erro" class="field-error" hidden></span></div>
-            <button type="submit" class="button" id="form-send" disabled>Testar validação <svg class="od-icon" aria-hidden="true"><use href="#i-arrow"/></svg></button>
-            <p class="form-status" id="form-status" aria-live="polite" hidden></p>
-          </form>
+          </section>
         </div>
       </div>
     </section>
@@ -862,8 +827,8 @@
 
   <footer class="site-footer" data-header-dark>
     <div class="shell footer-inner">
-      <div><a class="brand" href="#inicio" aria-label="Forseti, início"><img src="https://forseti-production-fcb91f35.up.railway.app/landing/assets/forseti-logo-claro.svg" width="786" height="299" alt="Forseti"></a><p>Visibilidade centralizada e coordenação de entregas B2B.</p><p class="footer-note">Cenários e dados operacionais nesta página são demonstrativos.</p></div>
-      <div class="footer-links"><a href="#caso">Caso prático</a><a href="https://forseti-production-fcb91f35.up.railway.app/landing/sobre-nos/">Sobre nós</a><a href="#contato">Demonstração local</a><a href="#inicio">Voltar ao topo <svg class="od-icon" aria-hidden="true"><use href="#i-up"/></svg></a></div>
+      <div><a class="brand" href="#inicio" aria-label="Forseti, início"><img src="https://forseti-production-fcb91f35.up.railway.app/landing/assets/forseti-logo-claro.svg" width="786" height="299" alt="Forseti"></a><p>Visibilidade centralizada e coordenação de entregas B2B.</p><p class="footer-note">Cenários e pedidos desta página pertencem à base pública de demonstração.</p></div>
+      <div class="footer-links"><a href="#caso">Caso prático</a><a href="https://forseti-production-fcb91f35.up.railway.app/landing/sobre-nos/">Sobre nós</a><a href="__PRODUCT_URL__">Abrir a demonstração</a><a href="#inicio">Voltar ao topo <svg class="od-icon" aria-hidden="true"><use href="#i-up"/></svg></a></div>
       <small class="mono">© 2026 FORSETI · Todos os direitos reservados</small>
     </div>
   </footer>

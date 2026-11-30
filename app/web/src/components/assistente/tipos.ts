@@ -7,9 +7,10 @@ import type {
 } from '../../../../shared/model.ts';
 import { rotuloParte } from '../../format.ts';
 import type { ResultadoMandatoInterpretado } from '../../mandato.ts';
+import type { PropostaMandatoDados } from '../genui/BlocoPropostaMandato.tsx';
 import type { EtapaStreamGenUI } from '../PalcoGenUI.tsx';
 
-export type TipoPartida = 'rota' | 'simular' | 'fiscal' | 'despacho' | 'carga' | 'cd';
+export type TipoPartida = 'rota' | 'simular' | 'fiscal' | 'despacho' | 'mandato' | 'carga' | 'cd';
 
 export interface PartidaSugerida {
   readonly icone: TipoPartida;
@@ -45,6 +46,7 @@ export interface TurnoIA {
   tools: ToolTurnoIA[];
   agente: ResultadoAgente | null;
   projecaoSnapshot: ProjecaoPedido | null;
+  propostaMandato?: PropostaMandatoDados | null;
   autoForkAplicado: boolean;
   erro: { mensagem: string; status: number; motivo?: string } | null;
 }
@@ -67,6 +69,12 @@ const PARTIDAS_DIVERGENTE_BASE: readonly PartidaSugerida[] = [
   },
 ];
 
+const PARTIDA_MANDATO: PartidaSugerida = {
+  icone: 'mandato',
+  comando: 'Propor mandato autônomo para acompanhar este pedido',
+  apoio: 'Gera proposta interativa com escopo e limites para você aprovar ou recusar',
+};
+
 // A divergência não escolhe "transportadora" por convenção: a parte vem da
 // tarefa propagada no ledger. Sem parte endereçável, o botão diz que é um
 // encaminhamento assistido para preparar rascunho, nunca uma decisão ou envio.
@@ -83,7 +91,7 @@ export function partidasDivergente(projecao: ProjecaoPedido | null): readonly Pa
         comando: 'Mostre os cartões de despacho disponíveis',
         apoio: 'Encaminhamento assistido: só prepara revisão humana',
       };
-  return [...PARTIDAS_DIVERGENTE_BASE, despacho];
+  return [...PARTIDAS_DIVERGENTE_BASE, despacho, PARTIDA_MANDATO];
 }
 
 export const PARTIDAS_CONSISTENTE: readonly PartidaSugerida[] = [
@@ -107,4 +115,5 @@ export const PARTIDAS_CONSISTENTE: readonly PartidaSugerida[] = [
     comando: 'Mostre a visão e as ações do CD',
     apoio: 'Recebimento, volumes e janela',
   },
+  PARTIDA_MANDATO,
 ];

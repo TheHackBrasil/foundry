@@ -27,6 +27,7 @@ import type { PaginaAssistenteIAProps } from '../assistenteContrato.ts';
 import {
   formatarDuracao,
   rotuloAcaoMandato,
+  rotuloCampo,
   rotuloMotivoNotificacao,
   rotuloParte,
 } from '../format.ts';
@@ -35,6 +36,9 @@ import {
   resumoParaAnuncio,
   type ResultadoMandatoInterpretado,
 } from '../mandato.ts';
+import { destinatarioDeDemonstracao, sugerirAlvos } from '../mandatoAutonomia.ts';
+import { listarCasos } from '../operacao/api.ts';
+import { tituloCaso, type CasoLista } from '../operacao/dominio.ts';
 import { movimentoReduzidoAgora } from '../shaders/index.ts';
 import { usePresencaAnimada } from '../usePresencaAnimada.ts';
 import { useVoz } from '../useVoz.ts';
@@ -77,6 +81,7 @@ import {
   IconeFiscal,
   IconeGalpao,
   IconeMais,
+  IconeMandato,
   IconeMic,
   IconeOk,
   IconePainelLateral,
@@ -85,6 +90,12 @@ import {
   IconeRota,
   IconeSeta,
 } from './icones.tsx';
+import {
+  BlocoPropostaMandato,
+  type PropostaMandatoAlvo,
+  type PropostaMandatoDados,
+} from './genui/BlocoPropostaMandato.tsx';
+import { despacharComandoAssistente } from './assistente/intencaoMandato.ts';
 import { PalcoGenUI } from './PalcoGenUI.tsx';
 import { SuperficieMineralIA, type EstadoSuperficieIA } from './SuperficieMineralIA.tsx';
 import { VisualizadorVoz } from './VisualizadorVoz.tsx';
@@ -99,6 +110,8 @@ function iconeDaPartida(tipo: TipoPartida) {
       return <IconeFiscal />;
     case 'despacho':
       return <IconeCaminhao />;
+    case 'mandato':
+      return <IconeMandato />;
     case 'carga':
       return <IconeCaixa />;
     case 'cd':
@@ -180,6 +193,7 @@ export function PaginaAssistenteIA({
   const turnosCountRef = useRef(0);
   const turnosRef = useRef<TurnoIA[]>([]);
   const comandoInicialConsumidoRef = useRef<string | null>(null);
+  const intencaoMandatoConsumidaRef = useRef(false);
 
   const textoPreVozRef = useRef('');
   const focouPararRef = useRef(false);
@@ -393,6 +407,201 @@ export function PaginaAssistenteIA({
     setSaindoSantuario(false);
   }, []);
 
+  const executarPropostaMandato = useCallback(
+    async (comandoBruto: string, limparCampo = true, origem: PontoTela | null = null) => {
+      const limpo = comandoBruto.trim() || 'Propor mandato autônomo para acompanhar este pedido';
+      if (algumTurnoStreaming) return;
+
+      if (voz.ouvindo) {
+        concluiuComFocoRef.current = true;
+        voz.cancelar();
+      }
+      voz.limparErro();
+      setErroInput(null);
+      setProvisorio(false);
+      if (limparCampo) setTexto('');
+
+      emitirPulsoSuperficie(origem);
+
+      if (turnosCountRef.current === 0 && !movimentoReduzidoAgora()) {
+        cancelarSaidaSantuario();
+        setSaindoSantuario(true);
+        sairSantuarioTimerRef.current = window.setTimeout(() => {
+          sairSantuarioTimerRef.current = null;
+          setSaindoSantuario(false);
+        }, 170);
+      }
+
+      const turnoId = `turno-${++turnoSeqRef.current}`;
+      const idBase = pedidoId ?? pedidos[0]?.pedidoId ?? '';
+      const novoTurno: TurnoIA = {
+        id: turnoId,
+        comando: limpo,
+        pedidoId: idBase,
+        criadoEm: horarioAtualCurto(),
+        carregando: true,
+        etapas: [
+          {
+            id: 'mandato-escopo',
+            rotulo: 'Consultando casos abertos e contatos de demonstração…',
+            concluida: false,
+          },
+        ],
+        blocosStream: [],
+        viewSpec: null,
+        interpretado: null,
+        textoAgente: '',
+        tools: [],
+        agente: null,
+        projecaoSnapshot: dadosProjecao,
+        propostaMandato: null,
+        autoForkAplicado: false,
+        erro: null,
+      };
+      setTurnos((prev) => [...prev, novoTurno]);
+
+      let casos: CasoLista[] = [];
+      try {
+        const resCasos = await listarCasos();
+        casos = resCasos.casos;
+      } catch {
+        casos = [];
+      }
+
+      const casosOrdenados = [...casos].sort(
+        (a, b) => Number(b.daSessao === true) - Number(a.daSessao === true),
+      );
+      const destinatariosAgenda = Array.from(
+        new Set(
+          contatos
+            .filter(
+              (c) =>
+                c.canal === 'email' &&
+                c.naoContatarIa !== true &&
+                destinatarioDeDemonstracao(c.destino),
+            )
+            .map((c) => c.destino.trim().toLowerCase()),
+        ),
+      );
+      const destinatarios =
+        destinatariosAgenda.length > 0
+          ? destinatariosAgenda
+          : ['transportadora@loopback.test', 'operacao@loopback.test'];
+
+      let pedidoAlvoId = idBase;
+      const casosDoPedido = pedidoAlvoId
+        ? casosOrdenados.filter((c) => c.pedidoId === pedidoAlvoId && c.status !== 'resolvido')
+        : [];
+      const sugeridos = sugerirAlvos(casosOrdenados, contatos);
+
+      let alvos: PropostaMandatoAlvo[] = [];
+      let notaEscopo: string | null = null;
+
+      if (casosDoPedido.length > 0) {
+        alvos = casosDoPedido.slice(0, 2).map((c, idx) => ({
+          pedidoId: c.pedidoId,
+          casoId: c.id,
+          tituloCaso: tituloCaso(c),
+          destinatario: destinatarios[idx % destinatarios.length] ?? '',
+        }));
+        if (casosDoPedido.length === 1) {
+          notaEscopo =
+            'Este pedido possui 1 caso aberto no servidor. Você pode revisar o escopo e ajustar vigência, limites ou destinatário antes de enviar.';
+        }
+      } else if (dadosProjecao && dadosProjecao.divergencias.length > 0 && pedidoAlvoId) {
+        const camposUnicos = Array.from(
+          new Map(dadosProjecao.divergencias.map((d) => [d.campo, d])).values(),
+        ).slice(0, 2);
+        alvos = camposUnicos.map((d, idx) => ({
+          pedidoId: pedidoAlvoId,
+          casoId: `${pedidoAlvoId}:${d.campo}`,
+          tituloCaso: `Divergência em ${rotuloCampo(d.campo)}`,
+          destinatario: destinatarios[idx % destinatarios.length] ?? '',
+        }));
+        notaEscopo =
+          'Escopo montado a partir das divergências do pedido atual (sem 2 casos abertos dedicados na sessão); revise o identificador de caso se necessário.';
+      } else if (sugeridos && sugeridos.length > 0) {
+        pedidoAlvoId = sugeridos[0]!.pedidoId;
+        const mapaCasos = new Map(casosOrdenados.map((c) => [c.id, tituloCaso(c)]));
+        alvos = sugeridos.map((s) => ({
+          pedidoId: s.pedidoId,
+          casoId: s.casoId,
+          tituloCaso: mapaCasos.get(s.casoId) ?? `Caso ${codigoCurtoPedido(s.casoId)}`,
+          destinatario: s.destinatario,
+        }));
+        notaEscopo =
+          'O pedido selecionado não tinha casos abertos; a sugestão usou os casos disponíveis em sua sessão.';
+      } else if (pedidoAlvoId) {
+        alvos = [
+          {
+            pedidoId: pedidoAlvoId,
+            casoId: `${pedidoAlvoId}:status`,
+            tituloCaso: 'Acompanhamento preventivo de status',
+            destinatario: destinatarios[0] ?? '',
+          },
+        ];
+        notaEscopo =
+          'Não há divergências ou casos abertos neste pedido; ajuste o caso alvo caso queira monitorar um evento específico.';
+      }
+
+      if (destinatariosAgenda.length === 0) {
+        notaEscopo =
+          'Endereços controlados sugeridos (@loopback.test) para o transporte simulado; ajuste se necessário antes de enviar.';
+      }
+
+      const pedidoResumoAlvo = pedidos.find((p) => p.pedidoId === pedidoAlvoId) ?? pedidoAtual;
+      const nomePedido =
+        (pedidoAlvoId === pedidoId ? dadosProjecao?.pedido?.emitente?.nome : null) ??
+        pedidoResumoAlvo?.emitente ??
+        (pedidoAlvoId ? `Pedido ${codigoCurtoPedido(pedidoAlvoId)}` : 'Pedido da sessão');
+
+      const temCasoNaSessao = casosDoPedido.some((c) => c.daSessao === true);
+      const somenteLeitura = Boolean(
+        pedidoAlvoId &&
+          pedidoResumoAlvo &&
+          !pedidoResumoAlvo.daSessao &&
+          !temCasoNaSessao,
+      );
+
+      const proposta: PropostaMandatoDados = {
+        pedidoId: pedidoAlvoId,
+        nomePedido,
+        objetivo: pedidoAlvoId
+          ? `Acompanhar status de ${nomePedido} (${codigoCurtoPedido(pedidoAlvoId)}) dentro dos limites aprovados`
+          : 'Acompanhar status de casos abertos dentro dos limites aprovados',
+        alvos,
+        horasValidade: 4,
+        maxEfeitos: 2,
+        tetoCustoBrl: 1,
+        somenteLeitura,
+        notaEscopo,
+      };
+
+      atualizarTurno(turnoId, (t) => ({
+        ...t,
+        pedidoId: pedidoAlvoId || t.pedidoId,
+        carregando: false,
+        propostaMandato: proposta,
+        etapas: t.etapas.map((et) => ({ ...et, concluida: true })),
+      }));
+      emitirPulsoSuperficie(null);
+      aoAnunciar('Proposta de mandato autônomo pronta para revisão.');
+    },
+    [
+      algumTurnoStreaming,
+      voz,
+      emitirPulsoSuperficie,
+      cancelarSaidaSantuario,
+      pedidoId,
+      pedidos,
+      dadosProjecao,
+      contatos,
+      pedidoAtual,
+      atualizarTurno,
+      aoAnunciar,
+    ],
+  );
+
   const executarComando = useCallback(
     async (comandoBruto: string, limparCampo = true, origem: PontoTela | null = null) => {
       const limpo = comandoBruto.trim();
@@ -404,6 +613,16 @@ export function PaginaAssistenteIA({
         aoAnunciar('Digite uma pergunta ou comando em português para continuar.');
         return;
       }
+
+      let interceptadoPorMandato = false;
+      await despacharComandoAssistente(limpo, {
+        proporMandato: async (comandoLimpo) => {
+          interceptadoPorMandato = true;
+          await executarPropostaMandato(comandoLimpo, limparCampo, origem);
+        },
+        enviarAssistente: () => {},
+      });
+      if (interceptadoPorMandato) return;
 
       if (voz.ouvindo) {
         concluiuComFocoRef.current = true;
@@ -645,8 +864,25 @@ export function PaginaAssistenteIA({
       aoSelecionarPedido,
       aoAnunciar,
       aoRecarregarPedido,
+      executarPropostaMandato,
     ],
   );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || intencaoMandatoConsumidaRef.current) return;
+    const pendente = window.sessionStorage.getItem('forseti:ia-intent');
+    if (pendente !== 'propor-mandato') return;
+    if (!pedidoId && pedidos.length === 0 && projecao.estado === 'carregando') return;
+    if (algumTurnoStreaming) return;
+
+    intencaoMandatoConsumidaRef.current = true;
+    window.sessionStorage.removeItem('forseti:ia-intent');
+    void executarPropostaMandato(
+      'Propor mandato autônomo para acompanhar este pedido',
+      false,
+      null,
+    );
+  }, [pedidoId, pedidos.length, projecao.estado, algumTurnoStreaming, executarPropostaMandato]);
 
   useEffect(() => {
     const limpo = comandoInicial?.trim() ?? '';
@@ -841,6 +1077,11 @@ export function PaginaAssistenteIA({
               </button>
             )}
 
+            <a href="#/mandatos" className="ia-btn-topo">
+              <IconeMandato />
+              <span>Mandatos</span>
+            </a>
+
             <button
               ref={evidenciaBtnRef}
               type="button"
@@ -880,6 +1121,12 @@ export function PaginaAssistenteIA({
                   )}
                   <h1 className="ia-santuario-titulo">{tituloSantuario}</h1>
                   <p className="ia-santuario-subtitulo">{subtituloSantuario}</p>
+                  <ul className="ia-capacidades" aria-label="Capacidades do assistente com interface generativa">
+                    <li>Investigar conflitos</li>
+                    <li>Simular cenários</li>
+                    <li>Preparar despacho</li>
+                    <li>Propor mandato</li>
+                  </ul>
                 </div>
 
                 {projecao.estado === 'erro' && (
@@ -1031,7 +1278,34 @@ export function PaginaAssistenteIA({
                               </div>
                             ) : (
                               <>
+                                {turno.propostaMandato && (
+                                  <BlocoPropostaMandato
+                                    proposta={turno.propostaMandato}
+                                    aoAnunciar={aoAnunciar}
+                                  />
+                                )}
                                 {palco}
+                                {palco &&
+                                  !turno.carregando &&
+                                  !turno.propostaMandato &&
+                                  (projecaoTurno?.divergencias.length ?? 0) > 0 && (
+                                    <div className="ia-turno-followup-mandato">
+                                      <button
+                                        type="button"
+                                        className="chip"
+                                        disabled={algumTurnoStreaming}
+                                        onClick={() =>
+                                          void executarPropostaMandato(
+                                            'Propor mandato autônomo para acompanhar este pedido',
+                                            false,
+                                            null,
+                                          )
+                                        }
+                                      >
+                                        Propor mandato autônomo
+                                      </button>
+                                    </div>
+                                  )}
                                 {turno.textoAgente ? (
                                   palco ? (
                                     <details className="ia-explicacao-detalhe">
@@ -1046,7 +1320,7 @@ export function PaginaAssistenteIA({
                                     <TextoAgente texto={turno.textoAgente} aoVivo={turno.carregando} />
                                   )
                                 ) : null}
-                                {palco ? (
+                                {palco || turno.propostaMandato ? (
                                   turno.carregando && (
                                     <details className="ia-progresso-detalhe">
                                       <summary>Progresso técnico da composição</summary>

@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { usePresencaAnimada } from '../../usePresencaAnimada.ts';
 import {
   LAYOUT_PADRAO,
   TEMPLATE_LAYOUT_PADRAO,
@@ -101,6 +102,7 @@ export function TorreVistas({
   // Spec 0017 (chrome-toolbar): a faixa encolhe para presets + densidade; o
   // resto vive num popover "Layout" com foco preso enquanto aberto.
   const [menuAberto, setMenuAberto] = useState(false);
+  const presencaMenu = usePresencaAnimada(menuAberto, 160);
   // Espelho do sidecar em state (rerender) + ref (leitura síncrona no clique).
   const [meta, setMeta] = useState<Record<string, VistaMeta>>(() => lerVistasMeta());
   const metaRef = useRef(meta);
@@ -263,15 +265,15 @@ export function TorreVistas({
     );
   }
 
-  // Abrir joga o foco para dentro do painel (APG dialog/popover).
+  // Abrir joga o foco para dentro do painel (APG dialog/popover) assim que montar.
   useEffect(() => {
-    if (!menuAberto) return;
+    if (!menuAberto || !presencaMenu.montado) return;
     const alvo =
       painelRef.current?.querySelector<HTMLElement>(
         'button:not(:disabled), input:not(:disabled)',
       ) ?? painelRef.current;
     alvo?.focus();
-  }, [menuAberto]);
+  }, [menuAberto, presencaMenu.montado]);
 
   // Listeners no document (não no wrapper): o foco preso precisa cobrir até o
   // caso dele cair no body quando o elemento focado desmonta (ex.: fechar o
@@ -399,11 +401,12 @@ export function TorreVistas({
               </svg>
             </button>
 
-            {menuAberto && (
+            {presencaMenu.montado && (
               <div
                 ref={painelRef}
                 id={painelId}
                 className="vistas-menu-painel"
+                data-fase={presencaMenu.fase}
                 role="dialog"
                 aria-label="Layout"
                 tabIndex={-1}

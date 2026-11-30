@@ -17,6 +17,7 @@ import {
   seloConferencia,
   tituloItemLinha,
 } from './operador.ts';
+import { SkeletonLinhas } from '../components/Skeleton.tsx';
 
 export type CargaLinha =
   | { estado: 'carregando' }
@@ -402,7 +403,9 @@ export function LinhaTempoCaso({ casoId, carga, aoVivo }: LinhaTempoCasoProps) {
           <span className={aoVivo ? 'pilula-ok' : 'pilula-sutil'}>{aoVivo ? 'ao vivo' : 'reconectando'}</span>
         )}
       </div>
-      {carga.estado === 'carregando' && <p className="meta">Carregando a linha do tempo…</p>}
+      {carga.estado === 'carregando' && (
+        <SkeletonLinhas linhas={3} rotulo="Carregando a linha do tempo…" />
+      )}
       {carga.estado === 'erro' && <p className="meta">{carga.mensagem}</p>}
       {carga.estado === 'ok' && (
         <>

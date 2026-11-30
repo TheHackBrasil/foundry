@@ -43,6 +43,7 @@ import { LinhaTempoCaso, type CargaLinha } from './LinhaTempoCaso.tsx';
 import { PainelAprovacao } from './PainelAprovacao.tsx';
 import { SimulacaoCaso } from './SimulacaoCaso.tsx';
 import { DecisoesCaso } from '../components/DecisoesCaso.tsx';
+import { SkeletonCard, SkeletonFila, SkeletonLinhas } from '../components/Skeleton.tsx';
 import { DossieCaso } from '../components/DossieCaso.tsx';
 import { buscarContatos } from '../components/menuwiki/rede.ts';
 import { compararPlanosContato, formatarBrl, motivoDoPlano, ordenarPlanos, planoPedeDecisao, rotuloItemLinha } from './operador.ts';
@@ -672,12 +673,24 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
                 {c.ajuda && <dd className="meta">{c.ajuda}</dd>}
               </div>
             ))
+          ) : metricas.estado === 'carregando' ? (
+            <>
+              <div className="op-metrica">
+                <SkeletonLinhas linhas={2} rotulo="Carregando métricas…" />
+              </div>
+              <div className="op-metrica" aria-hidden="true">
+                <span className="skel skel-linha media" />
+                <span className="skel skel-titulo" />
+              </div>
+              <div className="op-metrica" aria-hidden="true">
+                <span className="skel skel-linha media" />
+                <span className="skel skel-titulo" />
+              </div>
+            </>
           ) : (
             <div className="op-metrica">
               <dt className="op-metrica-rotulo">Métricas</dt>
-              <dd className="meta">
-                {metricas.estado === 'carregando' ? 'Carregando…' : metricas.mensagem}
-              </dd>
+              <dd className="meta">{metricas.mensagem}</dd>
             </div>
           )}
         </dl>
@@ -732,6 +745,9 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
             </div>
             {origemAtual === 'exemplos' && <p className="meta op-fila-nota">Exemplos públicos e dados sintéticos da demonstração: só leitura.</p>}
           </div>
+          {casos.estado === 'carregando' && (
+            <SkeletonFila itens={5} rotulo="Carregando fila de casos…" />
+          )}
           {casos.estado === 'erro' && <p className="meta">{casos.mensagem}</p>}
           {casos.estado === 'ok' && visiveis.length === 0 && (
             <p className="meta op-fila-vazia">
@@ -871,7 +887,9 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
               Caso em detalhe
             </h2>
           </div>
-          {detalhe.estado === 'carregando' && <p className="meta">Carregando…</p>}
+          {detalhe.estado === 'carregando' && (
+            <SkeletonCard linhas={5} rotulo="Carregando detalhes do caso…" />
+          )}
           {detalhe.estado === 'erro' && (
             <div className="op-card" role="alert">
               <p className="aviso-erro">
@@ -1056,7 +1074,9 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
                 </h3>
                 {canaisFaixa && <FaixaCanais canais={canaisFaixa} derivada={canaisServidor === null} />}
                 <p className="meta">Os planos de WhatsApp e ligação aparecem aqui para a sua decisão, e tudo o que ele fez fica na linha do tempo.</p>
-                {planos.estado === 'carregando' && <p className="meta">Carregando planos de contato…</p>}
+                {planos.estado === 'carregando' && (
+                  <SkeletonLinhas linhas={3} rotulo="Carregando planos de contato…" />
+                )}
                 {planos.estado === 'erro' && <p className="meta">{planos.mensagem}</p>}
                 {planos.estado === 'ok' && planosOrdenados.length === 0 && (
                   <p className="meta">Nenhum plano de WhatsApp ou ligação para decidir.</p>

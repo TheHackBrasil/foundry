@@ -16,6 +16,7 @@ import type { CasoLista } from '../operacao/dominio.ts';
 import { linkCaso } from '../operacao/dominio.ts';
 import { chaveCurta, formatarMomento } from '../format.ts';
 import { formatarBrl } from '../operacao/operador.ts';
+import { SkeletonCard } from './Skeleton.tsx';
 import {
   RESOLUCAO_VAZIA,
   avisoModoExecucao,
@@ -121,6 +122,48 @@ const ROTULO_ACAO: Record<TransicaoMandato, string> = {
 };
 
 const ORDEM_BOTOES: readonly TransicaoMandato[] = ['aprovar', 'pausar', 'retomar', 'revogar'];
+
+function abrirPropostaComIa() {
+  try {
+    window.sessionStorage.setItem('forseti:ia-intent', 'propor-mandato');
+  } catch {
+    // Armazenamento indisponível não impede a navegação ao Assistente IA.
+  }
+}
+
+export function PainelAcompanhamentoVazio() {
+  return (
+    <section className="mand-cartao mand-vazio-painel" aria-labelledby="mand-vazio-t">
+      <div className="mand-vazio-cab">
+        <h2 id="mand-vazio-t">Nenhum mandato em acompanhamento</h2>
+        <p className="meta">
+          Mandatos autônomos são propostos pelo Assistente IA na conversa sobre um pedido, com escopo e limites
+          prontos para você aprovar ou recusar. Depois de criados, você acompanha execução, consumo, pausas,
+          revogações e recibos aqui.
+        </p>
+      </div>
+      <div className="mand-vazio-acoes">
+        <a className="botao mand-cta-ia" href="#/ia" onClick={abrirPropostaComIa}>
+          Propor mandato com a IA
+        </a>
+      </div>
+      <ol className="mand-trilha" aria-label="Como um mandato é criado e acompanhado">
+        <li>
+          <span className="mand-trilha-n num" aria-hidden="true">1</span>
+          <span>IA monta a proposta</span>
+        </li>
+        <li>
+          <span className="mand-trilha-n num" aria-hidden="true">2</span>
+          <span>Você aprova ou recusa na conversa</span>
+        </li>
+        <li>
+          <span className="mand-trilha-n num" aria-hidden="true">3</span>
+          <span>Acompanhamento e recibos aqui</span>
+        </li>
+      </ol>
+    </section>
+  );
+}
 
 function Tempo({ iso }: { iso: string | null | undefined }) {
   if (!iso) return <>—</>;
@@ -486,7 +529,8 @@ export function PaginaMandatos() {
 
   // Rascunho e painéis vivem em estado React: o polling reescreve só `itens`,
   // e seleção, foco e edição sobrevivem a cada atualização do servidor.
-  const [formAberto, setFormAberto] = useState(true);
+  // Proposta manual fica recolhida por padrão (fluxo principal parte da IA).
+  const [formAberto, setFormAberto] = useState(false);
   const [credAberto, setCredAberto] = useState(false);
   const [credencial, setCredencial] = useState('');
   const [objetivo, setObjetivo] = useState('Acompanhar status de dois casos sintéticos do mesmo pedido');
@@ -732,14 +776,46 @@ export function PaginaMandatos() {
     </details>
   );
 
+  const blocoPropostaManual = (
+    <details
+      className="mand-cartao mand-recolhivel mand-avancado"
+      open={formAberto}
+      onToggle={(e) => {
+        // O evento dispara também quando o open muda por estado
+        // (montagem, auto-fechamento): só conta toque quando o DOM
+        // diverge do estado que a página decidiu.
+        const aberto = e.currentTarget.open;
+        if (aberto !== formAberto) {
+          formTocado.current = true;
+          setFormAberto(aberto);
+        }
+      }}
+    >
+      <summary>
+        <span className="mand-sumario-texto">
+          <span className="mand-sumario-t">Proposta manual (modo avançado)</span>
+          <span className="meta mand-sumario-nota">formulário técnico</span>
+        </span>
+      </summary>
+      {formularioProposta}
+    </details>
+  );
+
   return (
     <section className="pagina-mandatos" aria-labelledby="titulo-mandatos">
       <header className="mand-cab">
-        <h1 id="titulo-mandatos">Mandatos autônomos</h1>
-        <p className="meta">
-          Aprove uma vez e acompanhe o que o sistema está autorizado a fazer, o que executou e por que parou. O transporte
-          desta página é simulado (loopback persistido); nenhum e-mail sai para a rede.
-        </p>
+        <div className="mand-cab-texto">
+          <h1 id="titulo-mandatos">Mandatos autônomos</h1>
+          <p className="meta">
+            Aprove uma vez e acompanhe o que o sistema está autorizado a fazer, o que executou e por que parou. O transporte
+            desta página é simulado (loopback persistido); nenhum e-mail sai para a rede.
+          </p>
+        </div>
+        {!vazio && (
+          <a className="botao-sutil mand-cab-acao" href="#/ia" onClick={abrirPropostaComIa}>
+            Propor mandato com a IA
+          </a>
+        )}
       </header>
 
       {erroCarga && (
@@ -761,30 +837,15 @@ export function PaginaMandatos() {
       <div className="mand-grade" data-vazio={vazio ? 'true' : 'false'}>
         {vazio ? (
           <>
-            <section className="mand-cartao mand-proposta-principal" aria-labelledby="mand-novo-t">
-              <div className="mand-proposta-cab">
-                <h2 id="mand-novo-t">Novo mandato</h2>
-                <span className="meta">proposta de autonomia limitada</span>
-              </div>
-              {formularioProposta}
-            </section>
+            {carregando ? (
+              <SkeletonCard linhas={4} rotulo="Carregando mandatos…" />
+            ) : (
+              <PainelAcompanhamentoVazio />
+            )}
 
             <div className="mand-lateral">
-              <section className="mand-cartao mand-vazio" aria-labelledby="mand-lista-t">
-                <h2 id="mand-lista-t">
-                  {carregando ? 'Mandatos' : 'Nenhum mandato neste workspace'}
-                </h2>
-                {carregando ? (
-                  <p className="meta mand-carga" role="status">
-                    <span className="cmd-spinner" aria-hidden="true" /> Carregando mandatos…
-                  </p>
-                ) : (
-                  <p className="meta">
-                    Crie a proposta ao lado para acompanhar objetivo, escopo, execução e recibos aqui.
-                  </p>
-                )}
-              </section>
               {blocoCredencial}
+              {blocoPropostaManual}
             </div>
           </>
         ) : (
@@ -816,30 +877,8 @@ export function PaginaMandatos() {
                 </div>
               </section>
 
-              <details
-                className="mand-cartao mand-recolhivel"
-                open={formAberto}
-                onToggle={(e) => {
-                  // O evento dispara também quando o open muda por estado
-                  // (montagem, auto-fechamento): só conta toque quando o DOM
-                  // diverge do estado que a página decidiu.
-                  const aberto = e.currentTarget.open;
-                  if (aberto !== formAberto) {
-                    formTocado.current = true;
-                    setFormAberto(aberto);
-                  }
-                }}
-              >
-                <summary>
-                  <span className="mand-sumario-texto">
-                    <span className="mand-sumario-t">Novo mandato</span>
-                    <span className="meta mand-sumario-nota">proposta de autonomia limitada</span>
-                  </span>
-                </summary>
-                {formularioProposta}
-              </details>
-
               {blocoCredencial}
+              {blocoPropostaManual}
             </div>
 
             {detalhe && (
