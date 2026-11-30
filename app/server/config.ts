@@ -147,7 +147,7 @@ export function configDoEnv(env: Ambiente = process.env): ConfigServidor {
       pdfsPor10Min: inteiroDoEnv(env, 'RATE_LIMIT_PDFS_PER_10MIN', 5, 1),
       mandatosPor10Min: inteiroDoEnv(env, 'RATE_LIMIT_MANDATOS_PER_10MIN', 10, 1),
       viewspecPor10Min: inteiroDoEnv(env, 'RATE_LIMIT_VIEWSPEC_PER_10MIN', 20, 1),
-      sessoesNovasPor10Min: inteiroDoEnv(env, 'RATE_LIMIT_NEW_SESSIONS_PER_10MIN', 10, 1),
+      sessoesNovasPor10Min: inteiroDoEnv(env, 'RATE_LIMIT_NEW_SESSIONS_PER_10MIN', 30, 1),
     },
     mandatos: {
       maxAlvos: inteiroDoEnv(env, 'MANDATOS_MAX_ALVOS', 5, 1),

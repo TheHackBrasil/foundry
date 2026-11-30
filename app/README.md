@@ -61,7 +61,21 @@ o servidor; `npm run dev:all` sobe servidor e web. O servidor também serve
 O arquivo `.env` é ignorado pelo git. `.env.example` documenta os limites,
 o operador, SMTP/IMAP, LLM, Nvoip, âncora, Retell e os kill-switches da
 demo. `SEED_ON_BOOT=1` aplica a seed no boot. `MAX_WRITING_WORKSPACES=0`
-bloqueia toda primeira escrita e funciona como kill-switch.
+bloqueia toda primeira escrita e funciona como kill-switch. A UI consulta
+`GET /api/demo/estado`, que responde somente `{ "escritaDesabilitada": boolean }`,
+sem criar sessão nem cookie.
+
+Em deploy atrás de proxy, configure `CLIENT_IP_HEADER` com o cabeçalho que o
+proxy sobrescreve, como `x-real-ip` na Railway. Sem essa configuração, todo o
+tráfego usa o IP do proxy e cai no mesmo bucket de cota, o que pode congelar a
+demo para todos. Não configure o cabeçalho sem um proxy que o sobrescreva: se o
+visitante puder forjar o valor, o IP da cota é falsificável.
+
+`RATE_LIMIT_NEW_SESSIONS_PER_10MIN` tem padrão 30. Ele limita quantas sessões
+novas um IP pode fazer gravar a cada 10 minutos; a primeira escrita da sessão
+conta na cota. O valor dá folga para júri ou avaliação compartilhando o mesmo
+IP, enquanto `RATE_LIMIT_WRITES_PER_MIN` continua limitando o volume total de
+escritas. Para ambiente mais restrito, reduza explicitamente no `.env`.
 
 ## Testes e verificação
 
