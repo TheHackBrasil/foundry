@@ -2,12 +2,22 @@
    Superfícies táteis com veio mineral sutil, raios arquitetônicos (10/14/18/999px),
    véu radial translúcido sincronizado ao shader WebGL2 e animações 100% compositor-only. */
 
-main[data-rota='ia'] {
+main[data-rota='ia'],
+main[data-rota='assistente'] {
   padding: 0;
   max-width: none;
   gap: 0;
   display: flex;
   flex-direction: column;
+}
+
+.rota-palco[data-rota='ia'],
+.rota-palco[data-rota='assistente'] {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  animation: none;
 }
 
 .ia-estudio {
@@ -36,7 +46,8 @@ main[data-rota='ia'] {
     0 14px 30px -10px rgba(16, 34, 31, 0.15);
 
   position: relative;
-  min-height: calc(100dvh - var(--topo-h, 44px));
+  flex: 1 1 auto;
+  min-height: calc(100dvh - var(--topo-h, 54px));
   width: 100%;
   display: flex;
   flex-direction: column;
@@ -66,7 +77,7 @@ main[data-rota='ia'] {
   position: relative;
   z-index: 1;
   flex: 1 1 auto;
-  min-height: calc(100dvh - var(--topo-h, 44px));
+  min-height: calc(100dvh - var(--topo-h, 54px));
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -86,6 +97,8 @@ main[data-rota='ia'] {
 .ia-fundo-glsl {
   position: absolute;
   inset: 0;
+  width: 100%;
+  height: 100%;
   z-index: 0;
   pointer-events: none;
   overflow: clip;
@@ -93,9 +106,9 @@ main[data-rota='ia'] {
 
 .ia-fundo-sticky {
   position: sticky;
-  top: var(--topo-h, 44px);
+  top: var(--topo-h, 54px);
   width: 100%;
-  height: calc(100dvh - var(--topo-h, 44px));
+  height: calc(100dvh - var(--topo-h, 54px));
   overflow: hidden;
 }
 
@@ -160,7 +173,7 @@ main[data-rota='ia'] {
 /* ---------- faixa superior transparente flutuante sobre o shader ---------- */
 .ia-topo {
   position: sticky;
-  top: var(--topo-h, 44px);
+  top: var(--topo-h, 54px);
   z-index: 15;
   display: flex;
   align-items: center;
@@ -533,6 +546,7 @@ main[data-rota='ia'] {
   font: 600 0.84375rem/1.3 var(--font-ui);
   box-shadow: var(--ia-bevel-cetim), var(--ia-sombra-base);
   cursor: pointer;
+  text-decoration: none;
   white-space: nowrap;
   transition:
     background-color 160ms ease,
@@ -681,6 +695,29 @@ main[data-rota='ia'] {
   color: #c2d6ce;
 }
 
+.ia-capacidades {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.4375rem;
+  list-style: none;
+  margin: 0.25rem 0 0;
+  padding: 0;
+}
+
+.ia-capacidades > li {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.25rem 0.6875rem;
+  border: 1px solid color-mix(in srgb, var(--border-strong) 34%, var(--border));
+  border-radius: var(--ia-r-pill);
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  color: var(--text2);
+  font-size: 0.78125rem;
+  font-weight: 550;
+  line-height: 1.3;
+}
+
 .ia-estado-erro {
   width: 100%;
   display: flex;
@@ -710,12 +747,16 @@ main[data-rota='ia'] {
   flex: none;
 }
 
-/* 4 cartões iniciais em pedra/papel mineral lapidado (14px, veio SVG sutil, sombra em ::after) */
+/* 4–5 cartões iniciais em pedra/papel mineral lapidado (14px, veio SVG sutil, sombra em ::after) */
 .ia-partidas-grid {
   width: 100%;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.875rem;
+}
+
+.ia-partidas-grid > .ia-partida-pilula:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
 }
 
 .ia-partida-pilula {
@@ -865,7 +906,7 @@ main[data-rota='ia'] {
 }
 
 .ia-turno {
-  scroll-margin-top: calc(var(--topo-h, 44px) + 4.5rem);
+  scroll-margin-top: calc(var(--topo-h, 54px) + 4.5rem);
   padding-top: 1.875rem;
   border-top: 1px solid color-mix(in srgb, var(--border) 78%, transparent);
   animation: ia-entrar-turno 320ms var(--ia-ease-enter) backwards;
@@ -1337,8 +1378,8 @@ main[data-rota='ia'] {
 .ia-evidencia-col {
   min-width: 0;
   position: sticky;
-  top: calc(var(--topo-h, 44px) + 3.75rem);
-  height: calc(100dvh - var(--topo-h, 44px) - 4.75rem);
+  top: calc(var(--topo-h, 54px) + 3.75rem);
+  height: calc(100dvh - var(--topo-h, 54px) - 4.75rem);
   margin: 0.25rem 1.125rem 1rem 0;
   border: 1px solid color-mix(in srgb, var(--border-strong) 34%, var(--border));
   border-radius: var(--ia-r-md);
@@ -2316,22 +2357,27 @@ main[data-rota='ia'] {
   }
 }
 
-@media (max-width: 760px) {
+@media (max-width: 768px) {
   .ia-topo {
     padding: 0.625rem 1rem 0.5rem;
   }
   .ia-conversa {
-    padding: 1rem 1rem 1.75rem;
+    padding: 1rem 1rem 2rem;
   }
   .ia-estudio[data-modo='santuario'] .ia-conversa {
-    padding: 1.5rem 1rem 1.25rem;
+    justify-content: flex-start;
+    padding: 1.25rem 1rem 1.5rem;
   }
   .ia-santuario {
     gap: 1.5rem;
+    padding-bottom: calc(6.5rem + env(safe-area-inset-bottom, 0px));
   }
   .ia-partidas-grid {
     grid-template-columns: minmax(0, 1fr);
     gap: 0.6875rem;
+  }
+  .ia-partidas-grid > .ia-partida-pilula:last-child:nth-child(odd) {
+    grid-column: auto;
   }
   .ia-composer-dock {
     padding: 0.75rem 1rem 0.875rem;
@@ -2498,6 +2544,16 @@ main[data-rota='ia'] {
   .ia-composer-linha-progresso {
     transition: opacity 130ms ease;
   }
+  .ia-explicacao-detalhe::details-content,
+  .ia-progresso-detalhe::details-content,
+  .ia-mandato-ajuste::details-content,
+  .ia-mandato-cred::details-content {
+    transition: opacity 120ms ease;
+  }
+  .ia-mandato-btn-primario:not(:disabled):active {
+    transform: none;
+    transition-duration: 120ms;
+  }
 }
 
 /* ---------- alto contraste do sistema (forced-colors) ---------- */
@@ -2509,7 +2565,8 @@ main[data-rota='ia'] {
   .ia-pedido-menu,
   .ia-turno-erro,
   .ia-composer-alerta,
-  .ia-trilha-viva {
+  .ia-trilha-viva,
+  .ia-mandato-card {
     border: 1px solid CanvasText;
   }
   .ia-pedido-gatilho,
@@ -2518,7 +2575,8 @@ main[data-rota='ia'] {
   .ia-btn-voz,
   .ia-parte-torre,
   .ia-link-limpar,
-  .ia-pedido-busca {
+  .ia-pedido-busca,
+  .ia-mandato-btn-primario {
     border: 1px solid ButtonBorder;
   }
   .ia-mini-cel[data-foco-ativo='true'],
@@ -2602,27 +2660,81 @@ main[data-rota='ia'] {
   }
 }
 
-/* Explicação e progresso ficam progressivos quando já existe card operacional. */
+/* Explicação, progresso e ajustes de mandato animam altura nativa via
+   interpolate-size: allow-keywords + ::details-content. */
 .ia-explicacao-detalhe,
-.ia-progresso-detalhe {
+.ia-progresso-detalhe,
+.ia-mandato-ajuste,
+.ia-mandato-cred {
+  interpolate-size: allow-keywords;
   border: 1px solid var(--hairline);
   border-radius: var(--ia-r-md);
   background: color-mix(in srgb, var(--surface) 84%, transparent);
   overflow: hidden;
 }
+.ia-explicacao-detalhe::details-content,
+.ia-progresso-detalhe::details-content,
+.ia-mandato-ajuste::details-content,
+.ia-mandato-cred::details-content {
+  block-size: 0;
+  opacity: 0;
+  overflow: clip;
+  transition:
+    block-size 240ms var(--ia-ease-enter),
+    opacity 180ms ease,
+    content-visibility 240ms allow-discrete;
+}
+.ia-explicacao-detalhe[open]::details-content,
+.ia-progresso-detalhe[open]::details-content,
+.ia-mandato-ajuste[open]::details-content,
+.ia-mandato-cred[open]::details-content {
+  block-size: auto;
+  opacity: 1;
+}
 .ia-explicacao-detalhe > summary,
-.ia-progresso-detalhe > summary {
+.ia-progresso-detalhe > summary,
+.ia-mandato-ajuste > summary,
+.ia-mandato-cred > summary {
+  list-style: none;
   min-height: 2.5rem;
   display: flex;
   align-items: center;
+  gap: 0.5rem;
   padding: 0.375rem 0.75rem;
   cursor: pointer;
   color: var(--text2);
   font-size: 0.875rem;
-  font-weight: 680;
+  font-weight: 650;
+}
+.ia-explicacao-detalhe > summary::-webkit-details-marker,
+.ia-progresso-detalhe > summary::-webkit-details-marker,
+.ia-mandato-ajuste > summary::-webkit-details-marker,
+.ia-mandato-cred > summary::-webkit-details-marker {
+  display: none;
+}
+.ia-explicacao-detalhe > summary::before,
+.ia-progresso-detalhe > summary::before,
+.ia-mandato-ajuste > summary::before,
+.ia-mandato-cred > summary::before {
+  content: '';
+  flex: none;
+  width: 0.875rem;
+  height: 0.875rem;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 3.5 10.5 8 6 12.5'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 3.5 10.5 8 6 12.5'/%3E%3C/svg%3E") center / contain no-repeat;
+  transition: transform 160ms var(--ia-ease-enter);
+}
+.ia-explicacao-detalhe[open] > summary::before,
+.ia-progresso-detalhe[open] > summary::before,
+.ia-mandato-ajuste[open] > summary::before,
+.ia-mandato-cred[open] > summary::before {
+  transform: rotate(90deg);
 }
 .ia-explicacao-detalhe > summary:focus-visible,
-.ia-progresso-detalhe > summary:focus-visible {
+.ia-progresso-detalhe > summary:focus-visible,
+.ia-mandato-ajuste > summary:focus-visible,
+.ia-mandato-cred > summary:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
@@ -2630,9 +2742,347 @@ main[data-rota='ia'] {
 .ia-progresso-detalhe .ia-trilha-viva {
   margin: 0.25rem 0.75rem 0.75rem;
 }
+
+/* ---------- Gen UI: Proposta de mandato autônomo ---------- */
+.ia-turno-followup-mandato {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.ia-mandato-card {
+  position: relative;
+  display: grid;
+  gap: 0.9375rem;
+  padding: 1.125rem 1.25rem;
+  border: 1px solid color-mix(in srgb, var(--border-strong) 40%, var(--border));
+  border-radius: var(--ia-r-md);
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  box-shadow: var(--ia-bevel-cetim), var(--ia-sombra-base);
+  min-width: 0;
+}
+
+.ia-mandato-cab {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.625rem 0.875rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.ia-mandato-cab-titulo {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+  min-width: 0;
+}
+
+.ia-mandato-icone {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: var(--ia-r-sm);
+  background: var(--surface2);
+  color: var(--primary);
+  flex: none;
+}
+
+.ia-mandato-icone svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.ia-mandato-cab h3 {
+  margin: 0;
+  font: 680 1.0625rem/1.25 var(--font-title);
+  letter-spacing: -0.015em;
+  color: var(--text);
+}
+
+.ia-mandato-sub {
+  margin: 0.125rem 0 0;
+  font-size: 0.8125rem;
+  color: var(--text2);
+}
+
+.ia-mandato-nota {
+  margin: 0;
+  padding: 0.625rem 0.75rem;
+  border-radius: var(--ia-r-sm);
+  border: 1px solid color-mix(in srgb, var(--warn) 36%, var(--border));
+  background: color-mix(in srgb, var(--warn-bg) 72%, var(--surface));
+  color: var(--text);
+  font-size: 0.84375rem;
+  line-height: 1.45;
+}
+
+.ia-mandato-dl {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem 1rem;
+}
+
+.ia-mandato-dl-linha {
+  display: grid;
+  gap: 0.1875rem;
+  align-content: start;
+  min-width: 0;
+}
+
+.ia-mandato-dl-largo {
+  grid-column: 1 / -1;
+}
+
+.ia-mandato-dl dt {
+  font-size: 0.75rem;
+  font-weight: 650;
+  color: var(--text2);
+}
+
+.ia-mandato-dl dd {
+  margin: 0;
+  font-size: 0.90625rem;
+  line-height: 1.45;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.ia-mandato-alvos {
+  margin: 0.125rem 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.375rem;
+}
+
+.ia-mandato-alvo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+  padding: 0.4375rem 0.625rem;
+  border-radius: var(--ia-r-sm);
+  background: color-mix(in srgb, var(--surface2) 72%, var(--surface));
+  border: 1px solid var(--hairline);
+}
+
+.ia-mandato-alvo strong {
+  font-size: 0.84375rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.ia-mandato-alvo-dest {
+  font-size: 0.78125rem;
+  color: var(--text2);
+  overflow-wrap: anywhere;
+}
+
+.ia-mandato-ajuste-corpo,
+.ia-mandato-cred-corpo {
+  display: grid;
+  gap: 0.75rem;
+  padding: 0.375rem 0.75rem 0.75rem;
+  border-top: 1px solid var(--hairline);
+}
+
+.ia-mandato-ajuste-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.625rem;
+}
+
+.ia-mandato-ajuste-alvos {
+  display: grid;
+  gap: 0.625rem;
+}
+
+.ia-mandato-ajuste-alvo-linha {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.625rem;
+}
+
+.ia-mandato-cred-inline {
+  padding: 0.75rem;
+  border-radius: var(--ia-r-sm);
+  border: 1px solid color-mix(in srgb, var(--border-strong) 40%, var(--border));
+  background: color-mix(in srgb, var(--surface2) 55%, var(--surface));
+}
+
+.ia-mandato-campo {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.ia-mandato-campo > span {
+  font-size: 0.78125rem;
+  font-weight: 600;
+  color: var(--text2);
+}
+
+.ia-mandato-campo input,
+.ia-mandato-campo textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 2.375rem;
+  padding: 0.4375rem 0.625rem;
+  border: 1px solid color-mix(in srgb, var(--border-strong) 42%, var(--border));
+  border-radius: var(--ia-r-sm);
+  background: var(--surface);
+  color: var(--text);
+  font: 500 0.875rem/1.4 var(--font-ui);
+}
+
+.ia-mandato-campo input:focus-visible,
+.ia-mandato-campo textarea:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.ia-mandato-dica {
+  margin: 0;
+  font-size: 0.78125rem;
+  line-height: 1.45;
+  color: var(--text2);
+}
+
+.ia-mandato-alerta,
+.ia-mandato-aviso {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: 0.625rem 0.75rem;
+  border-radius: var(--ia-r-sm);
+  font-size: 0.84375rem;
+  line-height: 1.45;
+}
+
+.ia-mandato-alerta {
+  background: var(--error-bg);
+  border: 1px solid color-mix(in srgb, var(--error) 45%, transparent);
+  color: var(--error);
+}
+
+.ia-mandato-aviso {
+  background: var(--ok-bg);
+  border: 1px solid color-mix(in srgb, var(--ok) 40%, transparent);
+  color: var(--ok);
+}
+
+.ia-mandato-alerta svg,
+.ia-mandato-aviso svg {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+  margin-top: 0.125rem;
+}
+
+.ia-mandato-recusado-msg {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--text2);
+}
+
+.ia-mandato-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5625rem;
+  padding-top: 0.25rem;
+}
+
+.ia-mandato-btn-primario {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4375rem;
+  min-height: 2.375rem;
+  padding: 0 1.0625rem;
+  border: 0;
+  border-radius: var(--ia-r-pill);
+  background: var(--primary);
+  color: var(--on-primary);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: opacity 150ms ease, transform 100ms var(--ease-press);
+}
+
+.ia-mandato-btn-primario:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.ia-mandato-btn-primario:not(:disabled):active {
+  transition-duration: 0ms;
+  transform: scale(0.975);
+}
+
+.ia-mandato-btn-primario:focus-visible,
+.ia-mandato-link:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.ia-mandato-link {
+  text-decoration: none;
+}
+
+.ia-mandato-link svg {
+  width: 0.875rem;
+  height: 0.875rem;
+  flex: none;
+}
+
+.ia-mandato-aprovado-rodape {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.625rem;
+  width: 100%;
+}
+
+.ia-mandato-id {
+  font-size: 0.78125rem;
+  color: var(--text2);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ia-mandato-btn-primario:not(:disabled):hover {
+    opacity: 0.92;
+  }
+}
+
 @media (max-width: 640px) {
   .ia-explicacao-detalhe > summary,
-  .ia-progresso-detalhe > summary {
+  .ia-progresso-detalhe > summary,
+  .ia-mandato-ajuste > summary,
+  .ia-mandato-cred > summary {
+    min-height: 2.75rem;
+  }
+  .ia-mandato-card {
+    padding: 1rem;
+  }
+  .ia-mandato-dl,
+  .ia-mandato-ajuste-grid,
+  .ia-mandato-ajuste-alvo-linha {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ia-mandato-acoes .ia-mandato-btn-primario,
+  .ia-mandato-acoes .botao-sutil {
+    width: 100%;
     min-height: 2.75rem;
   }
 }

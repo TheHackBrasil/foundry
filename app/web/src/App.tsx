@@ -99,7 +99,12 @@ function RotaSobDemanda<T extends object>({
       <Suspense
         fallback={
           <div className="rota-lazy" role="status">
-            <span className="cmd-spinner" aria-hidden="true" /> Carregando {rotulo}…
+            <span className="so-leitor">Carregando {rotulo}…</span>
+            <div className="skel-card" aria-hidden="true" style={{ width: 'min(36rem, 100%)' }}>
+              <div className="skel skel-titulo" />
+              <div className="skel skel-linha media" />
+              <div className="skel skel-bloco" />
+            </div>
           </div>
         }
       >
@@ -120,6 +125,7 @@ export function App() {
   const tarefaAtual = useMemo(() => tarefaDoHash(hashAtual), [hashAtual]);
   const rotaCaso = useMemo(() => lerRotaOperacao(hashAtual), [hashAtual]);
   const rotaEfetiva = pagina === 'torre' ? torre.rota : pagina;
+  const rotaPalco = pagina === 'assistente' ? 'ia' : rotaEfetiva;
   const [tema, setTema] = useState<Tema>(temaInicial);
   const [menuMobileAberto, setMenuMobileAberto] = useState(false);
   // Grupo auxiliar do rail (spec 0033, RF1): null = sem escolha manual; a
@@ -168,7 +174,7 @@ export function App() {
   const fecharEnvioBtnRef = useRef<HTMLButtonElement | null>(null);
   const railNavRef = useRef<HTMLDivElement | null>(null);
 
-  const navIndicador = useIndicadorDeslizante(railNavRef, '[aria-current="page"]', rotaEfetiva);
+  const navIndicador = useIndicadorDeslizante(railNavRef, '[aria-current="page"]', `${rotaEfetiva}:${auxAberto}`);
   const presencaEnvio = usePresencaAnimada(envioAberto, 200);
   const modalEnvioRef = useRef<HTMLDivElement | null>(null);
   useFocoInicialDialogo(envioAberto && presencaEnvio.montado, modalEnvioRef, fecharEnvioBtnRef);
@@ -493,23 +499,21 @@ export function App() {
             </div>
 
             <nav className="rail-nav-grupo" aria-label="Navegação principal">
-              <a
-                href={hrefIA}
-                className="rail-ia-flagship"
-                aria-current={tarefaAtual === 'assistente' ? 'page' : undefined}
-                onClick={fecharMenuMobile}
-              >
-                <span className="rail-ia-flagship-icone" aria-hidden="true">
+              <div className="rail-ia-entrada">
+                <a
+                  href={hrefIA}
+                  className="rail-ia-flagship"
+                  aria-current={tarefaAtual === 'assistente' ? 'page' : undefined}
+                  onClick={fecharMenuMobile}
+                >
                   <IconeAssistente />
-                </span>
-                <span className="rail-ia-flagship-texto">
-                  <span className="rail-ia-flagship-titulo">Assistente IA</span>
-                  <span className="rail-ia-flagship-sub">Investigar e simular</span>
-                </span>
-              </a>
+                  <span>Assistente IA</span>
+                  <span className="rail-ia-flagship-ponto" aria-hidden="true" />
+                </a>
+              </div>
 
               <div ref={railNavRef} className="rail-nav">
-                {navIndicador.pronto && (
+                {navIndicador.pronto && navIndicador.altura > 2 && (
                   <span
                     className="rail-nav-indicador"
                     aria-hidden="true"
@@ -572,25 +576,33 @@ export function App() {
                     <IconeChevron />
                     <span>Ferramentas</span>
                   </button>
-                  <div id="rail-nav-aux-itens" className="rail-nav-aux-itens" hidden={!auxAberto}>
-                    <a
-                      href="#/parceiros"
-                      className="rail-nav-link"
-                      aria-current={tarefaAtual === 'parceiros' ? 'page' : undefined}
-                      onClick={fecharMenuMobile}
-                    >
-                      <IconeAgenda />
-                      <span>Parceiros</span>
-                    </a>
-                    <a
-                      href="#/laboratorio"
-                      className="rail-nav-link"
-                      aria-current={tarefaAtual === 'laboratorio' ? 'page' : undefined}
-                      onClick={fecharMenuMobile}
-                    >
-                      <IconeLaboratorio />
-                      <span>Laboratório</span>
-                    </a>
+                  <div
+                    id="rail-nav-aux-itens"
+                    className="rail-nav-aux-itens"
+                    data-aberto={auxAberto ? 'true' : 'false'}
+                    inert={!auxAberto || undefined}
+                    aria-hidden={!auxAberto || undefined}
+                  >
+                    <div className="rail-nav-aux-itens-inner">
+                      <a
+                        href="#/parceiros"
+                        className="rail-nav-link"
+                        aria-current={tarefaAtual === 'parceiros' ? 'page' : undefined}
+                        onClick={fecharMenuMobile}
+                      >
+                        <IconeAgenda />
+                        <span>Parceiros</span>
+                      </a>
+                      <a
+                        href="#/laboratorio"
+                        className="rail-nav-link"
+                        aria-current={tarefaAtual === 'laboratorio' ? 'page' : undefined}
+                        onClick={fecharMenuMobile}
+                      >
+                        <IconeLaboratorio />
+                        <span>Laboratório</span>
+                      </a>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -657,8 +669,8 @@ export function App() {
             aoFecharLimite429={() => setAvisoLimite429(null)}
           />
 
-          <main id="conteudo" tabIndex={-1} data-rota={rotaEfetiva}>
-            <div key={rotaEfetiva} className="rota-palco" data-rota={rotaEfetiva}>
+          <main id="conteudo" tabIndex={-1} data-rota={rotaPalco}>
+            <div key={rotaPalco} className="rota-palco" data-rota={rotaPalco}>
               {pagina === 'admin' ? (
                 <PaginaAdmin />
               ) : pagina === 'casos' ? (
