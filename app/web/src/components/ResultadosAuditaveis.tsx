@@ -31,12 +31,13 @@ export function ResultadosAuditaveis() {
   return (
     <details className="resultados-auditaveis mesa-sec-recolhivel">
       <summary>
-        <span>Resultados auditáveis</span>
+        <span className="mesa-sec-sumario-titulo">Resultados auditáveis</span>
         <span className="meta mesa-sec-nota">unidade, janela, denominador e composição de cada número</span>
       </summary>
+      <div className="resultados-corpo">
       <div className="resultados-controles">
-        <label>
-          Janela
+        <label className="campo-mineral">
+          <span className="meta">Janela</span>
           <select value={horas} onChange={(e) => setHoras(Number(e.target.value))}>
             <option value={24}>últimas 24 horas</option>
             <option value={24 * 7}>últimos 7 dias</option>
@@ -48,7 +49,7 @@ export function ResultadosAuditaveis() {
           incluir demonstração sintética separadamente
         </label>
       </div>
-      {estado === 'carregando' && <p className="meta" role="status"><span className="cmd-spinner" aria-hidden="true" /> Calculando resultados…</p>}
+      {estado === 'carregando' && <p className="meta mesa-carga" role="status"><span className="cmd-spinner" aria-hidden="true" /> Calculando resultados…</p>}
       {estado === 'erro' && <p className="op-erro" role="alert">Não foi possível ler resultados auditáveis. {erro}</p>}
       {estado === 'ok' && resultado && (
         <>
@@ -69,7 +70,7 @@ export function ResultadosAuditaveis() {
                   </dl>
                   <p className="meta">{m.definicao}</p>
                   {m.avisos.map((a) => <p key={a} className="mesa-aviso" role="status">{a}</p>)}
-                  <details>
+                  <details className="resultado-comp">
                     <summary>Composição auditável ({m.composicao.length})</summary>
                     {m.composicao.length === 0 ? <p className="meta">Nenhum evento compõe este número na janela.</p> : (
                       <ul>
@@ -89,6 +90,7 @@ export function ResultadosAuditaveis() {
           </div>
         </>
       )}
+      </div>
     </details>
   );
 }

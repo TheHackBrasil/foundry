@@ -151,7 +151,8 @@ export const GrafoDomino = memo(function GrafoDomino({
   const [posEsq, setPosEsq] = useState(0);
   const [posDir, setPosDir] = useState(0);
   const [visivel, setVisivel] = useState(true);
-  const [revelado, setRevelado] = useState(() => typeof IntersectionObserver === 'undefined');
+  // Nós começam visíveis desde o primeiro frame para nunca desaparecerem em scroll ou captura.
+  const [revelado, setRevelado] = useState(true);
 
   const wrapRef = useRef<HTMLElement>(null);
   const centroRef = useRef<HTMLDivElement>(null);

@@ -9,8 +9,6 @@ describe('grupo auxiliar', () => {
   it('rotas antigas e deep links do grupo seguem resolvendo como antes', () => {
     const casos: Array<[string, string]> = [
       ['#/parceiros', 'parceiros'],
-      ['#/ia', 'assistente'],
-      ['#/ia/pedido%20x', 'assistente'],
       ['#/laboratorio', 'laboratorio'],
       ['#/laboratorio/relatorio.jsonl/t/t1', 'laboratorio'],
     ];
@@ -21,14 +19,30 @@ describe('grupo auxiliar', () => {
     }
   });
 
+  it('deep links do Assistente IA seguem resolvendo fora do grupo Ferramentas', () => {
+    for (const hash of ['#/ia', '#/ia/pedido%20x', '#/ia/abc']) {
+      expect(tarefaDoHash(hash), hash).toBe('assistente');
+      expect(paginaDoHash(hash), hash).toBe('assistente');
+      expect(tarefaAuxiliar(tarefaDoHash(hash)), hash).toBe(false);
+      expect(auxiliarAberto(tarefaDoHash(hash), null), hash).toBe(false);
+    }
+  });
+
   it('abre sozinho quando a rota ativa está dentro do grupo', () => {
-    for (const hash of ['#/parceiros', '#/ia', '#/ia/abc', '#/laboratorio']) {
+    for (const hash of ['#/parceiros', '#/laboratorio']) {
       expect(auxiliarAberto(tarefaDoHash(hash), null), hash).toBe(true);
     }
   });
 
   it('fora do grupo nasce fechado e respeita a escolha manual', () => {
-    for (const tarefa of [tarefaDoHash('#/'), tarefaDoHash('#/casos'), tarefaDoHash('#/mandatos'), tarefaDoHash('#/pedidos'), null]) {
+    for (const tarefa of [
+      tarefaDoHash('#/'),
+      tarefaDoHash('#/casos'),
+      tarefaDoHash('#/mandatos'),
+      tarefaDoHash('#/pedidos'),
+      tarefaDoHash('#/ia'),
+      null,
+    ]) {
       expect(tarefaAuxiliar(tarefa)).toBe(false);
       expect(auxiliarAberto(tarefa, null)).toBe(false);
       expect(auxiliarAberto(tarefa, true)).toBe(true);
@@ -38,7 +52,7 @@ describe('grupo auxiliar', () => {
 
   it('escolha manual de fechar vale até dentro do grupo', () => {
     expect(auxiliarAberto('laboratorio', false)).toBe(false);
-    expect(auxiliarAberto('assistente', false)).toBe(false);
+    expect(auxiliarAberto('parceiros', false)).toBe(false);
   });
 });
 

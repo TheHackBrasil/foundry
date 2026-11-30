@@ -126,18 +126,22 @@ export function DemoInterativa({
   return (
     <section className="demo-interativa" id="demo-interativa" tabIndex={-1} aria-labelledby="demo-t">
       <div className="demo-cab">
-        <div>
-          <h2 id="demo-t">Demonstração interativa</h2>
-          <p className="meta">Cenário guiado com dados sintéticos, isolado da operação real e sem usar contatos pessoais.</p>
+        <div className="demo-cab-texto">
+          <div className="demo-titulo-linha">
+            <h2 id="demo-t">Demonstração interativa</h2>
+            <span className="demo-tag">dados sintéticos</span>
+          </div>
+          <p className="meta">Cenário guiado e isolado da operação real, sem usar contatos pessoais.</p>
         </div>
-        <span className="pilula-sutil">dado sintético de demonstração</span>
       </div>
 
-      {estado === 'verificando' && <p className="meta" role="status"><span className="cmd-spinner" aria-hidden="true" /> Verificando cenário da demonstração…</p>}
+      {estado === 'verificando' && <p className="meta mesa-carga" role="status"><span className="cmd-spinner" aria-hidden="true" /> Verificando cenário da demonstração…</p>}
       {estado === 'sem_cenario' && (
-        <button type="button" className="botao" disabled={ocupado !== null} onClick={() => void iniciar()}>
-          {ocupado === 'iniciar' ? 'Preparando…' : 'Experimentar a demonstração'}
-        </button>
+        <div className="demo-rodape-inicio">
+          <button type="button" className="botao-sutil" disabled={ocupado !== null} onClick={() => void iniciar()}>
+            {ocupado === 'iniciar' ? 'Preparando…' : 'Experimentar a demonstração'}
+          </button>
+        </div>
       )}
       {estado === 'erro' && (
         <div role="alert" className="op-erro">

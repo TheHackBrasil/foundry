@@ -2,6 +2,7 @@
 // leitura. A única ação é recarregar os artefatos locais já publicados;
 // nenhum controle executa benchmark, grava ledger ou aciona canal externo.
 
+import { IconeSeta } from '../components/icones.tsx';
 import { formatarMomento } from '../format.ts';
 import { useLaboratorio, type Carga } from './carregar.ts';
 import { VisaoComparacao } from './comparacao.tsx';
@@ -81,17 +82,39 @@ function VisaoIndice({ relatorios, estado, aoRecarregar }: {
         const carga = estado.relatorios.get(entrada.arquivo);
         const pronto = carga?.estado === 'ok' && carga.dados.linhas.length > 0;
         return (
-          <li key={entrada.arquivo} className="lab-cartao-relatorio slab-mineral">
-            <div className="lab-cartao-texto">
-              <h2>{entrada.rotulo ?? entrada.arquivo}</h2>
-              <p className="meta"><span className="mono">{entrada.arquivo}</span>{entrada.tipo ? ` · ${entrada.tipo}` : ''}</p>
-              <p>{conteudoIndex(entrada, carga)}</p>
-            </div>
+          <li key={entrada.arquivo} className="lab-item-relatorio">
             {pronto ? (
-              <a className="botao" href={hashRelatorioLab(entrada.arquivo)}>Abrir relatório</a>
-            ) : carga?.estado === 'erro' ? (
-              <button type="button" className="botao-sutil" onClick={aoRecarregar}>Tentar ler de novo</button>
-            ) : null}
+              <a className="lab-cartao-relatorio" href={hashRelatorioLab(entrada.arquivo)}>
+                <div className="lab-cartao-texto">
+                  <h2>{entrada.rotulo ?? entrada.arquivo}</h2>
+                  <p className="lab-cartao-meta meta">
+                    <span className="mono">{entrada.arquivo}</span>
+                    {entrada.tipo ? ` · ${entrada.tipo}` : ''}
+                    {' · '}
+                    {conteudoIndex(entrada, carga)}
+                  </p>
+                </div>
+                <span className="lab-cartao-acao">
+                  <span>Abrir</span>
+                  <IconeSeta />
+                </span>
+              </a>
+            ) : (
+              <div className="lab-cartao-relatorio lab-cartao-estatico">
+                <div className="lab-cartao-texto">
+                  <h2>{entrada.rotulo ?? entrada.arquivo}</h2>
+                  <p className="lab-cartao-meta meta">
+                    <span className="mono">{entrada.arquivo}</span>
+                    {entrada.tipo ? ` · ${entrada.tipo}` : ''}
+                    {' · '}
+                    {conteudoIndex(entrada, carga)}
+                  </p>
+                </div>
+                {carga?.estado === 'erro' && (
+                  <button type="button" className="botao-sutil" onClick={aoRecarregar}>Tentar ler de novo</button>
+                )}
+              </div>
+            )}
           </li>
         );
       })}

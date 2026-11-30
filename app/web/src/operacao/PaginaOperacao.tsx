@@ -580,21 +580,28 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
   return (
     <section className="op" aria-labelledby="op-titulo">
       <header className="op-cab">
-        <div>
+        <div className="op-cab-texto">
           <h1 id="op-titulo">Casos</h1>
           <p className="meta">
             Divergências e pendências que pedem ação, com o próximo passo de cada uma.
             Exemplos públicos e dados sintéticos são somente leitura.
           </p>
         </div>
-        <button type="button" className="botao-sutil op-briefing-cta" onClick={abrirBriefing}>
-          Resumo do operador
-          {escaladasParaVoce > 0 && (
-            <span className="pilula-warn op-briefing-pill">
-              {escaladasParaVoce} para você
-            </span>
+        <div className="op-cab-acoes">
+          {permissaoNotif === 'padrao' && (
+            <button type="button" className="botao-sutil" onClick={pedirNotificacoes}>
+              Ativar notificações
+            </button>
           )}
-        </button>
+          <button type="button" className="botao-sutil op-briefing-cta" onClick={abrirBriefing}>
+            Resumo do operador
+            {escaladasParaVoce > 0 && (
+              <span className="pilula-warn op-briefing-pill">
+                {escaladasParaVoce} para você
+              </span>
+            )}
+          </button>
+        </div>
       </header>
 
       {/* Recap do dia (portado do painel do operador, spec 0020): fora do
@@ -609,7 +616,6 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
             </svg>
           </span>
           <span className="op-recap-texto">
-            <span className="op-recap-kicker">Seu briefing</span>
             <span className="op-recap-t">O que o operador fez hoje</span>
             <span className="meta">
               {[
@@ -633,20 +639,12 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
         </button>
       )}
 
-      {/* Linha de notificações (espelha a LinhaNotificacoes do painel
-          aposentado): os estados do navegador em texto honesto; o clique
-          pede a permissão uma única vez. */}
-      {permissaoNotif !== 'sem_suporte' && (
+      {/* Status discreto de notificações apenas quando já decididas (concedida ou negada). */}
+      {(permissaoNotif === 'concedida' || permissaoNotif === 'negada') && (
         <p className="meta op-painel-op-notif">
-          {permissaoNotif === 'concedida' &&
-            'Notificações do operador ativas: aviso quando ele escala ou resolve um caso.'}
-          {permissaoNotif === 'negada' &&
-            'O navegador bloqueou as notificações: libere nas configurações do site para ouvir quando o operador precisar de você.'}
-          {permissaoNotif === 'padrao' && (
-            <button type="button" className="botao-sutil" onClick={pedirNotificacoes}>
-              Ativar notificações do operador
-            </button>
-          )}
+          {permissaoNotif === 'concedida'
+            ? 'Notificações do operador ativas: aviso quando ele escala ou resolve um caso.'
+            : 'O navegador bloqueou as notificações: libere nas configurações do site para ouvir quando o operador precisar de você.'}
         </p>
       )}
 
@@ -772,7 +770,9 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
                           onClick={() => selecionarCaso(c.id, 'push')}
                         >
                           <span className="op-caso-titulo">{tituloCaso(c)}</span>
-                          {linhaExcecao(c) && <span className="meta op-caso-excecao">{linhaExcecao(c)}</span>}
+                          {c.excecao?.principalId === c.id && linhaExcecao(c) && (
+                            <span className="meta op-caso-excecao">{linhaExcecao(c)}</span>
+                          )}
                           <span className="op-caso-topo">
                             <span className={classeStatusCaso(c.status)}>{rotuloStatusCaso(c.status)}</span>
                             <time className="meta mono num" dateTime={c.abertoEm}>

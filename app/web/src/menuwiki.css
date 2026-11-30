@@ -83,6 +83,76 @@
   color: var(--rail-soft);
 }
 
+/* Entrada flagship do Assistente IA no topo da navegacao do rail:
+   superficie tatil com toque mineral violeta (--cord) sobre o monolito escuro. */
+.rail-nav-grupo {
+  display: grid;
+  gap: 0.75rem;
+}
+.rail-ia-flagship {
+  display: flex;
+  align-items: center;
+  gap: 0.6875rem;
+  padding: 0.625rem 0.75rem;
+  border-radius: var(--r-md);
+  border: 1px solid color-mix(in srgb, var(--cord) 38%, transparent);
+  background: color-mix(in srgb, var(--cord) 15%, rgba(255, 255, 255, 0.04));
+  box-shadow: inset 0 1px 0 rgba(245, 242, 235, 0.12);
+  color: var(--on-rail);
+  text-decoration: none;
+  transition:
+    background-color var(--dur-micro) ease,
+    border-color var(--dur-micro) ease,
+    box-shadow var(--dur-micro) ease;
+}
+.rail-ia-flagship-icone {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--cord) 20%, rgba(255, 255, 255, 0.05));
+  color: var(--cord);
+  flex: none;
+}
+.rail-ia-flagship-icone svg {
+  width: 1.0625rem;
+  height: 1.0625rem;
+}
+.rail-ia-flagship-texto {
+  display: grid;
+  gap: 0.0625rem;
+  min-width: 0;
+}
+.rail-ia-flagship-titulo {
+  font-size: var(--fs-ui);
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--on-rail);
+}
+.rail-ia-flagship-sub {
+  font-size: var(--fs-micro);
+  font-weight: 500;
+  line-height: 1.25;
+  color: var(--rail-soft);
+}
+@media (hover: hover) and (pointer: fine) {
+  .rail-ia-flagship:hover {
+    background: color-mix(in srgb, var(--cord) 24%, rgba(255, 255, 255, 0.06));
+    border-color: color-mix(in srgb, var(--cord) 56%, transparent);
+  }
+}
+.rail-ia-flagship[aria-current='page'] {
+  background: color-mix(in srgb, var(--cord) 28%, rgba(255, 255, 255, 0.08));
+  border-color: color-mix(in srgb, var(--cord) 78%, var(--on-rail));
+  box-shadow: inset 0 1px 0 rgba(245, 242, 235, 0.22), 0 4px 14px -8px rgba(0, 0, 0, 0.45);
+}
+.rail-ia-flagship[aria-current='page'] .rail-ia-flagship-icone {
+  background: var(--cord);
+  color: var(--rail);
+}
+
 /* Grupo auxiliar da navegacao principal: botao de abrir na voz dos titulos
    do rail, itens com leve recuo. data-ativo marca o grupo que contem a rota
    corrente quando ele esta fechado. */
@@ -142,6 +212,7 @@
 
 /* Toque: alvos de 44px como os demais controles do shell. */
 @media (max-width: 640px), (pointer: coarse) {
+  .rail-ia-flagship,
   .rail-nav .rail-nav-link,
   .rail-nav-aux-btn,
   .mw-item-link {
@@ -154,6 +225,7 @@
   .rail-nav-aux-btn svg {
     transition: none;
   }
+  .rail-ia-flagship,
   .rail-nav-aux-btn,
   .mw-item-link {
     transition-duration: 120ms;
@@ -161,6 +233,10 @@
 }
 
 @media (forced-colors: active) {
+  .rail-ia-flagship {
+    border: 1px solid ButtonBorder;
+  }
+  .rail-ia-flagship[aria-current='page'],
   .mw-item-link[aria-current='page'] {
     outline: 2px solid Highlight;
   }

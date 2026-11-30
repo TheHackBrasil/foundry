@@ -621,6 +621,116 @@ export function PaginaMandatos() {
 
   const modo = detalhe?.modoExecucao;
   const avisoModo = avisoModoExecucao(modo);
+  const vazio = itens.length === 0;
+
+  const formularioProposta = (
+    <form className="mand-form" onSubmit={criar}>
+      <label className="mand-campo">
+        <span className="meta">Objetivo</span>
+        <textarea
+          value={objetivo}
+          onChange={(e) => {
+            formTocado.current = true;
+            setObjetivo(e.target.value);
+          }}
+          rows={3}
+          minLength={8}
+          maxLength={300}
+          required
+        />
+      </label>
+      <div className="mand-duas-col">
+        <label className="mand-campo">
+          <span className="meta">Validade em horas</span>
+          <input
+            type="number"
+            min={1}
+            max={72}
+            value={horasValidade}
+            onChange={(e) => {
+              formTocado.current = true;
+              setHorasValidade(Number(e.target.value));
+            }}
+            required
+          />
+        </label>
+        <label className="mand-campo">
+          <span className="meta">Teto de efeitos</span>
+          <input
+            type="number"
+            min={1}
+            max={10}
+            value={maxEfeitos}
+            onChange={(e) => {
+              formTocado.current = true;
+              setMaxEfeitos(Number(e.target.value));
+            }}
+            required
+          />
+        </label>
+      </div>
+      <fieldset className="mand-escopo-field">
+        <legend className="meta">Escopo explícito: dois alvos</legend>
+        <div className="mand-alvos-grade">
+          {alvos.map((alvo, i) => (
+            <div className="mand-alvo" key={i}>
+              <span className="meta mand-alvo-rotulo">Alvo {i + 1}</span>
+              <label className="mand-campo">
+                <span className="meta">Pedido {i + 1}</span>
+                <input value={alvo.pedidoId} onChange={(e) => alterarAlvo(i, 'pedidoId', e.target.value)} required />
+              </label>
+              <label className="mand-campo">
+                <span className="meta">Caso {i + 1}</span>
+                <input value={alvo.casoId} onChange={(e) => alterarAlvo(i, 'casoId', e.target.value)} required />
+              </label>
+              <label className="mand-campo">
+                <span className="meta">Destinatário controlado {i + 1}</span>
+                <input value={alvo.destinatario} onChange={(e) => alterarAlvo(i, 'destinatario', e.target.value)} type="email" required />
+              </label>
+            </div>
+          ))}
+        </div>
+        <p className="meta">Os destinatários precisam terminar em loopback.test nesta demonstração.</p>
+      </fieldset>
+      <div className="mand-form-rodape">
+        <button className="botao" type="submit" disabled={enviando !== null} aria-busy={enviando === 'criar'}>
+          {enviando === 'criar' ? 'Criando…' : 'Criar proposta'}
+        </button>
+      </div>
+    </form>
+  );
+
+  const blocoCredencial = (
+    <details
+      className="mand-cartao mand-recolhivel"
+      open={credAberto}
+      onToggle={(e) => {
+        const aberto = e.currentTarget.open;
+        if (aberto !== credAberto) setCredAberto(aberto);
+      }}
+    >
+      <summary>
+        <span className="mand-sumario-texto">
+          <span className="mand-sumario-t">Credencial de aprovador</span>
+          <span className="meta mand-sumario-nota">só nesta aba</span>
+        </span>
+      </summary>
+      <div className="mand-form">
+        <label className="mand-campo">
+          <span className="meta">Credencial de aprovador</span>
+          <input
+            value={credencial}
+            onChange={(e) => setCredencial(e.target.value)}
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="necessária para decidir"
+          />
+        </label>
+        <p className="meta">Fica só na memória desta aba. Recarregar a página apaga o token.</p>
+      </div>
+    </details>
+  );
 
   return (
     <section className="pagina-mandatos" aria-labelledby="titulo-mandatos">
@@ -648,169 +758,94 @@ export function PaginaMandatos() {
         </p>
       )}
 
-      <div className="mand-grade">
-        <div className="mand-lateral">
-          <details
-            className="mand-cartao mand-recolhivel"
-            open={formAberto}
-            onToggle={(e) => {
-              // O evento dispara também quando o open muda por estado
-              // (montagem, auto-fechamento): só conta toque quando o DOM
-              // diverge do estado que a página decidiu.
-              const aberto = e.currentTarget.open;
-              if (aberto !== formAberto) {
-                formTocado.current = true;
-                setFormAberto(aberto);
-              }
-            }}
-          >
-            <summary>
-              <span className="mand-sumario-t">Novo mandato</span>
-              <span className="meta mand-sumario-nota">proposta de autonomia limitada</span>
-            </summary>
-            <form className="mand-form" onSubmit={criar}>
-              <label className="mand-campo">
-                <span className="meta">Objetivo</span>
-                <textarea
-                  value={objetivo}
-                  onChange={(e) => {
-                    formTocado.current = true;
-                    setObjetivo(e.target.value);
-                  }}
-                  rows={3}
-                  minLength={8}
-                  maxLength={300}
-                  required
-                />
-              </label>
-              <div className="mand-duas-col">
-                <label className="mand-campo">
-                  <span className="meta">Validade em horas</span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={72}
-                    value={horasValidade}
-                    onChange={(e) => {
-                      formTocado.current = true;
-                      setHorasValidade(Number(e.target.value));
-                    }}
-                    required
-                  />
-                </label>
-                <label className="mand-campo">
-                  <span className="meta">Teto de efeitos</span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={10}
-                    value={maxEfeitos}
-                    onChange={(e) => {
-                      formTocado.current = true;
-                      setMaxEfeitos(Number(e.target.value));
-                    }}
-                    required
-                  />
-                </label>
+      <div className="mand-grade" data-vazio={vazio ? 'true' : 'false'}>
+        {vazio ? (
+          <>
+            <section className="mand-cartao mand-proposta-principal" aria-labelledby="mand-novo-t">
+              <div className="mand-proposta-cab">
+                <h2 id="mand-novo-t">Novo mandato</h2>
+                <span className="meta">proposta de autonomia limitada</span>
               </div>
-              <fieldset>
-                <legend className="meta">Escopo explícito: dois alvos</legend>
-                {alvos.map((alvo, i) => (
-                  <div className="mand-alvo" key={i}>
-                    <label className="mand-campo">
-                      <span className="meta">Pedido {i + 1}</span>
-                      <input value={alvo.pedidoId} onChange={(e) => alterarAlvo(i, 'pedidoId', e.target.value)} required />
-                    </label>
-                    <label className="mand-campo">
-                      <span className="meta">Caso {i + 1}</span>
-                      <input value={alvo.casoId} onChange={(e) => alterarAlvo(i, 'casoId', e.target.value)} required />
-                    </label>
-                    <label className="mand-campo">
-                      <span className="meta">Destinatário controlado {i + 1}</span>
-                      <input value={alvo.destinatario} onChange={(e) => alterarAlvo(i, 'destinatario', e.target.value)} type="email" required />
-                    </label>
-                  </div>
-                ))}
-                <p className="meta">Os destinatários precisam terminar em loopback.test nesta demonstração.</p>
-              </fieldset>
-              <button className="botao" type="submit" disabled={enviando !== null} aria-busy={enviando === 'criar'}>
-                {enviando === 'criar' ? 'Criando…' : 'Criar proposta'}
-              </button>
-            </form>
-          </details>
+              {formularioProposta}
+            </section>
 
-          <details
-            className="mand-cartao mand-recolhivel"
-            open={credAberto}
-            onToggle={(e) => {
-              const aberto = e.currentTarget.open;
-              if (aberto !== credAberto) setCredAberto(aberto);
-            }}
-          >
-            <summary>
-              <span className="mand-sumario-t">Credencial de aprovador</span>
-              <span className="meta mand-sumario-nota">só nesta aba</span>
-            </summary>
-            <div className="mand-form">
-              <label className="mand-campo">
-                <span className="meta">Credencial de aprovador</span>
-                <input
-                  value={credencial}
-                  onChange={(e) => setCredencial(e.target.value)}
-                  type="password"
-                  autoComplete="off"
-                  spellCheck={false}
-                  placeholder="necessária para decidir"
-                />
-              </label>
-              <p className="meta">Fica só na memória desta aba. Recarregar a página apaga o token.</p>
+            <div className="mand-lateral">
+              <section className="mand-cartao mand-vazio" aria-labelledby="mand-lista-t">
+                <h2 id="mand-lista-t">
+                  {carregando ? 'Mandatos' : 'Nenhum mandato neste workspace'}
+                </h2>
+                {carregando ? (
+                  <p className="meta mand-carga" role="status">
+                    <span className="cmd-spinner" aria-hidden="true" /> Carregando mandatos…
+                  </p>
+                ) : (
+                  <p className="meta">
+                    Crie a proposta ao lado para acompanhar objetivo, escopo, execução e recibos aqui.
+                  </p>
+                )}
+              </section>
+              {blocoCredencial}
             </div>
-          </details>
-
-          <section className="mand-cartao mand-lista" aria-labelledby="mand-lista-t">
-            <h2 id="mand-lista-t">Mandatos</h2>
-            {carregando ? (
-              <p className="meta mand-carga" role="status">
-                <span className="cmd-spinner" aria-hidden="true" /> Carregando mandatos…
-              </p>
-            ) : itens.length === 0 ? (
-              <p className="meta">Nenhum mandato proposto neste workspace.</p>
-            ) : (
-              <div className="mand-itens">
-                {itens.map((item) => (
-                  <button
-                    type="button"
-                    key={item.mandato.mandatoId}
-                    className="mand-item"
-                    data-ativo={detalhe?.mandato.mandatoId === item.mandato.mandatoId || undefined}
-                    aria-current={detalhe?.mandato.mandatoId === item.mandato.mandatoId ? 'true' : undefined}
-                    onClick={() => {
-                      setSelecionado(item.mandato.mandatoId);
-                      setErroAcao(null);
-                      setAviso(null);
-                    }}
-                  >
-                    <span className="mand-item-titulo">{item.mandato.definicao.objetivo}</span>
-                    <span className="meta">
-                      {rotuloEstadoMandato(item.mandato.estado)} · v{item.mandato.versao} · {item.uso.efeitosReservadosOuIniciados}/
-                      {item.mandato.definicao.limites.maxEfeitos} efeitos
-                    </span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </section>
-        </div>
-
-        {detalhe ? (
-          <DetalheMandato detalhe={detalhe} nomes={nomes} enviando={enviando} aviso={aviso} aoAgir={(a) => void agir(a)} />
+          </>
         ) : (
-          !carregando && (
-            <div className="mand-cartao mand-vazio">
-              <h2>Nenhum mandato neste workspace</h2>
-              <p className="meta">Crie a proposta em “Novo mandato” para acompanhar objetivo, escopo, execução e recibos aqui.</p>
+          <>
+            <div className="mand-lateral">
+              <section className="mand-cartao mand-lista" aria-labelledby="mand-lista-t">
+                <h2 id="mand-lista-t">Mandatos</h2>
+                <div className="mand-itens">
+                  {itens.map((item) => (
+                    <button
+                      type="button"
+                      key={item.mandato.mandatoId}
+                      className="mand-item"
+                      data-ativo={detalhe?.mandato.mandatoId === item.mandato.mandatoId || undefined}
+                      aria-current={detalhe?.mandato.mandatoId === item.mandato.mandatoId ? 'true' : undefined}
+                      onClick={() => {
+                        setSelecionado(item.mandato.mandatoId);
+                        setErroAcao(null);
+                        setAviso(null);
+                      }}
+                    >
+                      <span className="mand-item-titulo">{item.mandato.definicao.objetivo}</span>
+                      <span className="meta">
+                        {rotuloEstadoMandato(item.mandato.estado)} · v{item.mandato.versao} · {item.uso.efeitosReservadosOuIniciados}/
+                        {item.mandato.definicao.limites.maxEfeitos} efeitos
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+
+              <details
+                className="mand-cartao mand-recolhivel"
+                open={formAberto}
+                onToggle={(e) => {
+                  // O evento dispara também quando o open muda por estado
+                  // (montagem, auto-fechamento): só conta toque quando o DOM
+                  // diverge do estado que a página decidiu.
+                  const aberto = e.currentTarget.open;
+                  if (aberto !== formAberto) {
+                    formTocado.current = true;
+                    setFormAberto(aberto);
+                  }
+                }}
+              >
+                <summary>
+                  <span className="mand-sumario-texto">
+                    <span className="mand-sumario-t">Novo mandato</span>
+                    <span className="meta mand-sumario-nota">proposta de autonomia limitada</span>
+                  </span>
+                </summary>
+                {formularioProposta}
+              </details>
+
+              {blocoCredencial}
             </div>
-          )
+
+            {detalhe && (
+              <DetalheMandato detalhe={detalhe} nomes={nomes} enviando={enviando} aviso={aviso} aoAgir={(a) => void agir(a)} />
+            )}
+          </>
         )}
       </div>
     </section>

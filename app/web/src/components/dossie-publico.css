@@ -40,10 +40,9 @@
 .dossie-publico {
   margin: 0;
   padding: clamp(1rem, 3vw, 2rem);
-  border: 1px solid var(--border);
+  border: 1px solid var(--hairline);
   border-radius: var(--r-lg);
   background: var(--surface);
-  box-shadow: var(--shadow-slab);
 }
 
 .dossie-publico-cab {

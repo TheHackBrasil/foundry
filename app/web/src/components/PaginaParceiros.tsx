@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Contato } from '../../../shared/model.ts';
 import type { PedidoResumo } from '../api.ts';
 import type { Carga as CargaPedidos } from '../useTorre.ts';
-import { formatarMomento, rotuloParte } from '../format.ts';
+import { chaveCurta, formatarMomento, rotuloParte } from '../format.ts';
 import { listarCompromissos } from '../operacao/api.ts';
 import type { CompromissoLista } from '../operacao/dominio.ts';
 import {
@@ -21,6 +21,7 @@ import {
   type TransportadoraComContatos,
   type ViagemComCargas,
 } from '../valor/api.ts';
+import '../insights.css';
 
 const mensagemDe = (e: unknown): string => (e instanceof Error ? e.message : 'Erro inesperado.');
 
@@ -46,18 +47,27 @@ function FormTransportadora({ inicial, aoSalvar, aoCancelar }: {
       setOcupado(true);
       void aoSalvar(nome.trim(), cnpj.trim()).catch((err) => setErro(mensagemDe(err))).finally(() => setOcupado(false));
     }}>
-      <label>Nome<input value={nome} onChange={(e) => setNome(e.target.value)} /></label>
-      <label>CNPJ opcional<input value={cnpj} onChange={(e) => setCnpj(e.target.value)} inputMode="numeric" /></label>
-      {erro && <p className="op-erro" role="alert">{erro}</p>}
+      <label className="campo-mineral">
+        <span className="meta">Nome</span>
+        <input value={nome} placeholder="Ex.: Transportadora Anhanguera" onChange={(e) => setNome(e.target.value)} />
+      </label>
+      <label className="campo-mineral">
+        <span className="meta">CNPJ (opcional)</span>
+        <input value={cnpj} placeholder="00.000.000/0001-00" onChange={(e) => setCnpj(e.target.value)} inputMode="numeric" />
+      </label>
       <div className="parceiros-form-acoes">
-        <button type="submit" className="botao" disabled={ocupado}>{inicial ? 'Salvar transportadora' : 'Cadastrar transportadora'}</button>
+        <button type="submit" className="botao mesa-cta-primario" disabled={ocupado}>{inicial ? 'Salvar alterações' : 'Cadastrar transportadora'}</button>
         {aoCancelar && <button type="button" className="botao-sutil" onClick={aoCancelar}>Cancelar</button>}
       </div>
+      {erro && <p className="parceiros-erro" role="alert">{erro}</p>}
     </form>
   );
 }
 
-function FormContato({ transportadoraId, aoSalvar }: { transportadoraId: string; aoSalvar: (input: { nome: string; canal: 'email' | 'whatsapp' | 'ligacao'; destino: string; naoContatarIa: boolean }) => Promise<void> }) {
+function FormContato({ transportadoraId, aoSalvar }: {
+  transportadoraId: string;
+  aoSalvar: (input: { nome: string; canal: 'email' | 'whatsapp' | 'ligacao'; destino: string; naoContatarIa: boolean }) => Promise<void>;
+}) {
   const [nome, setNome] = useState('');
   const [canal, setCanal] = useState<'email' | 'whatsapp' | 'ligacao'>('email');
   const [destino, setDestino] = useState('');
@@ -77,12 +87,17 @@ function FormContato({ transportadoraId, aoSalvar }: { transportadoraId: string;
     }}>
       <input aria-label="Nome do contato" placeholder="Nome do contato" value={nome} onChange={(e) => setNome(e.target.value)} />
       <select aria-label="Canal" value={canal} onChange={(e) => setCanal(e.target.value as 'email' | 'whatsapp' | 'ligacao')}>
-        <option value="email">E-mail</option><option value="whatsapp">WhatsApp</option><option value="ligacao">Ligação</option>
+        <option value="email">E-mail</option>
+        <option value="whatsapp">WhatsApp</option>
+        <option value="ligacao">Ligação</option>
       </select>
-      <input aria-label="Destino" placeholder="destino" value={destino} onChange={(e) => setDestino(e.target.value)} />
-      <label className="op-check meta"><input type="checkbox" checked={naoContatarIa} onChange={(e) => setNaoContatarIa(e.target.checked)} />não contatar pela IA</label>
+      <input aria-label="Destino" placeholder="E-mail ou telefone" value={destino} onChange={(e) => setDestino(e.target.value)} />
+      <label className="parceiros-check meta">
+        <input type="checkbox" checked={naoContatarIa} onChange={(e) => setNaoContatarIa(e.target.checked)} />
+        <span>não contatar pela IA</span>
+      </label>
       <button type="submit" className="botao-sutil">Adicionar contato</button>
-      {erro && <p className="op-erro" role="alert">{erro}</p>}
+      {erro && <p className="parceiros-erro" role="alert">{erro}</p>}
       <input type="hidden" value={transportadoraId} readOnly aria-hidden="true" />
     </form>
   );
@@ -146,146 +161,259 @@ export function PaginaParceiros({
   return (
     <section className="pagina-tarefa pagina-parceiros" aria-labelledby="parceiros-t">
       <header className="pagina-tarefa-cab">
-        <div>
+        <div className="pagina-tarefa-cab-texto">
           <h1 id="parceiros-t">Parceiros</h1>
-          <p className="meta">Transportadoras, contatos, viagens, cargas associadas e compromissos de retorno. Contatos operacionais legados continuam na agenda.</p>
+          <p className="meta">Transportadoras, contatos operacionais, viagens associadas e compromissos de retorno.</p>
         </div>
-        <button type="button" className="botao-sutil" onClick={aoAbrirAgenda}>Abrir a agenda de contatos</button>
+        <div className="pagina-tarefa-cab-acoes">
+          <button type="button" className="botao-sutil" onClick={aoAbrirAgenda}>Agenda de contatos</button>
+        </div>
       </header>
-      {aviso && <p className="mesa-aviso" role="status">{aviso}</p>}
-      {erroAcao && <p className="op-erro" role="alert">{erroAcao}</p>}
 
-      <section aria-labelledby="transportadoras-t" className="parceiros-secao">
-        <h2 id="transportadoras-t">Transportadoras</h2>
-        {transportadoras.estado === 'carregando' && <p className="meta">Carregando transportadoras…</p>}
-        {transportadoras.estado === 'erro' && <p className="op-erro" role="alert">Não foi possível ler transportadoras. {transportadoras.mensagem}</p>}
-        {transportadoras.estado === 'ok' && (
-          <>
-            {ts.length === 0 && <p className="meta">Nenhuma transportadora operacional cadastrada.</p>}
-            <ul className="parceiros-lista">
-              {ts.map((t) => (
-                <li key={t.id} className="parceiros-card">
-                  {editando === t.id ? (
-                    <FormTransportadora inicial={t} aoCancelar={() => setEditando(null)} aoSalvar={async (nome, cnpj) => {
-                      await executar(() => atualizarTransportadora(t.id, { nome, cnpj: cnpj || null }), 'Transportadora atualizada.');
-                      setEditando(null);
-                    }} />
-                  ) : (
-                    <>
-                      <div className="parceiros-card-topo"><strong>{t.nome}</strong>{t.cnpj && <span className="meta mono">{t.cnpj}</span>}<button type="button" className="botao-sutil" onClick={() => setEditando(t.id)}>Editar</button></div>
-                      <h3>Contatos da transportadora</h3>
-                      {t.contatos.length === 0 ? <p className="meta">Sem contato operacional cadastrado.</p> : (
-                        <ul className="meta">
-                          {t.contatos.map((c) => <li key={c.id}>{c.nome} · {c.canal} · {c.destino}{c.naoContatarIa ? ' · não contatar pela IA' : ''}</li>)}
-                        </ul>
+      {aviso && <p className="parceiros-aviso-ok" role="status">{aviso}</p>}
+      {erroAcao && <p className="parceiros-aviso-erro" role="alert">{erroAcao}</p>}
+
+      <div className="parceiros-grade">
+        <section aria-labelledby="transportadoras-t" className="parceiros-bloco">
+          <div className="parceiros-bloco-cab">
+            <h2 id="transportadoras-t">Transportadoras</h2>
+            {transportadoras.estado === 'ok' && <span className="meta num">{ts.length}</span>}
+          </div>
+
+          {transportadoras.estado === 'carregando' && (
+            <p className="meta mesa-carga"><span className="cmd-spinner" aria-hidden="true" /> Carregando transportadoras…</p>
+          )}
+          {transportadoras.estado === 'erro' && (
+            <p className="parceiros-erro" role="alert">Não foi possível ler transportadoras. {transportadoras.mensagem}</p>
+          )}
+          {transportadoras.estado === 'ok' && (
+            <>
+              {ts.length === 0 ? (
+                <p className="meta parceiros-vazio">Nenhuma transportadora operacional cadastrada.</p>
+              ) : (
+                <ul className="parceiros-lista">
+                  {ts.map((t) => (
+                    <li key={t.id} className="parceiros-item">
+                      {editando === t.id ? (
+                        <FormTransportadora inicial={t} aoCancelar={() => setEditando(null)} aoSalvar={async (nome, cnpj) => {
+                          await executar(() => atualizarTransportadora(t.id, { nome, cnpj: cnpj || null }), 'Transportadora atualizada.');
+                          setEditando(null);
+                        }} />
+                      ) : (
+                        <>
+                          <div className="parceiros-item-topo">
+                            <div className="parceiros-item-id">
+                              <strong>{t.nome}</strong>
+                              {t.cnpj && <span className="meta mono">{t.cnpj}</span>}
+                            </div>
+                            <button type="button" className="mesa-btn-discreto" onClick={() => setEditando(t.id)}>Editar</button>
+                          </div>
+
+                          {t.contatos.length === 0 ? (
+                            <p className="meta">Sem contato operacional cadastrado.</p>
+                          ) : (
+                            <ul className="parceiros-sublista">
+                              {t.contatos.map((c) => (
+                                <li key={c.id}>
+                                  <span className="parceiros-sub-nome">{c.nome}</span>
+                                  <span className="meta">{c.canal}</span>
+                                  <span className="meta mono">{c.destino}</span>
+                                  {c.naoContatarIa && <span className="mesa-origem-nota">não contatar pela IA</span>}
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+
+                          <details className="parceiros-disclosure-inline">
+                            <summary>Adicionar contato</summary>
+                            <FormContato transportadoraId={t.id} aoSalvar={async (input) => { await executar(() => adicionarContatoTransportadora(t.id, input), 'Contato adicionado.'); }} />
+                          </details>
+                        </>
                       )}
-                      <FormContato transportadoraId={t.id} aoSalvar={async (input) => { await executar(() => adicionarContatoTransportadora(t.id, input), 'Contato adicionado.'); }} />
-                    </>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              <details className="parceiros-disclosure">
+                <summary>Cadastrar transportadora</summary>
+                <div className="parceiros-disclosure-corpo">
+                  <FormTransportadora aoSalvar={async (nome, cnpj) => { await executar(() => criarTransportadora({ nome, cnpj: cnpj || null }), 'Transportadora cadastrada.'); }} />
+                </div>
+              </details>
+            </>
+          )}
+        </section>
+
+        <section aria-labelledby="viagens-t" className="parceiros-bloco">
+          <div className="parceiros-bloco-cab">
+            <h2 id="viagens-t">Viagens e cargas</h2>
+            {viagens.estado === 'ok' && <span className="meta num">{vs.length}</span>}
+          </div>
+
+          {viagens.estado === 'erro' && (
+            <p className="parceiros-erro" role="alert">Não foi possível ler viagens. {viagens.mensagem}</p>
+          )}
+
+          <form className="parceiros-form parceiros-form-viagem" onSubmit={(e) => {
+            e.preventDefault();
+            if (!transportadoraViagem || !codigoViagem.trim()) {
+              setErroAcao('Escolha a transportadora e informe o código da viagem.');
+              return;
+            }
+            void executar(() => criarViagem({ transportadoraId: transportadoraViagem, codigo: codigoViagem.trim(), tipo: tipoViagem }), 'Viagem cadastrada.');
+            setCodigoViagem('');
+          }}>
+            <select aria-label="Transportadora da viagem" value={transportadoraViagem} onChange={(e) => setTransportadoraViagem(e.target.value)}>
+              <option value="">Transportadora</option>
+              {ts.map((t) => <option key={t.id} value={t.id}>{t.nome}</option>)}
+            </select>
+            <input aria-label="Código da viagem ou romaneio" placeholder="Código da viagem" value={codigoViagem} onChange={(e) => setCodigoViagem(e.target.value)} />
+            <select aria-label="Tipo" value={tipoViagem} onChange={(e) => setTipoViagem(e.target.value as 'viagem' | 'romaneio')}>
+              <option value="viagem">Viagem</option>
+              <option value="romaneio">Romaneio</option>
+            </select>
+            <button type="submit" className="botao-sutil">Cadastrar viagem</button>
+          </form>
+
+          {vs.length === 0 ? (
+            <p className="meta parceiros-vazio">Nenhuma viagem cadastrada.</p>
+          ) : (
+            <ul className="parceiros-lista">
+              {vs.map((v) => (
+                <li key={v.id} className="parceiros-item">
+                  <div className="parceiros-item-topo">
+                    <div className="parceiros-item-id">
+                      <strong className="mono">{v.codigo}</strong>
+                      <span className="mesa-origem-nota">{v.tipo}</span>
+                      <span className="meta">{nomeTransportadora.get(v.transportadoraId) ?? 'transportadora não encontrada'}</span>
+                    </div>
+                    {v.cargas.length > 0 && (
+                      <button
+                        type="button"
+                        className="botao-sutil"
+                        onClick={() => {
+                          setErroAcao(null);
+                          void solicitarPosicaoViagem(v.id)
+                            .then(async (r) => {
+                              setAviso(r.ok
+                                ? 'Solicitação de posição enviada uma vez para a transportadora da viagem; cada carga continua com a própria cobrança.'
+                                : `Solicitação preparada, mas a mensagem não saiu: ${r.motivo ?? 'motivo não informado'}.`);
+                              await carregar();
+                            })
+                            .catch((e) => setErroAcao(mensagemDe(e)));
+                        }}
+                      >
+                        Solicitar posição
+                      </button>
+                    )}
+                  </div>
+
+                  {v.cargas.length === 0 ? (
+                    <p className="meta">Nenhuma carga associada.</p>
+                  ) : (
+                    <ul className="parceiros-sublista">
+                      {v.cargas.map((c) => {
+                        const comps = compromissosPorPedido.get(c.pedidoId) ?? [];
+                        return (
+                          <li key={`${v.id}-${c.pedidoId}`}>
+                            <a href={`#/pedido/${encodeURIComponent(c.pedidoId)}`} className="mono" title={c.pedidoId}>
+                              Pedido {chaveCurta(c.pedidoId)}
+                            </a>
+                            {c.chaveNfe && <span className="meta mono" title={c.chaveNfe}>NF-e {chaveCurta(c.chaveNfe)}</span>}
+                            {comps.length > 0 && <span className="meta num">{comps.length} compromisso aberto</span>}
+                          </li>
+                        );
+                      })}
+                    </ul>
                   )}
+
+                  <form className="parceiros-form compacto" onSubmit={(e) => {
+                    e.preventDefault();
+                    const pedido = pedidoCarga.trim();
+                    if (!pedido) {
+                      setErroAcao('Informe o pedido da carga.');
+                      return;
+                    }
+                    setViagemSel(v.id);
+                    void executar(() => associarCargaViagem(v.id, { pedidoId: pedido }), 'Carga associada à viagem.');
+                    setPedidoCarga('');
+                  }}>
+                    {listaPedidos.length > 0 ? (
+                      <select aria-label="Pedido da carga" value={viagemSel === v.id ? pedidoCarga : ''} onChange={(e) => { setViagemSel(v.id); setPedidoCarga(e.target.value); }}>
+                        <option value="">Escolher pedido</option>
+                        {listaPedidos.map((p) => (
+                          <option key={p.pedidoId} value={p.pedidoId}>
+                            {p.emitente ? `${p.emitente} (…${p.pedidoId.slice(-6)})` : chaveCurta(p.pedidoId)}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input aria-label="Pedido da carga" placeholder="ID do pedido" value={viagemSel === v.id ? pedidoCarga : ''} onChange={(e) => { setViagemSel(v.id); setPedidoCarga(e.target.value); }} />
+                    )}
+                    <button type="submit" className="botao-sutil">Associar carga</button>
+                  </form>
                 </li>
               ))}
             </ul>
-            <details className="parceiros-novo"><summary>Cadastrar transportadora</summary><FormTransportadora aoSalvar={async (nome, cnpj) => { await executar(() => criarTransportadora({ nome, cnpj: cnpj || null }), 'Transportadora cadastrada.'); }} /></details>
-          </>
-        )}
-      </section>
+          )}
+        </section>
+      </div>
 
-      <section aria-labelledby="viagens-t" className="parceiros-secao">
-        <h2 id="viagens-t">Viagens e cargas</h2>
-        {viagens.estado === 'erro' && <p className="op-erro" role="alert">Não foi possível ler viagens. {viagens.mensagem}</p>}
-        <form className="parceiros-form" onSubmit={(e) => {
-          e.preventDefault();
-          if (!transportadoraViagem || !codigoViagem.trim()) {
-            setErroAcao('Escolha a transportadora e informe o código da viagem.');
-            return;
-          }
-          void executar(() => criarViagem({ transportadoraId: transportadoraViagem, codigo: codigoViagem.trim(), tipo: tipoViagem }), 'Viagem cadastrada.');
-          setCodigoViagem('');
-        }}>
-          <select aria-label="Transportadora da viagem" value={transportadoraViagem} onChange={(e) => setTransportadoraViagem(e.target.value)}>
-            <option value="">Transportadora</option>{ts.map((t) => <option key={t.id} value={t.id}>{t.nome}</option>)}
-          </select>
-          <input aria-label="Código" placeholder="código da viagem ou romaneio" value={codigoViagem} onChange={(e) => setCodigoViagem(e.target.value)} />
-          <select aria-label="Tipo" value={tipoViagem} onChange={(e) => setTipoViagem(e.target.value as 'viagem' | 'romaneio')}><option value="viagem">viagem</option><option value="romaneio">romaneio</option></select>
-          <button type="submit" className="botao-sutil">Cadastrar viagem</button>
-        </form>
-        {vs.length === 0 ? <p className="meta">Nenhuma viagem cadastrada.</p> : (
-          <ul className="parceiros-lista">
-            {vs.map((v) => (
-              <li key={v.id} className="parceiros-card">
-                <div className="parceiros-card-topo"><strong>{v.codigo}</strong><span className="pilula-sutil">{v.tipo}</span><span className="meta">{nomeTransportadora.get(v.transportadoraId) ?? 'transportadora não encontrada'}</span></div>
-                {v.cargas.length > 0 && (
-                  <div className="parceiros-acao-viagem">
-                    <button
-                      type="button"
-                      className="botao-sutil"
-                      onClick={() => {
-                        setErroAcao(null);
-                        void solicitarPosicaoViagem(v.id)
-                          .then(async (r) => {
-                            setAviso(r.ok
-                              ? 'Solicitação de posição enviada uma vez para a transportadora da viagem; cada carga continua com a própria cobrança.'
-                              : `Solicitação preparada, mas a mensagem não saiu: ${r.motivo ?? 'motivo não informado'}.`);
-                            await carregar();
-                          })
-                          .catch((e) => setErroAcao(mensagemDe(e)));
-                      }}
-                    >
-                      Solicitar posição desta viagem
-                    </button>
-                    <p className="meta">Uma mensagem lógica vai só para o contato da transportadora dona da viagem; cada carga mantém cobrança própria e resposta ambígua cai em revisão.</p>
-                  </div>
-                )}
-                {v.cargas.length === 0 ? <p className="meta">Nenhuma carga associada.</p> : (
-                  <ul className="meta">
-                    {v.cargas.map((c) => {
-                      const comps = compromissosPorPedido.get(c.pedidoId) ?? [];
-                      return <li key={`${v.id}-${c.pedidoId}`}>Pedido {c.pedidoId}{c.chaveNfe ? ` · NF-e ${c.chaveNfe}` : ''}{comps.length > 0 ? ` · ${comps.length} compromisso aberto` : ''}</li>;
-                    })}
-                  </ul>
-                )}
-                <form className="parceiros-form compacto" onSubmit={(e) => {
-                  e.preventDefault();
-                  const pedido = pedidoCarga.trim();
-                  if (!pedido) {
-                    setErroAcao('Informe o pedido da carga.');
-                    return;
-                  }
-                  setViagemSel(v.id);
-                  void executar(() => associarCargaViagem(v.id, { pedidoId: pedido }), 'Carga associada à viagem.');
-                  setPedidoCarga('');
-                }}>
-                  {listaPedidos.length > 0 ? (
-                    <select aria-label="Pedido da carga" value={viagemSel === v.id ? pedidoCarga : ''} onChange={(e) => { setViagemSel(v.id); setPedidoCarga(e.target.value); }}>
-                      <option value="">Escolher pedido</option>{listaPedidos.map((p) => <option key={p.pedidoId} value={p.pedidoId}>{p.pedidoId}</option>)}
-                    </select>
-                  ) : (
-                    <input aria-label="Pedido da carga" placeholder="pedidoId" value={viagemSel === v.id ? pedidoCarga : ''} onChange={(e) => { setViagemSel(v.id); setPedidoCarga(e.target.value); }} />
-                  )}
-                  <button type="submit" className="botao-sutil">Associar carga</button>
-                </form>
+      <section aria-labelledby="compromissos-t" className="parceiros-bloco">
+        <div className="parceiros-bloco-cab">
+          <h2 id="compromissos-t">Compromissos de retorno</h2>
+          {compromissos.estado === 'ok' && <span className="meta num">{cs.length}</span>}
+        </div>
+        {compromissos.estado === 'erro' && (
+          <p className="parceiros-erro" role="alert">Não foi possível ler compromissos. {compromissos.mensagem}</p>
+        )}
+        {compromissos.estado === 'ok' && cs.length === 0 && (
+          <p className="meta parceiros-vazio">Nenhum compromisso de retorno registrado.</p>
+        )}
+        {cs.length > 0 && (
+          <ul className="parceiros-lista compromissos">
+            {cs.map((c) => (
+              <li key={c.id} className="parceiros-item parceiros-compromisso">
+                <div className="parceiros-item-id">
+                  <strong>{c.canal}</strong>
+                  <a href={`#/pedido/${encodeURIComponent(c.pedidoId)}`} className="meta mono" title={c.pedidoId}>
+                    Pedido {chaveCurta(c.pedidoId)}
+                  </a>
+                  <span className="meta num">
+                    prometido {formatarMomento(c.prometidoEm)} · vence {formatarMomento(c.venceEm)}
+                  </span>
+                </div>
+                <span className="pedido-estado-tag" data-tom={c.encerradoEm ? 'neutro' : 'ok'}>
+                  {c.encerradoEm ? 'Encerrado' : 'Aberto'}
+                </span>
               </li>
             ))}
           </ul>
         )}
       </section>
 
-      <section aria-labelledby="compromissos-t" className="parceiros-secao">
-        <h2 id="compromissos-t">Compromissos de retorno</h2>
-        {compromissos.estado === 'erro' && <p className="op-erro" role="alert">Não foi possível ler compromissos. {compromissos.mensagem}</p>}
-        {compromissos.estado === 'ok' && cs.length === 0 && <p className="meta">Nenhum compromisso registrado.</p>}
-        {cs.length > 0 && (
-          <ul className="parceiros-lista compromissos">
-            {cs.map((c) => <li key={c.id} className="parceiros-card"><strong>{c.canal}</strong><span className="meta"> pedido {c.pedidoId}; prometido em {formatarMomento(c.prometidoEm)}, vence em {formatarMomento(c.venceEm)}</span>{c.encerradoEm ? <span className="pilula-sutil">encerrado</span> : <span className="pilula-ok">aberto</span>}</li>)}
-          </ul>
-        )}
-      </section>
-
-      <details className="parceiros-legado">
-        <summary>Contatos operacionais lidos pela agenda</summary>
-        {contatos.length === 0 ? <p className="meta">Nenhum contato da agenda nesta instalação.</p> : (
-          <ul className="meta">{contatos.map((c) => <li key={`${c.parte}-${c.canal}-${c.destino}`}>{rotuloParte(c.parte)} · {c.nome || c.destino} · {c.canal}</li>)}</ul>
-        )}
+      <details className="mesa-sec-recolhivel parceiros-legado">
+        <summary>
+          <span className="mesa-sec-sumario-titulo">Contatos operacionais da agenda</span>
+          <span className="meta mesa-sec-nota">leitura legada por papel</span>
+          <span className="mesa-sec-cont num">{contatos.length}</span>
+        </summary>
+        <div className="parceiros-legado-corpo">
+          {contatos.length === 0 ? (
+            <p className="meta">Nenhum contato da agenda nesta instalação.</p>
+          ) : (
+            <ul className="parceiros-sublista">
+              {contatos.map((c) => (
+                <li key={`${c.parte}-${c.canal}-${c.destino}`}>
+                  <span className="parceiros-sub-nome">{rotuloParte(c.parte)}</span>
+                  <span>{c.nome || c.destino}</span>
+                  <span className="meta">{c.canal}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       </details>
     </section>
   );

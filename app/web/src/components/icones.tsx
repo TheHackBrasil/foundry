@@ -174,6 +174,34 @@ export function IconeTorre() {
   );
 }
 
+export function IconeMesa() {
+  return (
+    <svg {...base}>
+      <rect {...traco} x="2.5" y="2.5" width="4.5" height="4.5" rx="1" />
+      <rect {...traco} x="9" y="2.5" width="4.5" height="6.5" rx="1" />
+      <rect {...traco} x="2.5" y="9" width="4.5" height="4.5" rx="1" />
+      <rect {...traco} x="9" y="11" width="4.5" height="2.5" rx="0.75" />
+    </svg>
+  );
+}
+
+export function IconeMandato() {
+  return (
+    <svg {...base}>
+      <path {...traco} d="M8 2.25 12.75 4v4.2c0 2.65-1.95 4.65-4.75 5.55-2.8-.9-4.75-2.9-4.75-5.55V4Z" />
+      <path {...traco} d="m5.8 8.1 1.5 1.5 3-3.1" />
+    </svg>
+  );
+}
+
+export function IconePedidos() {
+  return (
+    <svg {...base}>
+      <path {...traco} d="M8 2.25 13.25 5v6L8 13.75 2.75 11V5l5.25-2.75ZM2.75 5 8 7.75 13.25 5M8 7.75v6" />
+    </svg>
+  );
+}
+
 export function IconeAssistente() {
   return (
     <svg {...base}>

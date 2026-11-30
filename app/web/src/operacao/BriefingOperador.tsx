@@ -51,7 +51,6 @@ function CorpoSlide({ slide, agora, desde, aoAbrirCaso }: CorpoSlideProps) {
   return (
     <>
       <div className="bf-slide-cab">
-        {slide.kicker && <p className="bf-kicker">{slide.kicker}</p>}
         {/* desde é o início do período do resumo, não a hora da consulta. */}
         <p className="bf-atualizado">desde {horaDe(desde)}</p>
       </div>
@@ -127,9 +126,6 @@ export function BriefingOperador({
           titulo: 'O resumo do operador ainda não chegou',
           corpo: (
             <>
-              <div className="bf-slide-cab">
-                <p className="bf-kicker">Resumo do operador</p>
-              </div>
               <h2 className="bf-titulo" id="bf-titulo">O resumo do operador ainda não chegou</h2>
               <p className="bf-texto">
                 A leitura falhou e nada foi inventado no lugar: {carga.mensagem}
