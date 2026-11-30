@@ -354,17 +354,15 @@ html[data-torre-resize='true'] * { cursor: col-resize !important; }
 /* Recolhido fecha como transação única: a trilha do grid encolhe 1fr→0fr (a
    casca acompanha pela métrica do packing) enquanto o conteúdo some num fade
    rápido em vez de sumir antes da casca. Sem display:none — assim animações
-   internas de montagem não reexecutam ao expandir. Quando aberto, o corpo
-   nunca recebe overflow:hidden no filho para não cortar conteúdo sem scroll. */
+   internas de montagem não reexecutam ao expandir. Quando aberto, todo card
+   cresce livremente até sua altura natural para nunca cortar linhas ou botões
+   na borda inferior (Normal, Compacta 1440/1024 ou mobile). */
 .torre-card-corpo {
   display: grid;
   grid-template-rows: 1fr;
   min-height: 0;
-  max-height: var(--teto-corpo, 1080px);
-  overflow-y: auto;
-  overscroll-behavior-y: contain;
-  scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--text2) 32%, transparent) transparent;
+  max-height: none;
+  overflow: visible;
   transition: grid-template-rows 220ms var(--ease-out);
 }
 .torre-card-corpo-inner {
@@ -386,15 +384,6 @@ html[data-torre-resize='true'] * { cursor: col-resize !important; }
   opacity: 0;
   visibility: hidden;
   transition: opacity 110ms ease, visibility 0s 120ms;
-}
-/* Cards estruturais visuais crescem naturalmente em qualquer densidade de desktop;
-   em empilhamento sem posição, todos os cards expandem sem teto de altura. */
-.torre-card[data-torre-card='domino']:not([data-recolhido='true']) .torre-card-corpo,
-.torre-card[data-torre-card='matriz']:not([data-recolhido='true']) .torre-card-corpo,
-.torre-card[data-torre-card='simulador']:not([data-recolhido='true']) .torre-card-corpo,
-.torre-grid[data-sem-posicao='true'] .torre-card:not([data-recolhido='true']) .torre-card-corpo {
-  max-height: none;
-  overflow: visible;
 }
 
 /* Entrada de card: fade com leve subida na peça (transform nela, não na

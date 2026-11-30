@@ -1085,6 +1085,10 @@
 }
 
 .parceiros-form-viagem {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.625rem;
+  align-items: center;
   padding: 1rem 1.25rem;
   border-bottom: 1px solid var(--hairline);
   background: color-mix(in srgb, var(--surface2) 45%, var(--surface));
@@ -1092,7 +1096,11 @@
 
 .parceiros-form-viagem select,
 .parceiros-form-viagem input {
-  flex: 1 1 10rem;
+  width: 100%;
+}
+
+.parceiros-form-viagem button[type='submit'] {
+  justify-self: start;
 }
 
 .parceiros-form.compacto {
@@ -1285,8 +1293,14 @@
     align-items: stretch;
   }
 
-  .parceiros-form-viagem select,
-  .parceiros-form-viagem input,
+  .parceiros-form-viagem {
+    grid-template-columns: 1fr;
+  }
+
+  .parceiros-form-viagem button[type='submit'] {
+    justify-self: stretch;
+  }
+
   .parceiros-form.compacto input:not([type='checkbox']),
   .parceiros-form.compacto select {
     flex: 0 0 auto;

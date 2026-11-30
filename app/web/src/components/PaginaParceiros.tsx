@@ -268,7 +268,7 @@ export function PaginaParceiros({
               <option value="">Transportadora</option>
               {ts.map((t) => <option key={t.id} value={t.id}>{t.nome}</option>)}
             </select>
-            <input aria-label="Código" placeholder="Código da viagem ou romaneio" value={codigoViagem} onChange={(e) => setCodigoViagem(e.target.value)} />
+            <input aria-label="Código da viagem ou romaneio" placeholder="Código da viagem" value={codigoViagem} onChange={(e) => setCodigoViagem(e.target.value)} />
             <select aria-label="Tipo" value={tipoViagem} onChange={(e) => setTipoViagem(e.target.value as 'viagem' | 'romaneio')}>
               <option value="viagem">Viagem</option>
               <option value="romaneio">Romaneio</option>
