@@ -31,13 +31,18 @@ não aceitam ações. O teste real acontece na sua sessão.
 Zero configuração. Não usa seu telefone nem seu e-mail: toda a
 transportadora é sintética e rotulada como tal.
 
-No card **Demonstração interativa**, os cinco passos já vêm listados:
+No card **Demonstração interativa**, os cinco passos já vêm listados.
+O efeito de cada clique é discreto e fica dentro do próprio card: a
+barra "Etapa X de 5" avança, o passo executado ganha uma linha de
+resumo com o relógio simulado, e a próxima ação aparece destacada.
+Não há mudança de tela; o que vale olhar depois está fora do card.
 
 1. **Enviar cobrança sintética**: clique no botão "Enviar cobrança
-   sintética pelo SMTP local". A cobrança sai pelo servidor e a
-   transportadora sintética responde.
+   sintética pelo SMTP local". A cobrança sai pelo servidor para a
+   transportadora sintética.
 2. **Receber promessa sem posição e abrir revisão**: a resposta
-   insuficiente vira item na fila de revisão.
+   insuficiente vira item na fila de **Revisão** (contador no topo da
+   tela sobe; abra para ver o item da demonstração).
 3. **Avançar o relógio da demo e receber o retorno**: a simulação
    avança o tempo e o retorno prometido chega.
 4. **Descartar a promessa superada e aprovar a posição recebida**.
