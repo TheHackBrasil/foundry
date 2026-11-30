@@ -112,6 +112,15 @@ function eventoRespondeu(ev: Evento, p: Record<string, unknown>): boolean {
   );
 }
 
+// A consolidacao emite resposta_cobranca e resposta_classificada para o
+// mesmo e-mail. O emlHash identifica o recebimento unico; evento sem hash
+// segue contando como antes para não apagar histórico antigo.
+function chaveRespostaDuplicada(ev: Evento, p: Record<string, unknown>): string | null {
+  if (ev.tipo !== 'resposta_cobranca' && ev.tipo !== 'resposta_classificada') return null;
+  const hash = p['emlHash'];
+  return typeof hash === 'string' && hash ? `${ev.pedidoId}:${hash}` : null;
+}
+
 function faixaDaHora(ts: string): FaixaHorario {
   const hora = new Date(Date.parse(ts) + OFFSET_SP_MS).getUTCHours();
   if (hora >= 6 && hora < 12) return 'manha';
@@ -124,6 +133,7 @@ export function calcularMemoria(eventos: readonly Evento[]): HistoricoTransporta
   const slot = (c: string) => (acc[c] ??= { tentativas: 0, respostas: 0, somaMin: 0, nMin: 0 });
   // Ultimo aceite por pedido e canal, para medir o tempo ate a resposta.
   const ultimoAceite = new Map<string, number>();
+  const respostasVistas = new Set<string>();
   const ordenados = [...eventos].sort((a, b) => a.ts.localeCompare(b.ts));
   for (const ev of ordenados) {
     const p = (ev.payload ?? {}) as Record<string, unknown>;
@@ -137,6 +147,11 @@ export function calcularMemoria(eventos: readonly Evento[]): HistoricoTransporta
       continue;
     }
     if (!eventoRespondeu(ev, p)) continue;
+    const duplicada = chaveRespostaDuplicada(ev, p);
+    if (duplicada !== null) {
+      if (respostasVistas.has(duplicada)) continue;
+      respostasVistas.add(duplicada);
+    }
     const s = slot(canal);
     s.respostas += 1;
     const desde = ultimoAceite.get(chave);
@@ -202,11 +217,17 @@ export function calcularMemoriaSemantica(eventos: readonly Evento[]): MemoriaSem
   }
 
   const faixasPorCanal: NotasTransportadora['faixasPorCanal'] = {};
+  const respostasVistas = new Set<string>();
   let ultimo: ContatoQueRespondeu | null = null;
   for (const ev of ordenados) {
     const p = (ev.payload ?? {}) as Record<string, unknown>;
     const canal = canalDe(p['canal']);
     if (!canal || !eventoRespondeu(ev, p)) continue;
+    const duplicada = chaveRespostaDuplicada(ev, p);
+    if (duplicada !== null) {
+      if (respostasVistas.has(duplicada)) continue;
+      respostasVistas.add(duplicada);
+    }
     const faixas = (faixasPorCanal[canal] ??= {});
     const faixa = faixaDaHora(ev.ts);
     faixas[faixa] = (faixas[faixa] ?? 0) + 1;
@@ -292,6 +313,7 @@ export function memoriasPorTransportadora(eventos: readonly Evento[]): Map<strin
       ev.tipo === 'contato_iniciado' ||
       ev.tipo === 'resposta_cobranca' ||
       ev.tipo === 'resposta_classificada' ||
+      ev.tipo === 'conversa_concluida' ||
       (ev.tipo === 'ligacao_concluida' && typeof p['canal'] === 'string');
     if (!relevante) continue;
     const chave = chaveTransportadoraDoPedido(eventos, ev.pedidoId);

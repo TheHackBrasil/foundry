@@ -1,7 +1,7 @@
 // Memória por transportadora (spec 0020, RF2; spec 0021, RF5). Eventos sintéticos (A7).
 import { describe, expect, it } from 'vitest';
 import type { Evento } from '../shared/model.js';
-import { calcularMemoria, calcularMemoriaSemantica } from './memoria.js';
+import { calcularMemoria, calcularMemoriaSemantica, memoriasPorTransportadora } from './memoria.js';
 
 const ev = (pedidoId: string, tipo: string, payload: Record<string, unknown>, ts: string): Evento =>
   ({ seq: 1, pedidoId, tipo, payload, ts }) as Evento;
@@ -37,6 +37,20 @@ describe('memória por transportadora', () => {
       ev('A', 'resposta_classificada', { canal: 'portal', classe: 'status' }, '2026-11-27T10:20:00Z'),
     ]);
     expect(m.portal).toEqual({ tentativas: 1, respostas: 1, minutosMedioResposta: 20 });
+  });
+
+  it('deduplica a dupla emissão de e-mail pelo emlHash sem deixar resposta automática consumir a chave', () => {
+    const eventos = [
+      ev('A', 'contato_aceito', { canal: 'email' }, '2026-11-27T10:00:00Z'),
+      ev('A', 'resposta_cobranca', { canal: 'email', classe: 'automatica', emlHash: 'h1' }, '2026-11-27T10:29:00Z'),
+      ev('A', 'resposta_cobranca', { canal: 'email', classe: 'status_informado', emlHash: 'h1' }, '2026-11-27T10:30:00Z'),
+      ev('A', 'resposta_classificada', { canal: 'email', classe: 'status', emlHash: 'h1' }, '2026-11-27T10:31:00Z'),
+    ];
+    expect(calcularMemoria(eventos).email).toEqual({ tentativas: 1, respostas: 1, minutosMedioResposta: 30 });
+    const semantica = calcularMemoriaSemantica(eventos);
+    expect(semantica.historico.email).toEqual({ tentativas: 1, respostas: 1, minutosMedioResposta: 30 });
+    expect(semantica.notas.faixasPorCanal).toEqual({ email: { manha: 1 } });
+    expect(semantica.notas.ultimoContatoQueRespondeu).toEqual({ canal: 'email', em: '2026-11-27T10:30:00Z' });
   });
 });
 
@@ -91,5 +105,20 @@ describe('memória semântica (spec 0021, RF5)', () => {
       ev('A', 'resposta_classificada', { canal: 'email', classe: 'status' }, '2026-11-27T10:30:00Z'),
     ]);
     expect(m.notas.ultimoContatoQueRespondeu).toEqual({ canal: 'email', em: '2026-11-27T10:30:00Z' });
+  });
+});
+
+describe('memoriasPorTransportadora', () => {
+  it('conta conversa concluída no WhatsApp no histórico e nas faixas (spec 0027, RF10)', () => {
+    const eventos = [
+      ev('A', 'transportadora_vinculada', { transportadoraId: 't1' }, '2026-11-27T11:50:00Z'),
+      ev('A', 'contato_iniciado', { canal: 'whatsapp', chave: 'w1', contatoId: 7 }, '2026-11-27T11:55:00Z'),
+      ev('A', 'contato_aceito', { canal: 'whatsapp', chave: 'w1' }, '2026-11-27T12:00:00Z'),
+      ev('A', 'conversa_concluida', { canal: 'whatsapp', chave: 'w1', resultado: 'respondida', mensagensTransportadora: 2 }, '2026-11-27T12:10:00Z'),
+    ];
+    const memoria = memoriasPorTransportadora(eventos).get('transp:t1');
+    expect(memoria?.historico.whatsapp).toEqual({ tentativas: 1, respostas: 1, minutosMedioResposta: 10 });
+    expect(memoria?.notas.faixasPorCanal).toEqual({ whatsapp: { manha: 1 } });
+    expect(memoria?.notas.ultimoContatoQueRespondeu).toMatchObject({ canal: 'whatsapp', em: '2026-11-27T12:10:00Z', contatoId: 7 });
   });
 });
