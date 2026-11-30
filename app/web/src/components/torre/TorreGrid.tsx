@@ -63,9 +63,6 @@ export const CARD_META: Record<CardId, CardMeta> = {
 // cabem na largura disponível. Em ~1280px: compacta 4, normal 3, grande 2 —
 // três layouts visivelmente diferentes (antes compacta e normal empatavam).
 const ALVO_COLUNA = [300, 400, 470] as const;
-// Teto do corpo de cards de lista por densidade: valor fixo, nunca vh — resize
-// vertical da janela não pode disparar repack (medida não muda).
-const TETO_CORPO = [760, 1080, 1440] as const;
 const DENSIDADES = ['compacta', 'normal', 'grande'] as const;
 const GAP = 20;
 // Altura assumida antes da primeira medição via ResizeObserver.
@@ -1136,7 +1133,7 @@ export function TorreGrid({ pedidoId, cards, titulosCard, aoAnunciar }: TorreGri
         style={
           semPosicao
             ? undefined
-            : { height: gridH, '--teto-corpo': `${TETO_CORPO[densidade]}px` } as CSSPropertiesSemTeto
+            : { height: gridH }
         }
       >
         {/* Ghost do resize de borda: manipulado por estilo inline a cada
@@ -1195,5 +1192,4 @@ export function TorreGrid({ pedidoId, cards, titulosCard, aoAnunciar }: TorreGri
   );
 }
 
-type CSSPropertiesSemTeto = CSSProperties & { '--teto-corpo'?: string };
 type CSSPropertiesComRetile = CSSProperties & { '--retile-dur'?: string };
