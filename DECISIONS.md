@@ -892,3 +892,11 @@ Janela de contato aberta em 0-24 no env de prod, com o checkbox
 "todos os dias" do backoffice cobrindo sabado e domingo, e prazos de
 escada encurtados (e-mail 0,5h, WhatsApp 0,25h) para o avaliador ver
 a escada inteira dentro da sessao.
+
+D-080: o guia do avaliador (`docs/tutorial-avaliadores.md`) documenta
+os dois caminhos da demo em producao: a demonstracao guiada de cinco
+etapas, toda sintetica, e o fluxo real com os tres canais no aparelho
+do proprio avaliador. O kit publico de exemplos (nfe-ok, cte-ok,
+planilha.csv) e usado como fonte divergente deliberada: a NF-e e o
+CT-e divergem em volumes e peso na mesma chave, abrindo os casos que
+o avaliador aciona.

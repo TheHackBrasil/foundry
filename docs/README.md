@@ -19,6 +19,7 @@ Documentos vivos da investigação do time. Ordem sugerida de leitura:
 | `transcricao-call-2026-11-16.txt` | Transcrição integral da call (versão compartilhável, ~1h43). Fonte primária de tudo acima. |
 | `resumo-call-2026-11-16.docx` | Documento original do resumo. |
 | `readme/header.svg`, `readme/fluxo.svg`, `readme/linha-do-tempo.svg` | Ilustrações SVG animadas do README da raiz (banner, diagrama do fluxo, linha do tempo). |
+| `tutorial-avaliadores.md` | Guia de teste da demo em produção para avaliadores: acesso, demonstração guiada de 5 etapas e fluxo real com e-mail, WhatsApp e ligação no próprio aparelho. |
 
 Regras desta pasta: fatos de pesquisa sempre linkados à fonte; hipóteses
 rotuladas como hipóteses; nada de claim comercial inventado.
