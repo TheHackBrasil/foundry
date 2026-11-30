@@ -791,10 +791,12 @@ export async function processarRespostaEml(
   // classificacao compartilhada, que cria o compromisso (RF4 da 0019) —
   // e o prometidoAte do evento ja alimenta a promessa do fluxo (T030).
   if (deteccao.classe === 'sem_conteudo') {
+    await resposta('pergunta_sem_informacao', { deteccao: deteccao.classe });
     acordar();
     return true;
   }
   if (deteccao.classe === 'pergunta') {
+    await resposta('pergunta_sem_informacao', { deteccao: deteccao.classe });
     await responderNaConversa(store, canal, deps, { pedidoId, cobranca, lido }).catch(() => undefined);
     acordar();
     return true;

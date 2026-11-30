@@ -10,7 +10,9 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { dkimSign } from 'mailauth';
-import type { Cobranca } from '../shared/model.js';
+import type { Caso, Cobranca, Evento } from '../shared/model.js';
+import { calcularMetricasOperacionais } from '../shared/metricas-operacionais.js';
+import { montarContextoDecisao } from '../operador/agente/decisor.js';
 import {
   assuntoECorpo,
   criarCobrancaParaPendencia,
@@ -865,6 +867,62 @@ describe('spec 0019: promessa, pergunta e documento novo', () => {
     return store;
   }
 
+  async function cenarioComCaso(workspace: string) {
+    const store = await storeNova(workspace);
+    await contatoEmail(store);
+    const origem = await store.append(CHAVE, 'divergencia', {
+      campo: 'previsaoEntrega',
+      fonteA: 'nfe',
+      fonteB: 'cte',
+      valorA: '2026-01-30',
+      valorB: '2026-01-31',
+      tipo: 'contradicao',
+    });
+    const casoId = `${CHAVE}:${origem.seq}`;
+    const r = await criarCobrancaParaPendencia(store, CHAVE, 72, casoId);
+    await store.atualizarCobranca(r.cobranca.id, { status: 'enviada', messageId: MSG });
+    const caso: Caso = {
+      id: casoId,
+      pedidoId: CHAVE,
+      origem: 'divergencia',
+      origemSeq: origem.seq!,
+      status: 'aberto',
+      divergencia: {
+        campo: 'previsaoEntrega',
+        fonteA: 'nfe',
+        fonteB: 'cte',
+        valorA: '2026-01-30',
+        valorB: '2026-01-31',
+        tipo: 'contradicao',
+      },
+      abertoEm: origem.ts,
+      ciclos: 0,
+    };
+    return { store, caso, casoId };
+  }
+
+  function esperarRespostaVisivel(evs: Evento[], caso: Caso, workspace: string) {
+    const ctx = montarContextoDecisao({
+      eventos: evs,
+      caso,
+      canaisDisponiveis: ['email'],
+      agoraMs: Date.now(),
+    });
+    expect(ctx.ultimosResultados).toContain('email:resposta');
+
+    const metricas = calcularMetricasOperacionais({
+      eventos: evs.map((evento) => ({ workspaceId: workspace, evento })),
+      totalPedidos: 1,
+      totalCasos: 1,
+      agoraMs: Date.now(),
+      seedWorkspace: 'seed',
+    });
+    const respostas = metricas.metricas.find((m) => m.codigo === 'respostas_utilizaveis')!;
+    const recebimento = evs.find((e) => e.tipo === 'resposta_cobranca')!;
+    expect(respostas.valor).toBe(1);
+    expect(respostas.composicao.map((c) => c.eventoSeq)).toContain(recebimento.seq);
+  }
+
   it('promessa com hora grava o prazo prometido e não abre revisão', async () => {
     const store = await cenario('ws-0019-promessa');
     const raw = await assinarDkim(emlResposta({ inReplyTo: MSG, corpo: 'Vou verificar com o motorista e te retorno ate as 15h.' }));
@@ -874,8 +932,8 @@ describe('spec 0019: promessa, pergunta e documento novo', () => {
     expect(await store.listarRevisao()).toHaveLength(0);
   });
 
-  it('pergunta recebe resposta na mesma conversa, com a nota, e a decisão fica registrada', async () => {
-    const store = await cenario('ws-0019-pergunta');
+  it('pergunta recebe resposta na mesma conversa e grava o recebimento compartilhado', async () => {
+    const { store, caso, casoId } = await cenarioComCaso('ws-0019-pergunta');
     const enviados: Array<Record<string, unknown>> = [];
     const remetente = { enviar: async (m: Record<string, unknown>) => void enviados.push(m) };
     const raw = await assinarDkim(emlResposta({ inReplyTo: MSG, corpo: 'Qual nota fiscal?' }));
@@ -883,8 +941,28 @@ describe('spec 0019: promessa, pergunta e documento novo', () => {
     expect(enviados).toHaveLength(1);
     expect(enviados[0]).toMatchObject({ para: EMAIL_TRANSP, inReplyTo: '<resp-1@transp.dev>' });
     expect(String(enviados[0]!['corpo'])).toContain(CHAVE);
-    const decidiu = (await store.eventosDoPedido(CHAVE)).find((e) => e.tipo === 'operador_decidiu')!;
+    const evs = await store.eventosDoPedido(CHAVE);
+    const decidiu = evs.find((e) => e.tipo === 'operador_decidiu')!;
     expect(decidiu.payload).toMatchObject({ acao: 'responder', canal: 'email', motivo: 'respondeu_pergunta' });
+    expect(evs.filter((e) => e.tipo === 'resposta_classificada')).toHaveLength(1);
+    expect(evs.filter((e) => e.tipo === 'resposta_cobranca')).toHaveLength(1);
+    expect(evs.find((e) => e.tipo === 'resposta_classificada')!.payload).toMatchObject({ casoId, classe: 'pergunta' });
+    expect(evs.find((e) => e.tipo === 'resposta_cobranca')!.payload).toMatchObject({ casoId, classe: 'pergunta_sem_informacao', deteccao: 'pergunta' });
+    esperarRespostaVisivel(evs, caso, store.workspace);
+    expect(await store.listarRevisao()).toHaveLength(0);
+  });
+
+  it('sem conteúdo grava classificação Gui e recebimento compartilhado sem virar status', async () => {
+    const { store, caso, casoId } = await cenarioComCaso('ws-0019-sem-conteudo');
+    const extratorSemConteudo = async () => ({ campos: {}, confianca: 0.2, leitura: { tipo: 'declaracao' as const, retornoAte: null } });
+    const raw = await assinarDkim(emlResposta({ inReplyTo: MSG, corpo: 'Ok, recebido.' }));
+    await processarRespostaEml(store, new CanalSSE(), raw, await extrairEml(raw), { extrator: extratorSemConteudo, resolverDkim, hoje, agora });
+    const evs = await store.eventosDoPedido(CHAVE);
+    expect(evs.filter((e) => e.tipo === 'resposta_classificada')).toHaveLength(1);
+    expect(evs.filter((e) => e.tipo === 'resposta_cobranca')).toHaveLength(1);
+    expect(evs.find((e) => e.tipo === 'resposta_classificada')!.payload).toMatchObject({ casoId, classe: 'sem_conteudo' });
+    expect(evs.find((e) => e.tipo === 'resposta_cobranca')!.payload).toMatchObject({ casoId, classe: 'pergunta_sem_informacao', deteccao: 'sem_conteudo' });
+    esperarRespostaVisivel(evs, caso, store.workspace);
     expect(await store.listarRevisao()).toHaveLength(0);
   });
 
