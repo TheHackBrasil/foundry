@@ -15,7 +15,9 @@ import {
   IconeChevron,
   IconeFechar,
   IconeMais,
-  IconeTorre,
+  IconeMandato,
+  IconeMesa,
+  IconePedidos,
 } from './components/icones.tsx';
 import { Marca } from './components/Marca.tsx';
 import { PainelPedido } from './components/PainelPedido.tsx';
@@ -164,7 +166,7 @@ export function App() {
   const fecharMenuBtnRef = useRef<HTMLButtonElement | null>(null);
   const envioBtnRef = useRef<HTMLButtonElement | null>(null);
   const fecharEnvioBtnRef = useRef<HTMLButtonElement | null>(null);
-  const railNavRef = useRef<HTMLElement | null>(null);
+  const railNavRef = useRef<HTMLDivElement | null>(null);
 
   const navIndicador = useIndicadorDeslizante(railNavRef, '[aria-current="page"]', rotaEfetiva);
   const presencaEnvio = usePresencaAnimada(envioAberto, 200);
@@ -490,98 +492,106 @@ export function App() {
               </button>
             </div>
 
-            <nav ref={railNavRef} className="rail-nav" aria-label="Navegação principal">
-              {navIndicador.pronto && (
-                <span
-                  className="rail-nav-indicador"
-                  aria-hidden="true"
-                  data-animar={navIndicador.animar ? 'true' : 'false'}
-                  style={
-                    {
-                      '--ny': `${navIndicador.y}px`,
-                      '--nh': `${navIndicador.altura}px`,
-                    } as CSSProperties
-                  }
-                />
-              )}
+            <nav className="rail-nav-grupo" aria-label="Navegação principal">
               <a
-                href={hrefTorre}
-                className="rail-nav-link"
-                aria-current={tarefaAtual === 'visao' ? 'page' : undefined}
+                href={hrefIA}
+                className="rail-ia-flagship"
+                aria-current={tarefaAtual === 'assistente' ? 'page' : undefined}
                 onClick={fecharMenuMobile}
               >
-                <IconeTorre />
-                <span>Visão geral</span>
-              </a>
-              <a
-                href="#/casos"
-                className="rail-nav-link"
-                aria-current={tarefaAtual === 'casos' ? 'page' : undefined}
-                onClick={fecharMenuMobile}
-              >
-                <IconeOperacao />
-                <span>Casos</span>
-              </a>
-              <a
-                href="#/mandatos"
-                className="rail-nav-link"
-                aria-current={tarefaAtual === 'mandatos' ? 'page' : undefined}
-                onClick={fecharMenuMobile}
-              >
-                <IconeOperacao />
-                <span>Mandatos</span>
-              </a>
-              <a
-                href="#/pedidos"
-                className="rail-nav-link"
-                aria-current={tarefaAtual === 'pedidos' ? 'page' : undefined}
-                onClick={fecharMenuMobile}
-              >
-                <IconeTorre />
-                <span>Pedidos</span>
+                <span className="rail-ia-flagship-icone" aria-hidden="true">
+                  <IconeAssistente />
+                </span>
+                <span className="rail-ia-flagship-texto">
+                  <span className="rail-ia-flagship-titulo">Assistente IA</span>
+                  <span className="rail-ia-flagship-sub">Investigar e simular</span>
+                </span>
               </a>
 
-              {/* Grupo auxiliar recolhível (spec 0033, RF1): URLs preservadas;
-                  abre sozinho quando a rota ativa está dentro dele. */}
-              <div className="rail-nav-aux" data-ativo={auxAtivo ? 'true' : undefined}>
-                <button
-                  type="button"
-                  className="rail-nav-aux-btn"
-                  aria-expanded={auxAberto}
-                  aria-controls="rail-nav-aux-itens"
-                  onClick={() => setAuxPreferido(!auxAberto)}
+              <div ref={railNavRef} className="rail-nav">
+                {navIndicador.pronto && (
+                  <span
+                    className="rail-nav-indicador"
+                    aria-hidden="true"
+                    data-animar={navIndicador.animar ? 'true' : 'false'}
+                    style={
+                      {
+                        '--ny': `${navIndicador.y}px`,
+                        '--nh': `${navIndicador.altura}px`,
+                      } as CSSProperties
+                    }
+                  />
+                )}
+                <a
+                  href={hrefTorre}
+                  className="rail-nav-link"
+                  aria-current={tarefaAtual === 'visao' ? 'page' : undefined}
+                  onClick={fecharMenuMobile}
                 >
-                  <IconeChevron />
-                  <span>Ferramentas</span>
-                </button>
-                <div id="rail-nav-aux-itens" className="rail-nav-aux-itens" hidden={!auxAberto}>
-                  <a
-                    href="#/parceiros"
-                    className="rail-nav-link"
-                    aria-current={tarefaAtual === 'parceiros' ? 'page' : undefined}
-                    onClick={fecharMenuMobile}
+                  <IconeMesa />
+                  <span>Visão geral</span>
+                </a>
+                <a
+                  href="#/casos"
+                  className="rail-nav-link"
+                  aria-current={tarefaAtual === 'casos' ? 'page' : undefined}
+                  onClick={fecharMenuMobile}
+                >
+                  <IconeOperacao />
+                  <span>Casos</span>
+                </a>
+                <a
+                  href="#/mandatos"
+                  className="rail-nav-link"
+                  aria-current={tarefaAtual === 'mandatos' ? 'page' : undefined}
+                  onClick={fecharMenuMobile}
+                >
+                  <IconeMandato />
+                  <span>Mandatos</span>
+                </a>
+                <a
+                  href="#/pedidos"
+                  className="rail-nav-link"
+                  aria-current={tarefaAtual === 'pedidos' ? 'page' : undefined}
+                  onClick={fecharMenuMobile}
+                >
+                  <IconePedidos />
+                  <span>Pedidos</span>
+                </a>
+
+                {/* Grupo auxiliar recolhível (spec 0033, RF1): URLs preservadas;
+                    abre sozinho quando a rota ativa está dentro dele. */}
+                <div className="rail-nav-aux" data-ativo={auxAtivo ? 'true' : undefined}>
+                  <button
+                    type="button"
+                    className="rail-nav-aux-btn"
+                    aria-expanded={auxAberto}
+                    aria-controls="rail-nav-aux-itens"
+                    onClick={() => setAuxPreferido(!auxAberto)}
                   >
-                    <IconeAgenda />
-                    <span>Parceiros</span>
-                  </a>
-                  <a
-                    href={hrefIA}
-                    className="rail-nav-link"
-                    aria-current={tarefaAtual === 'assistente' ? 'page' : undefined}
-                    onClick={fecharMenuMobile}
-                  >
-                    <IconeAssistente />
-                    <span>Assistente IA</span>
-                  </a>
-                  <a
-                    href="#/laboratorio"
-                    className="rail-nav-link"
-                    aria-current={tarefaAtual === 'laboratorio' ? 'page' : undefined}
-                    onClick={fecharMenuMobile}
-                  >
-                    <IconeLaboratorio />
-                    <span>Laboratório</span>
-                  </a>
+                    <IconeChevron />
+                    <span>Ferramentas</span>
+                  </button>
+                  <div id="rail-nav-aux-itens" className="rail-nav-aux-itens" hidden={!auxAberto}>
+                    <a
+                      href="#/parceiros"
+                      className="rail-nav-link"
+                      aria-current={tarefaAtual === 'parceiros' ? 'page' : undefined}
+                      onClick={fecharMenuMobile}
+                    >
+                      <IconeAgenda />
+                      <span>Parceiros</span>
+                    </a>
+                    <a
+                      href="#/laboratorio"
+                      className="rail-nav-link"
+                      aria-current={tarefaAtual === 'laboratorio' ? 'page' : undefined}
+                      onClick={fecharMenuMobile}
+                    >
+                      <IconeLaboratorio />
+                      <span>Laboratório</span>
+                    </a>
+                  </div>
                 </div>
               </div>
             </nav>

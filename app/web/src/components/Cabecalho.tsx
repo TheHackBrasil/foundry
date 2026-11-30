@@ -56,6 +56,7 @@ export function Cabecalho({
         : '#/';
 
   const hrefTorre = pedidoId ? `#/pedido/${encodeURIComponent(pedidoId)}` : '#/';
+  const hrefIA = pedidoId ? `#/ia/${encodeURIComponent(pedidoId)}` : '#/ia';
 
   return (
     <header className="topo">
@@ -129,6 +130,7 @@ export function Cabecalho({
         <a
           href={hrefAlterno}
           className="topo-btn topo-so-mobile topo-atalho-rota"
+          aria-label={rota === 'torre' ? 'Abrir Assistente IA' : 'Voltar para Torre'}
         >
           {rota === 'torre' ? (
             <>
@@ -141,6 +143,15 @@ export function Cabecalho({
               <span>Torre</span>
             </>
           )}
+        </a>
+
+        <a
+          href={hrefIA}
+          className="topo-btn topo-btn-ia topo-so-desktop"
+          aria-current={rota === 'ia' ? 'page' : undefined}
+        >
+          <IconeAssistente />
+          <span>Assistente IA</span>
         </a>
 
         <div className="tema" role="group" aria-label="Tema" data-tema-ativo={tema}>

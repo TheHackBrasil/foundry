@@ -354,31 +354,47 @@ html[data-torre-resize='true'] * { cursor: col-resize !important; }
 /* Recolhido fecha como transação única: a trilha do grid encolhe 1fr→0fr (a
    casca acompanha pela métrica do packing) enquanto o conteúdo some num fade
    rápido em vez de sumir antes da casca. Sem display:none — assim animações
-   internas de montagem não reexecutam ao expandir. O teto do corpo vem da
-   densidade (--teto-corpo no grid), nunca de vh: redimensionar a janela na
-   vertical não repacka a torre. */
+   internas de montagem não reexecutam ao expandir. Quando aberto, o corpo
+   nunca recebe overflow:hidden no filho para não cortar conteúdo sem scroll. */
 .torre-card-corpo {
   display: grid;
   grid-template-rows: 1fr;
   min-height: 0;
-  max-height: var(--teto-corpo, 880px);
+  max-height: var(--teto-corpo, 1080px);
   overflow-y: auto;
+  overscroll-behavior-y: contain;
   scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--text2) 32%, transparent) transparent;
   transition: grid-template-rows 220ms var(--ease-out);
 }
 .torre-card-corpo-inner {
-  min-height: 0;
-  overflow: hidden;
-  padding: 1rem 1.25rem 1.25rem;
+  min-width: 0;
+  max-width: 100%;
+  min-height: max-content;
+  overflow: visible;
+  padding: 1rem 1.25rem 1.375rem;
   transition: opacity 140ms ease 40ms, visibility 0s;
 }
 .torre-card[data-recolhido='true'] .torre-card-corpo {
   grid-template-rows: 0fr;
+  max-height: none;
+  overflow: hidden;
 }
 .torre-card[data-recolhido='true'] .torre-card-corpo-inner {
+  min-height: 0;
+  overflow: hidden;
   opacity: 0;
   visibility: hidden;
   transition: opacity 110ms ease, visibility 0s 120ms;
+}
+/* Cards estruturais visuais crescem naturalmente em qualquer densidade de desktop;
+   em empilhamento sem posição, todos os cards expandem sem teto de altura. */
+.torre-card[data-torre-card='domino']:not([data-recolhido='true']) .torre-card-corpo,
+.torre-card[data-torre-card='matriz']:not([data-recolhido='true']) .torre-card-corpo,
+.torre-card[data-torre-card='simulador']:not([data-recolhido='true']) .torre-card-corpo,
+.torre-grid[data-sem-posicao='true'] .torre-card:not([data-recolhido='true']) .torre-card-corpo {
+  max-height: none;
+  overflow: visible;
 }
 
 /* Entrada de card: fade com leve subida na peça (transform nela, não na
@@ -436,14 +452,7 @@ html[data-torre-resize='true'] * { cursor: col-resize !important; }
 .tc-versoes .versoes { padding-inline: 0; }
 
 /* ---------- tiers do conteúdo (container query por largura real do card) ---------- */
-/* Matriz em card estreito: as colunas de fonte têm um mínimo legível e a
-   tabela rola na horizontal em vez de clipar a última coluna. */
-/* Domino estreito: o palco tem mínimos de 624px em styles.css — dentro de um
-   card da torre as colunas cedem até o conteúdo, e o corredor causal central
-   (só arestas SVG) comprime sem quebrar. */
 @container tcard (max-width: 700px) {
-  /* O wrap é grid de coluna auto: sem minmax a faixa dimensiona pelo
-     max-content do palco (624px) e estoura o card estreito. */
   .tc-domino .domino-wrap { grid-template-columns: minmax(0, 1fr); }
   .tc-domino .domino-palco {
     grid-template-columns: minmax(0, 1.05fr) minmax(3.5rem, 0.55fr) minmax(0, 1.1fr);
@@ -451,29 +460,158 @@ html[data-torre-resize='true'] * { cursor: col-resize !important; }
   .tc-domino .domino-col-titulos {
     grid-template-columns: minmax(0, 1.05fr) minmax(3.5rem, 0.55fr) minmax(0, 1.1fr);
   }
+  .tc-matriz .mx-scroll {
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+  }
+  .tc-matriz .mx-row {
+    min-width: max(100%, calc(7.25rem + var(--n) * 6.5rem));
+  }
 }
-@container tcard (max-width: 700px) {
-  .tc-matriz .mx [role='table'] { overflow-x: auto; scrollbar-width: thin; }
-  .tc-matriz .mx-row { min-width: calc(9.5rem + var(--n) * 7.5rem); }
+@container tcard (max-width: 620px) {
+  .tc-matriz .mx-row {
+    grid-template-columns: minmax(7.25rem, 0.85fr) repeat(var(--n), minmax(6.5rem, 1fr));
+    min-width: max(100%, calc(7.25rem + var(--n) * 6.5rem));
+  }
+  .tc-matriz .mx-h > div,
+  .tc-matriz .rh,
+  .tc-matriz .cel {
+    padding: 0.75rem 0.6875rem;
+  }
 }
-/* O card estreito reorganiza o que mostra — mesma ideia do tier do widget:
-   abaixo de ~430px a info secundária cede lugar ao essencial. */
+/* Com 4+ fontes em card estreito (ex.: 1x no desktop 1440px ~550px), muda para
+   grade 2x2 limpa por campo para nunca esmagar datas ou cortar a 4a coluna. */
+@container tcard (max-width: 600px) {
+  .tc-matriz .mx[data-muitas-fontes='true'] .mx-scroll { overflow-x: visible; }
+  .tc-matriz .mx[data-muitas-fontes='true'] .mx-h { display: none; }
+  .tc-matriz .mx[data-muitas-fontes='true'] .mx-row,
+  .tc-matriz .mx[data-muitas-fontes='true'] .mx-b {
+    min-width: 0;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .tc-matriz .mx[data-muitas-fontes='true'] .rh {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-auto-flow: column;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0.75rem 0.875rem 0.375rem;
+  }
+  .tc-matriz .mx[data-muitas-fontes='true'] .cel {
+    padding: 0.5625rem 0.875rem 0.75rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .tc-matriz .mx[data-muitas-fontes='true'] .cel-btn {
+    margin: -0.5625rem -0.875rem -0.75rem;
+    padding: 0.5625rem 0.875rem 0.75rem;
+  }
+  .tc-matriz .mx[data-muitas-fontes='true'] .cel::before {
+    content: attr(data-fonte);
+    font-size: var(--fs-micro);
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text2);
+  }
+  .tc-matriz .mx[data-muitas-fontes='true'] .mx-b .cel:nth-child(even) {
+    border-inline-end: 1px solid var(--hairline);
+  }
+}
+/* Em cards estreitos (Compacta no desktop ou mobile), o GrafoDomino empilha em
+   1 coluna com o conector vertical em vez de esmagar 3 colunas lado a lado. */
+@container tcard (max-width: 580px) {
+  .tc-domino .domino-col-titulos[data-adapt],
+  .tc-domino .domino-col-titulos {
+    display: none;
+  }
+  .tc-domino .domino-palco[data-adapt],
+  .tc-domino .domino-palco {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+  .tc-domino .domino-palco[data-adapt] > * {
+    flex: none;
+    width: 100%;
+    min-width: 0;
+  }
+  .tc-domino .domino-centro[data-adapt],
+  .tc-domino .domino-centro {
+    display: none;
+  }
+  .tc-domino .domino-fluxo-mobile[data-adapt],
+  .tc-domino .domino-fluxo-mobile {
+    display: flex;
+    flex-wrap: wrap;
+  }
+}
+@container tcard (max-width: 480px) {
+  .tc-simulador .sim-h { display: none; }
+  .tc-simulador .sim-b {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 0.375rem 0;
+  }
+  .tc-simulador .sim-b > div {
+    padding: 0.25rem 0.625rem;
+    min-width: 0;
+  }
+  .tc-simulador .sim-b > div[data-col]::before {
+    content: attr(data-col) ': ';
+    font-size: var(--fs-micro);
+    font-weight: 600;
+    color: var(--text2);
+  }
+}
 @container tcard (max-width: 430px) {
   .torre-card-cab { padding: 0.5625rem 0.75rem; gap: 0.375rem; }
   .torre-card-titulo { font-size: var(--fs-ui); }
   .torre-card-corpo-inner { padding: 0.75rem 0.875rem 0.9375rem; }
   .resumo-mx { font-size: var(--fs-meta); }
   .mx-trilhos-label { display: none; }
-  .domino-tags-origem,
-  .domino-comparacao { display: none; }
-  .tc-domino .domino-palco {
-    grid-template-columns: minmax(0, 1fr) minmax(2.25rem, 0.4fr) minmax(0, 1fr);
-  }
   .selo-meta,
   .selo-cadeia-info { display: none; }
   .versoes-sumario,
   .versoes { padding-inline: 0; }
   .origens-lista { gap: 0.125rem 0.625rem; }
+}
+@container tcard (max-width: 420px) {
+  .tc-matriz .mx-scroll { overflow-x: visible; }
+  .tc-matriz .mx-h { display: none; }
+  .tc-matriz .mx-row,
+  .tc-matriz .mx-b {
+    min-width: 0;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .tc-matriz .rh {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-auto-flow: column;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0.75rem 0.75rem 0.375rem;
+  }
+  .tc-matriz .cel {
+    padding: 0.5rem 0.75rem 0.75rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .tc-matriz .cel-btn {
+    margin: -0.5rem -0.75rem -0.75rem;
+    padding: 0.5rem 0.75rem 0.75rem;
+  }
+  .tc-matriz .cel::before {
+    content: attr(data-fonte);
+    font-size: var(--fs-micro);
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text2);
+  }
+  .tc-matriz .mx-b .cel:nth-child(even) {
+    border-inline-end: 1px solid var(--hairline);
+  }
 }
 /* Tier micro: só o essencial — medidores e colunas auxiliares somem. */
 @container tcard (max-width: 340px) {
@@ -493,6 +631,10 @@ html[data-torre-resize='true'] * { cursor: col-resize !important; }
   .torre-vistas-linha { align-items: stretch; flex-direction: column; }
   .torre-vistas-acoes { justify-content: space-between; }
   .torre-cards-toggle-lista { right: auto; left: 0; }
+  .torre-card:not([data-recolhido='true']) .torre-card-corpo {
+    max-height: none;
+    overflow: visible;
+  }
 }
 
 /* ---------- reduced-motion (A6): sem deslocamento, mas com fade curto ---------- */
@@ -550,16 +692,24 @@ html[data-torre-resize='true'] * { cursor: col-resize !important; }
   box-shadow: inset 0 0 0 1.5px var(--border-strong);
 }
 
-/* Scrollbar interna só aparece com o card sob o cursor (S10): em repouso o
-   conteúdo corre limpo, sem trilho permanente roubando largura. */
-.torre-card-corpo::-webkit-scrollbar { width: 0; height: 0; }
+/* Scrollbar interna sutil e visível quando listas longas ultrapassam o teto. */
+.torre-card-corpo::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.torre-card-corpo::-webkit-scrollbar-track {
+  background: transparent;
+}
+.torre-card-corpo::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--text2) 28%, transparent);
+  border: 2px solid transparent;
+  border-radius: var(--r-pill);
+  background-clip: padding-box;
+}
 @media (hover: hover) and (pointer: fine) {
-  .torre-card-corpo:hover { scrollbar-width: thin; }
-  .torre-card-corpo:hover::-webkit-scrollbar { width: 10px; }
   .torre-card-corpo:hover::-webkit-scrollbar-thumb {
-    background: color-mix(in srgb, var(--text) 20%, transparent);
-    border: 3px solid transparent;
-    border-radius: var(--r-pill);
+    background: color-mix(in srgb, var(--text2) 48%, transparent);
+    border: 2px solid transparent;
     background-clip: padding-box;
   }
 }

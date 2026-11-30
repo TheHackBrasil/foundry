@@ -620,11 +620,12 @@ export const MatrizFontes = memo(function MatrizFontes({
         </div>
       )}
 
-      <div
-        role="grid"
-        aria-label="Fontes e campos do pedido"
-        aria-busy={carregandoLente || undefined}
-      >
+      <div className="mx-scroll">
+        <div
+          role="grid"
+          aria-label="Fontes e campos do pedido"
+          aria-busy={carregandoLente || undefined}
+        >
         <div role="row" className="mx-row mx-h">
           <div role="columnheader">Campo</div>
           {matriz.fontes.map((fonte) => (
@@ -736,6 +737,7 @@ export const MatrizFontes = memo(function MatrizFontes({
               </div>
             );
           })}
+        </div>
         </div>
       </div>
     </div>

@@ -5,11 +5,10 @@
 
 import type { TarefaNav } from './rotas.ts';
 
-// Destinos fora do percurso central (fila, caso, mandato, evidência): seguem
-// nas mesmas URLs, recolhidos atrás do grupo "Ferramentas" do rail.
+// Destinos recolhidos atrás do grupo "Ferramentas" do rail (o Assistente IA
+// fica em destaque próprio no topo da navegação).
 export const TAREFAS_AUXILIARES: readonly TarefaNav[] = [
   'parceiros',
-  'assistente',
   'laboratorio',
 ];
 

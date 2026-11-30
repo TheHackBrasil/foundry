@@ -63,9 +63,9 @@ export const CARD_META: Record<CardId, CardMeta> = {
 // cabem na largura disponível. Em ~1280px: compacta 4, normal 3, grande 2 —
 // três layouts visivelmente diferentes (antes compacta e normal empatavam).
 const ALVO_COLUNA = [300, 400, 470] as const;
-// Teto do corpo de cada card por densidade: valor fixo, nunca vh — resize
+// Teto do corpo de cards de lista por densidade: valor fixo, nunca vh — resize
 // vertical da janela não pode disparar repack (medida não muda).
-const TETO_CORPO = [560, 880, 1320] as const;
+const TETO_CORPO = [760, 1080, 1440] as const;
 const DENSIDADES = ['compacta', 'normal', 'grande'] as const;
 const GAP = 20;
 // Altura assumida antes da primeira medição via ResizeObserver.
@@ -360,12 +360,25 @@ export function TorreGrid({ pedidoId, cards, titulosCard, aoAnunciar }: TorreGri
       const m = medidasRef.current.get(id);
       if (m) m.style.width = `${p.w}px`;
     }
+    let rafMedida = 0;
     window.clearTimeout(congelarTimerRef.current);
     congelarTimerRef.current = window.setTimeout(() => {
       congelarRef.current = false;
       for (const m of medidasRef.current.values()) m.style.width = '';
-      descarregarMedidas();
+      // Re-lê diretamente todas as alturas após liberar a largura travada,
+      // evitando card preso em altura obsoleta após troca de densidade/span/resize.
+      rafMedida = requestAnimationFrame(() => {
+        for (const [id, el] of medidasRef.current) {
+          const h = Math.max(el.offsetHeight, Math.ceil(el.getBoundingClientRect().height));
+          if (h > 0) pendenteRef.current.set(id, h);
+        }
+        descarregarMedidas();
+      });
     }, RETILE_MS);
+    return () => {
+      window.clearTimeout(congelarTimerRef.current);
+      if (rafMedida) cancelAnimationFrame(rafMedida);
+    };
   }, [cols, layout.ordem, layout.spans, layout.densidade, semPosicao, descarregarMedidas]);
 
   const gridH = useMemo(() => {
