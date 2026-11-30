@@ -82,6 +82,7 @@ export function Cabecalho({
             type="button"
             className="topo-btn"
             onClick={aoAbrirRevisao}
+            data-tour="revisao"
             aria-label={
               revisaoPendentes > 0
                 ? `Fila de revisão, ${revisaoPendentes} ${revisaoPendentes === 1 ? 'pendente' : 'pendentes'}`
@@ -94,7 +95,7 @@ export function Cabecalho({
               <span className="topo-cont num">{revisaoPendentes}</span>
             )}
           </button>
-          <button type="button" className="topo-btn" onClick={aoAbrirAgenda}>
+          <button type="button" className="topo-btn" onClick={aoAbrirAgenda} data-tour="agenda">
             <IconeAgenda />
             <span>Agenda</span>
           </button>

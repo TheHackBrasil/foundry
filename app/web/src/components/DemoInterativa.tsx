@@ -136,7 +136,7 @@ export function DemoInterativa({
   const pctProgresso = Math.round((etapasConcluidas / totalEtapas) * 100);
 
   return (
-    <section className="demo-interativa" id="demo-interativa" tabIndex={-1} aria-labelledby="demo-t">
+    <section className="demo-interativa" id="demo-interativa" tabIndex={-1} aria-labelledby="demo-t" data-tour="demo">
       <div className="demo-cab">
         <div className="demo-cab-texto">
           <div className="demo-titulo-linha">

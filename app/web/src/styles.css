@@ -4462,3 +4462,41 @@ select {
     background: Canvas;
   }
 }
+
+/* Tour guiado (spec 0034): spotlight sobre o alvo real e card com o
+   passo. O veu nao captura cliques: o usuario segue operando a tela. */
+.tour-veu { position: fixed; inset: 0; z-index: 300; pointer-events: none; }
+.tour-spot {
+  position: fixed;
+  border-radius: 12px;
+  box-shadow:
+    0 0 0 2px var(--primary),
+    0 0 0 4000px rgb(0 0 0 / 0.55);
+  transition: left 0.18s ease, top 0.18s ease, width 0.18s ease, height 0.18s ease;
+}
+.tour-card {
+  position: fixed;
+  z-index: 301;
+  width: min(320px, calc(100vw - 24px));
+  pointer-events: auto;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  box-shadow: var(--shadow-float);
+  padding: 14px 16px;
+}
+.tour-card:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.tour-passo-num { margin: 0 0 4px; }
+.tour-titulo { margin: 0 0 6px; font-size: 1rem; }
+.tour-texto { margin: 0; font-size: 0.875rem; line-height: 1.45; }
+.tour-acoes { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
+.tour-abrir {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 290;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tour-spot { transition: none; }
+}

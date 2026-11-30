@@ -50,6 +50,7 @@ imutável (A9).
 | [0031](0031-ambiente-cliente/spec.md) | Execução no ambiente controlado pelo cliente | aprovada | 2026-11-28 |
 | [0032](0032-integracao-seletiva-gui/spec.md) | Integração seletiva das contribuições Gui sobre a base Devin | aprovada | 2026-11-29 |
 | [0033](0033-nucleo-essencial/spec.md) | Núcleo essencial e leitura sem cortes | entregue | 2026-11-29 |
+| [0034](0034-tour-guiado/spec.md) | Tour guiado da visão geral | entregue | 2026-11-30 |
 
 <!-- colisoes-deliberadas-numeracao: 0019 0020 0021 0022 0023 0024 0025 0026 0027 -->
 
@@ -59,7 +60,7 @@ As specs 0024 a 0029 da linha de operação definem o programa de autonomia, par
 
 As specs 0030 e 0031 estão especificadas, com implementação pendente. O [brief de privacidade](0030-privacidade-inferencia/brief-integracao.md) define a barreira comum de inferência, a relação com 0024 a 0029 e a prioridade P2 da implantação privada.
 
-**Próximo número livre:** `0034`
+**Próximo número livre:** `0035`
 
 ## Lacunas conhecidas
 

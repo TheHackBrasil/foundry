@@ -51,7 +51,7 @@ export function PrimeiroUso({
   const pctFeitos = Math.round((feitos / passos.length) * 100);
 
   return (
-    <section className="primeiro-uso" aria-labelledby="primeiro-uso-t">
+    <section className="primeiro-uso" aria-labelledby="primeiro-uso-t" data-tour="primeiro-uso">
       <div className="primeiro-uso-cab">
         <div className="primeiro-uso-cab-esq">
           <h2 id="primeiro-uso-t">Primeiro uso real</h2>

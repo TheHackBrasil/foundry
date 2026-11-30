@@ -8,6 +8,7 @@ import { DrawerAgenda } from './components/DrawerAgenda.tsx';
 import { DrawerAuditoria } from './components/DrawerAuditoria.tsx';
 import { DrawerRevisao, type RevisaoContexto } from './components/DrawerRevisao.tsx';
 import { EntradaInsights } from './components/EntradaInsights.tsx';
+import { TourGuiado } from './components/TourGuiado.tsx';
 import { EnvioArquivos } from './components/EnvioArquivos.tsx';
 import {
   IconeAgenda,
@@ -540,6 +541,7 @@ export function App() {
                   className="rail-nav-link"
                   aria-current={tarefaAtual === 'casos' ? 'page' : undefined}
                   onClick={fecharMenuMobile}
+                  data-tour="casos"
                 >
                   <IconeOperacao />
                   <span>Casos</span>
@@ -624,6 +626,7 @@ export function App() {
               ref={envioBtnRef}
               type="button"
               className="rail-btn-enviar"
+              data-tour="enviar"
               onClick={() => {
                 setMenuMobileAberto(false);
                 setEnvioAberto(true);
@@ -849,6 +852,8 @@ export function App() {
         aoAutoForkEAncorar={ancorarComAutoFork}
         aoAnunciar={torre.anunciar}
       />
+
+      <TourGuiado />
 
       <div className="so-leitor" role="status" aria-live="polite" aria-atomic="true">
         {torre.anuncio}

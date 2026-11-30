@@ -900,3 +900,10 @@ do proprio avaliador. O kit publico de exemplos (nfe-ok, cte-ok,
 planilha.csv) e usado como fonte divergente deliberada: a NF-e e o
 CT-e divergem em volumes e peso na mesma chave, abrindo os casos que
 o avaliador aciona.
+
+D-081: o tour guiado da visao geral (spec 0034) usa spotlight sobre o
+elemento real de cada peca da demo via atributo `data-tour`, abre uma
+vez na primeira visita (localStorage) e reabre por botao flutuante.
+Alvo ausente ou invisivel e pulado nos dois sentidos; sem nenhum alvo
+o tour encerra. Preferencia de visualizacao fica no navegador; nada
+de backend muda.
