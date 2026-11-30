@@ -36,7 +36,7 @@ describe('AvisoEstadoDemo', () => {
       }),
     );
     expect(html).toContain('role="alert"');
-    expect(html).toContain('Demonstração lotada');
+    expect(html).toContain('Limite temporário atingido');
     expect(html).toContain(MENSAGEM_DEMO_LOTADA);
     expect(html).toContain('aria-label="Fechar aviso de limite da demonstração"');
   });

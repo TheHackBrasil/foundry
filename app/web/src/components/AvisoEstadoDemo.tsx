@@ -8,7 +8,7 @@ export interface AvisoEstadoDemoProps {
 }
 
 // Faixa discreta e acessível no topo da coluna principal para o kill-switch
-// (MAX_WRITING_WORKSPACES=0) e para respostas HTTP 429 (demonstração lotada).
+// (MAX_WRITING_WORKSPACES=0) e para respostas HTTP 429 (limite temporário).
 // Mostra no máximo um aviso por vez, priorizando o alerta 429 recente.
 export function AvisoEstadoDemo({
   escritaDesabilitada,
@@ -24,7 +24,7 @@ export function AvisoEstadoDemo({
         <div className="aviso-demo-conteudo">
           <IconeErro />
           <p className="aviso-demo-texto">
-            <strong className="aviso-demo-rotulo">Demonstração lotada</strong>{' '}
+            <strong className="aviso-demo-rotulo">Limite temporário atingido</strong>{' '}
             <span>{limite}</span>
           </p>
         </div>

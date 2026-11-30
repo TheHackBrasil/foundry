@@ -41,6 +41,9 @@ export const MENSAGEM_ESCRITA_DESABILITADA =
 export const MENSAGEM_DEMO_LOTADA =
   'A demonstração está lotada agora: novas sessões de escrita estão temporariamente pausadas. Os pedidos de exemplo seguem abertos para leitura.';
 
+export const MENSAGEM_COPIA_SEED_INDISPONIVEL =
+  'Não há cópia automática disponível para este pedido de exemplo. Envie seus próprios arquivos ou carregue os exemplos da sessão para continuar.';
+
 export function formatarErroLimite429(mensagemApi?: string | null): string {
   const limpa = typeof mensagemApi === 'string' ? mensagemApi.trim() : '';
   return limpa || MENSAGEM_DEMO_LOTADA;
@@ -295,18 +298,25 @@ const EXEMPLOS_POR_PEDIDO: Readonly<Record<string, readonly ArquivoExemploSpec[]
   ],
 };
 
-// Resolve os conjuntos de exemplo em ordem de preferência: se o corpus mudar e o
-// ID não estiver no mapa da seed, cai nos exemplos genéricos da sessão (e depois no
-// conjunto Krona) sem lookup em Object.prototype nem quebra silenciosa.
+// Resolve os conjuntos de exemplo conforme a intenção da chamada:
+// - Com pedidoId alvo: retorna apenas o conjunto exato daquele pedido da seed
+//   (nunca troca por outro pedido genérico, evitando escrita/âncora no pedido errado).
+// - Sem pedidoId alvo: usa os exemplos genéricos da sessão com fallback para Krona.
 export function resolverConjuntosExemplo(pedidoId?: string | null): {
   conjuntos: readonly (readonly ArquivoExemploSpec[])[];
   usouFallback: boolean;
 } {
   const limpo = typeof pedidoId === 'string' ? pedidoId.trim() : '';
-  if (limpo && Object.hasOwn(EXEMPLOS_POR_PEDIDO, limpo)) {
+  if (limpo) {
+    if (Object.hasOwn(EXEMPLOS_POR_PEDIDO, limpo)) {
+      return {
+        conjuntos: [EXEMPLOS_POR_PEDIDO[limpo]!],
+        usouFallback: false,
+      };
+    }
     return {
-      conjuntos: [EXEMPLOS_POR_PEDIDO[limpo]!, EXEMPLOS_SESSAO],
-      usouFallback: false,
+      conjuntos: [],
+      usouFallback: true,
     };
   }
   const conjuntos: (readonly ArquivoExemploSpec[])[] = [EXEMPLOS_SESSAO];
@@ -314,7 +324,7 @@ export function resolverConjuntosExemplo(pedidoId?: string | null): {
   if (krona) conjuntos.push(krona);
   return {
     conjuntos,
-    usouFallback: Boolean(limpo),
+    usouFallback: false,
   };
 }
 
@@ -369,27 +379,16 @@ async function carregarConjuntoNaSessao(
   };
 }
 
-export function carregarExemplosNaSessao(): Promise<ResultadoCargaExemplos> {
-  return carregarConjuntoNaSessao(EXEMPLOS_SESSAO);
-}
-
-// Copia o pedido da seed para a sessão isolada do visitante antes de ações de
-// escrita (notificar, propagar, aplicar hipótese, ancorar). Se o ID da seed não
-// existir mais no corpus ou os arquivos estáticos falharem, degrada para os
-// exemplos genéricos; em 429/507 interrompe imediatamente sem repetir envios.
-export async function autoForkPedidoNaSessao(
-  pedidoId?: string | null,
-): Promise<ResultadoCargaExemplos> {
-  const { conjuntos, usouFallback } = resolverConjuntosExemplo(pedidoId);
+export async function carregarExemplosNaSessao(): Promise<ResultadoCargaExemplos> {
+  const { conjuntos } = resolverConjuntosExemplo(null);
   const todasFalhas: string[] = [];
   let ultimoStatus: number | undefined;
   let ultimaMensagem: string | undefined;
 
   for (let i = 0; i < conjuntos.length; i += 1) {
     const res = await carregarConjuntoNaSessao(conjuntos[i]!);
-    const fallbackAplicado = usouFallback || i > 0;
     if (res.enviados > 0) {
-      return { ...res, usouFallback: fallbackAplicado };
+      return { ...res, usouFallback: i > 0 };
     }
     todasFalhas.push(...res.falhas);
     if (res.statusErro !== undefined) ultimoStatus = res.statusErro;
@@ -399,7 +398,7 @@ export async function autoForkPedidoNaSessao(
         pedidoId: null,
         enviados: 0,
         falhas: todasFalhas,
-        usouFallback: fallbackAplicado,
+        usouFallback: i > 0,
         statusErro: res.statusErro,
         ...(res.mensagemErro !== undefined ? { mensagemErro: res.mensagemErro } : {}),
       };
@@ -414,4 +413,59 @@ export async function autoForkPedidoNaSessao(
     ...(ultimoStatus !== undefined ? { statusErro: ultimoStatus } : {}),
     ...(ultimaMensagem !== undefined ? { mensagemErro: ultimaMensagem } : {}),
   };
+}
+
+// Copia o pedido específico da seed para a sessão isolada antes de escritas
+// (notificar, propagar, aplicar hipótese, ancorar). Se o ID alvo não existir no
+// mapa da seed, seus arquivos falharem (404) ou o servidor devolver outro pedidoId,
+// recusa sem substituir por outro pedido; em 429/507 interrompe sem repetir envios.
+export async function autoForkPedidoNaSessao(
+  pedidoId?: string | null,
+): Promise<ResultadoCargaExemplos> {
+  const alvo = typeof pedidoId === 'string' ? pedidoId.trim() : '';
+  if (!alvo) {
+    return carregarExemplosNaSessao();
+  }
+
+  const { conjuntos } = resolverConjuntosExemplo(alvo);
+  if (conjuntos.length === 0) {
+    return {
+      pedidoId: null,
+      enviados: 0,
+      falhas: [MENSAGEM_COPIA_SEED_INDISPONIVEL],
+      usouFallback: true,
+      mensagemErro: MENSAGEM_COPIA_SEED_INDISPONIVEL,
+    };
+  }
+
+  const res = await carregarConjuntoNaSessao(conjuntos[0]!);
+  if (res.statusErro === 429 || res.statusErro === 507) {
+    return {
+      pedidoId: null,
+      enviados: 0,
+      falhas: res.falhas,
+      usouFallback: false,
+      statusErro: res.statusErro,
+      ...(res.mensagemErro !== undefined ? { mensagemErro: res.mensagemErro } : {}),
+    };
+  }
+
+  if (res.enviados === 0 || !res.pedidoId || res.pedidoId !== alvo) {
+    const falhas =
+      res.pedidoId && res.pedidoId !== alvo
+        ? [...res.falhas, MENSAGEM_COPIA_SEED_INDISPONIVEL]
+        : res.falhas.length > 0
+          ? res.falhas
+          : [MENSAGEM_COPIA_SEED_INDISPONIVEL];
+    return {
+      pedidoId: null,
+      enviados: 0,
+      falhas,
+      usouFallback: true,
+      ...(res.statusErro !== undefined ? { statusErro: res.statusErro } : {}),
+      mensagemErro: MENSAGEM_COPIA_SEED_INDISPONIVEL,
+    };
+  }
+
+  return { ...res, usouFallback: false };
 }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Contato, Evento, ProjecaoPedido, RespostaAuditoria } from '../../shared/model.ts';
 import {
   ErroApi,
+  MENSAGEM_COPIA_SEED_INDISPONIVEL,
   autoForkPedidoNaSessao,
   notificarLimiteDemo,
   type PedidoResumo,
@@ -363,25 +364,22 @@ export function useTorre() {
       if (existente?.daSessao) return existente.pedidoId;
 
       const r = await autoForkPedidoNaSessao(alvo);
-      if (r.enviados === 0 || !r.pedidoId) {
+      const destinoDivergente = Boolean(alvo && r.pedidoId && r.pedidoId !== alvo);
+      if (r.enviados === 0 || !r.pedidoId || destinoDivergente) {
         if (r.statusErro === 429) {
           const msg = notificarLimiteDemo(r.mensagemErro);
           anunciar(msg);
           throw new ErroApi(msg, 429);
         }
-        const detalhe = r.mensagemErro ?? r.falhas[0];
-        if (detalhe) {
-          anunciar(`Não foi possível copiar o pedido para sua sessão: ${detalhe}`);
-        }
+        const detalhe = destinoDivergente
+          ? MENSAGEM_COPIA_SEED_INDISPONIVEL
+          : (r.mensagemErro ?? r.falhas[0] ?? MENSAGEM_COPIA_SEED_INDISPONIVEL);
+        anunciar(detalhe);
         return null;
       }
       await recarregarLista();
       await carregarPedido(r.pedidoId);
-      anunciar(
-        r.usouFallback
-          ? `Exemplos carregados na sua sessão isolada (pedido ${chaveCurta(r.pedidoId)}).`
-          : `Pedido ${chaveCurta(r.pedidoId)} copiado para sua sessão isolada.`,
-      );
+      anunciar(`Pedido ${chaveCurta(r.pedidoId)} copiado para sua sessão isolada.`);
       return r.pedidoId;
     },
     [pedidos, recarregarLista, carregarPedido, anunciar],
