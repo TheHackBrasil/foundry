@@ -6,6 +6,7 @@ import type { PedidoResumo } from '../api.ts';
 import type { Carga } from '../useTorre.ts';
 import { chaveCurta, formatarMomento } from '../format.ts';
 import { IconeSeta } from './icones.tsx';
+import { SkeletonListaPedidos } from './Skeleton.tsx';
 import '../insights.css';
 
 export function PaginaPedidos({ pedidos }: { pedidos: Carga<PedidoResumo[]> }) {
@@ -17,9 +18,7 @@ export function PaginaPedidos({ pedidos }: { pedidos: Carga<PedidoResumo[]> }) {
             <h1 id="pedidos-t">Pedidos</h1>
           </div>
         </header>
-        <p className="meta mesa-carga" role="status">
-          <span className="cmd-spinner" aria-hidden="true" /> Carregando pedidos…
-        </p>
+        <SkeletonListaPedidos itens={6} rotulo="Carregando pedidos…" />
       </section>
     );
   }

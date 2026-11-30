@@ -19,6 +19,13 @@ import {
   rotuloPasso,
   rotuloProximaAcao,
 } from '../valor/demo.ts';
+import { SkeletonLinhas } from './Skeleton.tsx';
+
+const PREVIA_ROTEIRO = [
+  'Divergência fiscal',
+  'Cobrança e revisão',
+  'Caso concluído',
+] as const;
 
 const mensagemDe = (e: unknown): string => (e instanceof Error ? e.message : 'Erro inesperado.');
 
@@ -123,24 +130,41 @@ export function DemoInterativa({
   const casoConcluidoId = typeof casosEvidencia[0]?.['id'] === 'string' ? String(casosEvidencia[0]['id']) : null;
   const pedidoDemoId = typeof estadoInterno?.['pedidoId'] === 'string' ? String(estadoInterno['pedidoId']) : null;
 
+  const totalEtapas = ORDEM_ETAPAS_DEMO.length;
+  const etapasConcluidas = concluida ? totalEtapas : Math.min(passos.length, totalEtapas);
+  const etapaEmCurso = concluida ? totalEtapas : Math.min(etapasConcluidas + 1, totalEtapas);
+  const pctProgresso = Math.round((etapasConcluidas / totalEtapas) * 100);
+
   return (
     <section className="demo-interativa" id="demo-interativa" tabIndex={-1} aria-labelledby="demo-t">
       <div className="demo-cab">
         <div className="demo-cab-texto">
           <div className="demo-titulo-linha">
             <h2 id="demo-t">Demonstração interativa</h2>
-            <span className="demo-tag">dados sintéticos</span>
+            <span className="demo-tag">Ambiente simulado</span>
           </div>
           <p className="meta">Cenário guiado e isolado da operação real, sem usar contatos pessoais.</p>
         </div>
       </div>
 
-      {estado === 'verificando' && <p className="meta mesa-carga" role="status"><span className="cmd-spinner" aria-hidden="true" /> Verificando cenário da demonstração…</p>}
+      {estado === 'verificando' && (
+        <SkeletonLinhas linhas={3} rotulo="Verificando cenário da demonstração…" />
+      )}
       {estado === 'sem_cenario' && (
-        <div className="demo-rodape-inicio">
-          <button type="button" className="botao-sutil" disabled={ocupado !== null} onClick={() => void iniciar()}>
-            {ocupado === 'iniciar' ? 'Preparando…' : 'Experimentar a demonstração'}
-          </button>
+        <div className="demo-inicio">
+          <ol className="demo-previa" aria-label="Roteiro da demonstração">
+            {PREVIA_ROTEIRO.map((titulo, i) => (
+              <li key={titulo}>
+                <span className="demo-previa-n num" aria-hidden="true">{i + 1}</span>
+                <span>{titulo}</span>
+              </li>
+            ))}
+          </ol>
+          <div className="demo-rodape-inicio">
+            <button type="button" className="botao mesa-cta-primario" disabled={ocupado !== null} onClick={() => void iniciar()}>
+              {ocupado === 'iniciar' ? 'Preparando…' : 'Iniciar demonstração'}
+            </button>
+          </div>
         </div>
       )}
       {estado === 'erro' && (
@@ -151,19 +175,26 @@ export function DemoInterativa({
       )}
       {estado === 'ok' && cenario && (
         <div className="demo-corpo">
-          <details className="demo-tecnicas">
-            <summary>Detalhes técnicos</summary>
-            <dl className="op-fatos demo-fatos">
-              <div><dt>Namespace isolado</dt><dd><code>{sessao?.namespace ?? String(estadoInterno?.['namespace'] ?? cenario.estado.namespace ?? 'informado na sessão')}</code></dd></div>
-              {typeof estadoInterno?.['pedidoId'] === 'string' && <div><dt>Pedido sintético</dt><dd><code>{String(estadoInterno['pedidoId'])}</code></dd></div>}
-              {quota && <div><dt>Quota</dt><dd>{quota}</dd></div>}
-            </dl>
-          </details>
+          <div className="demo-progresso">
+            <div className="demo-progresso-cab">
+              <span className="meta num">Etapa {etapaEmCurso} de {totalEtapas}</span>
+              <span className="meta num">{pctProgresso}%</span>
+            </div>
+            <div className="demo-progresso-trilho" aria-hidden="true">
+              <span className="demo-progresso-barra" style={{ width: `${pctProgresso}%` }} />
+            </div>
+          </div>
           <div className="demo-proxima">
             <strong>{rotuloProximaAcao(cenario.proximaAcao)}</strong>
             <div className="demo-acoes">
-              {cenario.proximaAcao && <button type="button" className="botao" disabled={ocupado !== null} onClick={() => void avancar()}>{ocupado === 'avancar' ? `${rotuloProximaAcao(cenario.proximaAcao)}…` : rotuloProximaAcao(cenario.proximaAcao)}</button>}
-              <button type="button" className="botao-sutil" disabled={ocupado !== null} onClick={() => void resetar()}>{ocupado === 'resetar' ? 'Reiniciando…' : 'Reiniciar demonstração'}</button>
+              {cenario.proximaAcao && (
+                <button type="button" className="botao mesa-cta-primario" disabled={ocupado !== null} onClick={() => void avancar()}>
+                  {ocupado === 'avancar' ? `${rotuloProximaAcao(cenario.proximaAcao)}…` : rotuloProximaAcao(cenario.proximaAcao)}
+                </button>
+              )}
+              <button type="button" className="botao-sutil" disabled={ocupado !== null} onClick={() => void resetar()}>
+                {ocupado === 'resetar' ? 'Reiniciando…' : 'Reiniciar demonstração'}
+              </button>
             </div>
           </div>
           <ol className="demo-passos demo-trilha" aria-label="Etapas da demonstração">
@@ -200,6 +231,14 @@ export function DemoInterativa({
               </div>
             </section>
           )}
+          <details className="demo-tecnicas">
+            <summary>Detalhes técnicos</summary>
+            <dl className="op-fatos demo-fatos">
+              <div><dt>Namespace isolado</dt><dd><code>{sessao?.namespace ?? String(estadoInterno?.['namespace'] ?? cenario.estado.namespace ?? 'informado na sessão')}</code></dd></div>
+              {typeof estadoInterno?.['pedidoId'] === 'string' && <div><dt>Pedido sintético</dt><dd><code>{String(estadoInterno['pedidoId'])}</code></dd></div>}
+              {quota && <div><dt>Quota</dt><dd>{quota}</dd></div>}
+            </dl>
+          </details>
         </div>
       )}
     </section>

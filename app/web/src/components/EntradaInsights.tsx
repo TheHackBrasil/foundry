@@ -28,6 +28,7 @@ import { StoryOverlay, type SlideHistoria } from './StoryOverlay.tsx';
 import { DemoInterativa } from './DemoInterativa.tsx';
 import { PrimeiroUso } from './PrimeiroUso.tsx';
 import { ResultadosAuditaveis } from './ResultadosAuditaveis.tsx';
+import { SkeletonFila, SkeletonLinhas, SkeletonListaPedidos } from './Skeleton.tsx';
 import '../insights.css';
 
 export interface EntradaInsightsProps {
@@ -229,11 +230,7 @@ function FilaTrabalhoSecao({
         </p>
       ))}
       {carregando && (
-        <div className="mesa-fila-estado">
-          <p className="meta mesa-carga" role="status">
-            <span className="cmd-spinner" aria-hidden="true" /> Montando a fila de trabalho…
-          </p>
-        </div>
+        <SkeletonFila itens={4} rotulo="Montando a fila de trabalho…" />
       )}
       {!carregando && itens.length === 0 && (
         <div className="mesa-fila-estado">
@@ -302,9 +299,7 @@ function SecaoMesa({
         </p>
       ))}
       {carregando && (
-        <p className="meta mesa-carga" role="status">
-          <span className="cmd-spinner" aria-hidden="true" /> {carregandoNota}
-        </p>
+        <SkeletonLinhas linhas={3} rotulo={carregandoNota} />
       )}
       {!carregando && itens.length === 0 && <p className="meta">{vazio}</p>}
       {itens.length > 0 && (
@@ -651,9 +646,7 @@ export function EntradaInsights({
               Nenhum pedido ainda. Envie uma NF-e, CT-e, planilha ou e-mail para comparar fontes e gerar tarefas.
             </p>
           ) : pedidos.length === 0 ? (
-            <p className="meta mesa-carga mesa-pedidos-vazio" role="status">
-              <span className="cmd-spinner" aria-hidden="true" /> Carregando pedidos…
-            </p>
+            <SkeletonListaPedidos itens={4} rotulo="Carregando pedidos…" />
           ) : (
             <>
               <ul className="vazio-pedidos">

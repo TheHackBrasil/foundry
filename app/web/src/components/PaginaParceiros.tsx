@@ -21,6 +21,7 @@ import {
   type TransportadoraComContatos,
   type ViagemComCargas,
 } from '../valor/api.ts';
+import { SkeletonFila } from './Skeleton.tsx';
 import '../insights.css';
 
 const mensagemDe = (e: unknown): string => (e instanceof Error ? e.message : 'Erro inesperado.');
@@ -181,7 +182,7 @@ export function PaginaParceiros({
           </div>
 
           {transportadoras.estado === 'carregando' && (
-            <p className="meta mesa-carga"><span className="cmd-spinner" aria-hidden="true" /> Carregando transportadoras…</p>
+            <SkeletonFila itens={3} rotulo="Carregando transportadoras…" />
           )}
           {transportadoras.estado === 'erro' && (
             <p className="parceiros-erro" role="alert">Não foi possível ler transportadoras. {transportadoras.mensagem}</p>
@@ -276,7 +277,9 @@ export function PaginaParceiros({
             <button type="submit" className="botao-sutil">Cadastrar viagem</button>
           </form>
 
-          {vs.length === 0 ? (
+          {viagens.estado === 'carregando' ? (
+            <SkeletonFila itens={2} rotulo="Carregando viagens…" />
+          ) : vs.length === 0 ? (
             <p className="meta parceiros-vazio">Nenhuma viagem cadastrada.</p>
           ) : (
             <ul className="parceiros-lista">
@@ -365,6 +368,9 @@ export function PaginaParceiros({
           <h2 id="compromissos-t">Compromissos de retorno</h2>
           {compromissos.estado === 'ok' && <span className="meta num">{cs.length}</span>}
         </div>
+        {compromissos.estado === 'carregando' && (
+          <SkeletonFila itens={2} rotulo="Carregando compromissos…" />
+        )}
         {compromissos.estado === 'erro' && (
           <p className="parceiros-erro" role="alert">Não foi possível ler compromissos. {compromissos.mensagem}</p>
         )}

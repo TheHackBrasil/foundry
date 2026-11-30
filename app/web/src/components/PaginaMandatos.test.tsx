@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { montarResolucaoNomes, type MandatoDetalhe } from '../mandatoAutonomia.ts';
 import type { CasoLista } from '../operacao/dominio.ts';
-import { DetalheMandato } from './PaginaMandatos.tsx';
+import { DetalheMandato, PaginaMandatos, PainelAcompanhamentoVazio } from './PaginaMandatos.tsx';
 
 const detalheBase = (estado: string): MandatoDetalhe =>
   ({
@@ -218,5 +218,26 @@ describe('DetalheMandato', () => {
     const html = renderDetalhe('ativo', 'pausar');
     expect(html).toContain('aria-busy="true"');
     expect(html).toContain('Pausando…');
+  });
+});
+
+describe('PaginaMandatos orientada a acompanhamento', () => {
+  it('estado vazio direciona para o Assistente IA sem formulário manual aberto', () => {
+    const html = renderToStaticMarkup(createElement(PainelAcompanhamentoVazio));
+    expect(html).toContain('Nenhum mandato em acompanhamento');
+    expect(html).toContain('Propor mandato com a IA');
+    expect(html).toContain('href="#/ia"');
+    expect(html).toContain('IA monta a proposta');
+    expect(html).toContain('Você aprova ou recusa na conversa');
+    expect(html).toContain('Acompanhamento e recibos aqui');
+    expect(html).not.toContain('<form');
+  });
+
+  it('mantém proposta manual recolhida por padrão e mostra skeleton na carga inicial', () => {
+    const html = renderToStaticMarkup(createElement(PaginaMandatos));
+    expect(html).toContain('Carregando mandatos…');
+    expect(html).toContain('Proposta manual (modo avançado)');
+    expect(html).toMatch(/<details class="mand-cartao mand-recolhivel mand-avancado">(?!\s*open)/);
+    expect(html).not.toMatch(/<details[^>]*mand-avancado[^>]*open/);
   });
 });

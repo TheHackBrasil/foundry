@@ -3,6 +3,7 @@ import type { ResultadoMetricasOperacionais } from '../../../shared/metricas-ope
 import { formatarMomentoCompleto } from '../format.ts';
 import { obterMetricasOperacionais } from '../valor/api.ts';
 import { proporComposicaoVisivel, rotaDrilldownCanonico, rotuloOrigem } from '../valor/metricas.ts';
+import { SkeletonLinhas } from './Skeleton.tsx';
 
 const mensagemDe = (e: unknown): string => (e instanceof Error ? e.message : 'Erro inesperado.');
 
@@ -49,7 +50,7 @@ export function ResultadosAuditaveis() {
           incluir demonstração sintética separadamente
         </label>
       </div>
-      {estado === 'carregando' && <p className="meta mesa-carga" role="status"><span className="cmd-spinner" aria-hidden="true" /> Calculando resultados…</p>}
+      {estado === 'carregando' && <SkeletonLinhas linhas={3} rotulo="Calculando resultados…" />}
       {estado === 'erro' && <p className="op-erro" role="alert">Não foi possível ler resultados auditáveis. {erro}</p>}
       {estado === 'ok' && resultado && (
         <>
