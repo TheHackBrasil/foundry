@@ -111,43 +111,55 @@ export function ItemMesaLinha({ item }: { item: ItemMesa }) {
 // da posição é texto visível, não tooltip (RF3).
 export function ItemTrabalhoLinha({ item, agoraIso }: { item: ItemTrabalho; agoraIso: string }) {
   const rotuloOrigem = item.proveniencia === 'demonstracao'
-    ? 'demonstração sintética · somente leitura'
+    ? 'demonstração'
     : item.proveniencia === 'seed'
-      ? 'exemplo público · somente leitura'
+      ? 'exemplo'
       : item.exemplo
-        ? 'exemplo da demonstração'
+        ? 'exemplo'
         : null;
   return (
     <li>
       <a className="fila-item" href={item.cta.href} data-nivel={item.nivel}>
-        <span className="fila-item-topo">
-          <span className="fila-item-titulo">{item.titulo}</span>
-          {rotuloOrigem && <span className="pilula-sutil">{rotuloOrigem}</span>}
-        </span>
-        {item.empresa && <span className="fila-item-empresa">{item.empresa}</span>}
-        <span className="fila-item-detalhe meta">{item.detalhe}</span>
-        <span className="fila-item-fatos">
-          {item.prazo ? (
-            <time
-              className="fila-item-prazo"
-              data-vencido={item.prazo.vencido ? 'true' : undefined}
-              data-proximo={!item.prazo.vencido && item.prazo.proximo ? 'true' : undefined}
-              dateTime={item.prazo.em}
-            >
-              {item.prazo.rotulo} {formatarMomento(item.prazo.em)}
-              {item.prazo.vencido && ` (${atrasoTexto(item.prazo.em, agoraIso)})`}
-            </time>
-          ) : (
-            <span className="fila-item-prazo meta">Prazo não informado</span>
+        <div className="fila-item-principal">
+          <span className="fila-item-topo">
+            <span className="fila-item-indicador" aria-hidden="true" />
+            <span className="fila-item-titulo">{item.titulo}</span>
+            {rotuloOrigem && <span className="fila-item-tag">{rotuloOrigem}</span>}
+          </span>
+          {(item.empresa || item.detalhe) && (
+            <span className="fila-item-detalhe meta">
+              {item.empresa && <strong className="fila-item-empresa">{item.empresa}</strong>}
+              {item.empresa && item.detalhe ? ' · ' : null}
+              {item.detalhe}
+            </span>
           )}
-          {item.responsavel && <span className="meta">Com {item.responsavel}</span>}
-        </span>
-        <span className="fila-item-motivo">{item.motivoPrioridade}</span>
-        {item.ultimaAcao && <span className="meta fila-item-ultima">{item.ultimaAcao}</span>}
-        <span className="fila-item-cta">
-          {item.cta.rotulo}
-          <IconeSeta />
-        </span>
+          <span className="fila-item-motivo">
+            {item.motivoPrioridade}
+            {item.ultimaAcao ? ` · ${item.ultimaAcao}` : ''}
+          </span>
+        </div>
+        <div className="fila-item-lateral">
+          <span className="fila-item-fatos">
+            {item.prazo ? (
+              <time
+                className="fila-item-prazo num"
+                data-vencido={item.prazo.vencido ? 'true' : undefined}
+                data-proximo={!item.prazo.vencido && item.prazo.proximo ? 'true' : undefined}
+                dateTime={item.prazo.em}
+              >
+                {item.prazo.rotulo} {formatarMomento(item.prazo.em)}
+                {item.prazo.vencido && ` (${atrasoTexto(item.prazo.em, agoraIso)})`}
+              </time>
+            ) : (
+              <span className="fila-item-prazo meta">Sem prazo</span>
+            )}
+            {item.responsavel && <span className="meta">Com {item.responsavel}</span>}
+          </span>
+          <span className="fila-item-cta">
+            {item.cta.rotulo}
+            <IconeSeta />
+          </span>
+        </div>
       </a>
     </li>
   );
@@ -217,18 +229,29 @@ function FilaTrabalhoSecao({
         </p>
       ))}
       {carregando && (
-        <p className="meta mesa-carga" role="status">
-          <span className="cmd-spinner" aria-hidden="true" /> Montando a fila de trabalho…
-        </p>
+        <div className="mesa-fila-estado">
+          <p className="meta mesa-carga" role="status">
+            <span className="cmd-spinner" aria-hidden="true" /> Montando a fila de trabalho…
+          </p>
+        </div>
       )}
       {!carregando && itens.length === 0 && (
-        <p className="meta">
-          {aguardando
-            ? 'Carregando a fila de pedidos…'
-            : fontesMesa.filaServidor.estado === 'erro' || (!usandoServidor && fontesApoio.some((f) => fontesMesa[f].estado === 'erro'))
-              ? 'Parte da fila não pôde ser lida. O que aparece acima é só o que falhou; tente atualizar.'
-              : 'Nada esperando decisão ou ação. Quando uma divergência, revisão ou retorno vencido aparecer, entra aqui.'}
-        </p>
+        <div className="mesa-fila-estado">
+          <p className="mesa-fila-vazio-titulo">
+            {aguardando
+              ? 'Carregando a fila de pedidos…'
+              : fontesMesa.filaServidor.estado === 'erro' || (!usandoServidor && fontesApoio.some((f) => fontesMesa[f].estado === 'erro'))
+                ? 'Parte da fila não pôde ser lida'
+                : 'Fila em dia'}
+          </p>
+          <p className="meta">
+            {aguardando
+              ? 'Lendo divergências, revisões e retornos ativos.'
+              : fontesMesa.filaServidor.estado === 'erro' || (!usandoServidor && fontesApoio.some((f) => fontesMesa[f].estado === 'erro'))
+                ? 'O que aparece acima é só o que falhou; tente atualizar.'
+                : 'Nada esperando decisão ou ação. Quando uma divergência, revisão ou retorno vencido aparecer, entra aqui.'}
+          </p>
+        </div>
       )}
       {itens.length > 0 && (
         <ol className="fila-itens">
@@ -536,26 +559,25 @@ export function EntradaInsights({
         <div className="mesa-cab-texto">
           <h1 id="mesa-t">Fila de trabalho</h1>
           <p className="meta">
-            O que precisa de decisão ou ação, em ordem de prioridade. Prazo vencido e decisão
-            humana vêm primeiro; o motivo de cada posição aparece no item.
+            Decisões e ações por prioridade — prazo vencido e aprovação humana primeiro.
           </p>
         </div>
         <div className="mesa-acoes">
-          <button type="button" className="botao" onClick={aoEnviarDocumento}>
+          <button type="button" className="botao mesa-btn-primario" onClick={aoEnviarDocumento}>
             <IconeMais />
             <span>Enviar documento</span>
           </button>
           {/* RF3: a autorização por mandato é parte do percurso principal,
               não um recurso escondido — link direto no cabeçalho da mesa. */}
-          <a className="botao-sutil" href="#/mandatos">
+          <a className="botao-sutil mesa-link-acao" href="#/mandatos">
             Mandatos
           </a>
-          <button type="button" className="botao-sutil" disabled={recarregando} onClick={recarregarManual}>
+          <button type="button" className="mesa-btn-discreto" disabled={recarregando} onClick={recarregarManual}>
             {recarregando ? 'Atualizando…' : 'Atualizar'}
           </button>
           {/* Reabertura manual da apresentação de insights: sequência sob
               demanda, nunca auto-aberta (spec 0033). */}
-          <button type="button" className="botao-sutil" onClick={abrirApresentacao}>
+          <button type="button" className="mesa-btn-discreto" onClick={abrirApresentacao}>
             Ver a apresentação
           </button>
         </div>
@@ -565,98 +587,125 @@ export function EntradaInsights({
         <AvisoConfiguracao key={`${aviso.titulo}-${aviso.cta.href}`} aviso={aviso} />
       ))}
 
-      <FilaTrabalhoSecao
-        itens={filaVisivel}
-        fontesMesa={fontes}
-        aguardando={aguardando}
-        agoraIso={new Date().toISOString()}
-        usandoServidor={usandoServidor}
-      />
-
-      <div className="mesa-secundarias">
-        <details className="mesa-sec-recolhivel">
-          <summary>
-            <span>Em acompanhamento</span>
-            <span className="meta mesa-sec-nota">o operador e as transportadoras trabalhando</span>
-          </summary>
-          <SecaoMesa
-            titulo="Em acompanhamento"
-            ocultarTitulo
-            itens={trabalho.acompanhamentos}
-            fontes={['cobrancas', 'compromissos', 'planos']}
+      <div className="mesa-principal">
+        <div className="mesa-coluna-fila">
+          <FilaTrabalhoSecao
+            itens={filaVisivel}
             fontesMesa={fontes}
-            vazio="Nenhum contato, cobrança ou retorno prometido em curso. Quando o operador trabalhar ou a transportadora prometer retorno, aparece aqui."
-            carregandoNota="Lendo o que está em curso…"
+            aguardando={aguardando}
+            agoraIso={new Date().toISOString()}
+            usandoServidor={usandoServidor}
           />
-        </details>
-        <details className="mesa-sec-recolhivel">
-          <summary>
-            <span>Mudanças nas últimas 24 horas</span>
-            <span className="meta mesa-sec-nota">histórico, não pede ação</span>
-          </summary>
-          <SecaoMesa
-            titulo="Mudanças nas últimas 24 horas"
-            ocultarTitulo
-            itens={mudancas}
-            fontes={['casos', 'cobrancas']}
-            fontesMesa={fontes}
-            vazio="Nenhuma mudança nas últimas 24 horas."
-            carregandoNota="Lendo as mudanças recentes…"
-          />
-        </details>
-      </div>
 
-      <section className="mesa-pedidos" aria-labelledby="mesa-pedidos-t">
-        <h2 className="mesa-sec-t" id="mesa-pedidos-t">
-          Pedidos
-        </h2>
-        {vazio ? (
-          <p className="meta">
-            Nenhum pedido ainda. Envie uma NF-e, CT-e, planilha ou e-mail: o Forseti compara o que
-            cada fonte declara, aponta divergências e gera tarefas por setor.
-          </p>
-        ) : pedidos.length === 0 ? (
-          <p className="meta mesa-carga" role="status">
-            <span className="cmd-spinner" aria-hidden="true" /> Carregando pedidos…
-          </p>
-        ) : (
-          <>
-            <ul className="vazio-pedidos">
-              {pedidos.slice(0, 8).map((p) => {
-                const emitente = p.emitente?.trim() || chaveCurta(p.pedidoId);
-                const divs = p.divergencias ?? 0;
-                const selo =
-                  p.status === 'cancelada'
-                    ? 'Cancelada'
-                    : (p.atrasoDias ?? 0) > 0
-                      ? `+${p.atrasoDias}d de atraso`
-                      : divs > 0
-                        ? `${divs} ${divs === 1 ? 'desvio' : 'desvios'}`
-                        : 'Consistente';
-                return (
-                  <li key={p.pedidoId}>
-                    <a href={`#/pedido/${encodeURIComponent(p.pedidoId)}`} className="vazio-pedido">
-                      <span className="vazio-pedido-nome">{emitente}</span>
-                      <span className="vazio-pedido-meta num">
-                        {selo} · …{p.pedidoId.slice(-6)}
-                      </span>
-                    </a>
-                  </li>
-                );
-              })}
-            </ul>
-            {pedidos.length > 8 && (
-              <p className="dica vazio-pedidos-extra">Mais {pedidos.length - 8} pedidos na lista lateral.</p>
+          <div className="mesa-secundarias">
+            <details className="mesa-sec-recolhivel">
+              <summary>
+                <span>Em acompanhamento</span>
+                {trabalho.acompanhamentos.length > 0 && (
+                  <span className="mesa-sec-cont num">{trabalho.acompanhamentos.length}</span>
+                )}
+                <span className="meta mesa-sec-nota">operador e transportadoras em curso</span>
+              </summary>
+              <SecaoMesa
+                titulo="Em acompanhamento"
+                ocultarTitulo
+                itens={trabalho.acompanhamentos}
+                fontes={['cobrancas', 'compromissos', 'planos']}
+                fontesMesa={fontes}
+                vazio="Nenhum contato, cobrança ou retorno prometido em curso."
+                carregandoNota="Lendo o que está em curso…"
+              />
+            </details>
+            <details className="mesa-sec-recolhivel">
+              <summary>
+                <span>Mudanças nas últimas 24 horas</span>
+                {mudancas.length > 0 && <span className="mesa-sec-cont num">{mudancas.length}</span>}
+                <span className="meta mesa-sec-nota">histórico recente</span>
+              </summary>
+              <SecaoMesa
+                titulo="Mudanças nas últimas 24 horas"
+                ocultarTitulo
+                itens={mudancas}
+                fontes={['casos', 'cobrancas']}
+                fontesMesa={fontes}
+                vazio="Nenhuma mudança nas últimas 24 horas."
+                carregandoNota="Lendo as mudanças recentes…"
+              />
+            </details>
+          </div>
+        </div>
+
+        <section className="mesa-pedidos" aria-labelledby="mesa-pedidos-t">
+          <div className="mesa-pedidos-cab">
+            <h2 className="mesa-sec-t" id="mesa-pedidos-t">
+              Pedidos
+            </h2>
+            {pedidos.length > 0 && (
+              <a className="mesa-pedidos-todos" href="#/pedidos">
+                Ver todos ({pedidos.length})
+              </a>
             )}
-          </>
-        )}
-      </section>
+          </div>
+          {vazio ? (
+            <p className="meta mesa-pedidos-vazio">
+              Nenhum pedido ainda. Envie uma NF-e, CT-e, planilha ou e-mail para comparar fontes e gerar tarefas.
+            </p>
+          ) : pedidos.length === 0 ? (
+            <p className="meta mesa-carga mesa-pedidos-vazio" role="status">
+              <span className="cmd-spinner" aria-hidden="true" /> Carregando pedidos…
+            </p>
+          ) : (
+            <>
+              <ul className="vazio-pedidos">
+                {pedidos.slice(0, 8).map((p) => {
+                  const emitente = p.emitente?.trim() || chaveCurta(p.pedidoId);
+                  const divs = p.divergencias ?? 0;
+                  const estadoSelo =
+                    p.status === 'cancelada'
+                      ? 'erro'
+                      : (p.atrasoDias ?? 0) > 0 || divs > 0
+                        ? 'divergente'
+                        : 'ok';
+                  const selo =
+                    p.status === 'cancelada'
+                      ? 'Cancelada'
+                      : (p.atrasoDias ?? 0) > 0
+                        ? `+${p.atrasoDias}d de atraso`
+                        : divs > 0
+                          ? `${divs} ${divs === 1 ? 'desvio' : 'desvios'}`
+                          : 'Consistente';
+                  return (
+                    <li key={p.pedidoId}>
+                      <a href={`#/pedido/${encodeURIComponent(p.pedidoId)}`} className="vazio-pedido">
+                        <span className="vazio-pedido-info">
+                          <span className="vazio-pedido-nome">{emitente}</span>
+                          <span className="vazio-pedido-chave mono num">…{p.pedidoId.slice(-6)}</span>
+                        </span>
+                        <span className="vazio-pedido-selo num" data-tom={estadoSelo}>
+                          {selo}
+                        </span>
+                      </a>
+                    </li>
+                  );
+                })}
+              </ul>
+              {pedidos.length > 8 && (
+                <p className="dica vazio-pedidos-extra">Mais {pedidos.length - 8} pedidos em Pedidos.</p>
+              )}
+            </>
+          )}
+        </section>
+      </div>
 
       {/* Onboarding, demonstração e auditáveis ficam abaixo das superfícies
           operacionais: quem já tem operação real não é recebido por demo. */}
-      <PrimeiroUso pedidos={pedidos} casos={casos} revisao={revisao} aoEnviarDocumento={aoEnviarDocumento} />
-      <DemoInterativa aoAnunciar={aoAnunciar} aoDadosAlterados={dadosDemoAlterados} />
-      <ResultadosAuditaveis />
+      <div className="mesa-apoio">
+        <div className="mesa-apoio-grade">
+          <PrimeiroUso pedidos={pedidos} casos={casos} revisao={revisao} aoEnviarDocumento={aoEnviarDocumento} />
+          <DemoInterativa aoAnunciar={aoAnunciar} aoDadosAlterados={dadosDemoAlterados} />
+        </div>
+        <ResultadosAuditaveis />
+      </div>
 
       <StoryOverlay
         key={apresentacaoSessao}
