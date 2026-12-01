@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ItemRevisao } from '../../../shared/model.ts';
 import type { PedidoResumo } from '../api.ts';
 import type { CasoLista } from '../operacao/dominio.ts';
@@ -43,10 +43,6 @@ export function PrimeiroUso({
   const feitos = passos.filter((p) => p.feito).length;
   const proximo = passos.find((p) => !p.feito) ?? null;
   const [etapasAbertas, setEtapasAbertas] = useState(false);
-  const sinteticosNaSessao = useMemo(
-    () => pedidos.filter((p) => p.daSessao === true && p.proveniencia === 'demonstracao').length,
-    [pedidos],
-  );
 
   const pctFeitos = Math.round((feitos / passos.length) * 100);
 
@@ -54,9 +50,9 @@ export function PrimeiroUso({
     <section className="primeiro-uso" aria-labelledby="primeiro-uso-t" data-tour="primeiro-uso">
       <div className="primeiro-uso-cab">
         <div className="primeiro-uso-cab-esq">
-          <h2 id="primeiro-uso-t">Primeiro uso real</h2>
+          <h2 id="primeiro-uso-t">Começar com dados reais</h2>
           <span className="primeiro-uso-cont meta num">
-            {feitos} de {passos.length}
+            {feitos}/{passos.length}
           </span>
         </div>
         <button
@@ -74,12 +70,6 @@ export function PrimeiroUso({
         <span className="primeiro-uso-barra" style={{ width: `${pctFeitos}%` }} />
       </div>
 
-      <p className="meta">
-        A demonstração não conta como operação real.
-        {sinteticosNaSessao > 0
-          ? ` ${sinteticosNaSessao} ${sinteticosNaSessao === 1 ? 'pedido sintético marcado' : 'pedidos sintéticos marcados'} como demonstração.`
-          : ''}
-      </p>
 
       {proximo ? (
         <div className="primeiro-uso-proximo">

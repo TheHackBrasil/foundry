@@ -27,7 +27,8 @@ estado efemero da execucao fica em `app/harness/demo-mandatos/.local/`
 A partir da raiz do worktree:
 
 ```bash
-node scripts/demo-mandatos/iniciar.mjs    # sobe postgres + app (idempotente)
+node scripts/demo-mandatos/iniciar.mjs    # sobe postgres + app em modo interativo (24h)
+node scripts/demo-mandatos/iniciar.mjs --ensaio # sobe com a janela acelerada do harness
 node scripts/demo-mandatos/preparar.mjs   # sessao demo, ingest, contatos, casos
 node scripts/demo-mandatos/ensaio.mjs     # percurso completo, grava evidencia
 node scripts/demo-mandatos/saude.mjs      # leitura honesta do estado
@@ -35,7 +36,7 @@ node scripts/demo-mandatos/resetar.mjs    # geracao seguinte (append-only)
 node scripts/demo-mandatos/parar.mjs      # derruba so o que iniciar subiu
 ```
 
-Fluxo tipico: `iniciar`, `preparar`, `ensaio`, `saude` e `parar` ao fim.
+Fluxo tipico do harness: `iniciar --ensaio`, `preparar`, `ensaio`, `saude` e `parar` ao fim. Se o app já estiver no modo interativo, `preparar` reinicia só o processo do app em modo de ensaio e preserva o postgres dedicado.
 `resetar` cria a geracao `g<N+1>` do mesmo namespace demo e refaz a fixture
 nela; a geracao anterior segue no banco como substituida.
 

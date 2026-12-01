@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ProjecaoPedido } from '../../../../shared/model.ts';
+import type { CasoLista } from '../../operacao/dominio.ts';
 import { proximaAcaoPedido } from './acaoCaso.ts';
 
 function projecao(parcial: Partial<ProjecaoPedido>): ProjecaoPedido {
@@ -69,5 +70,21 @@ describe('próxima ação da área persistente do caso', () => {
     const estavel = proximaAcaoPedido(projecao({}));
     expect(estavel.tipo).toBe('estavel');
     expect(estavel.alvo).toBeNull();
+  });
+
+  it('mostra caso operacional aberto em vez de declarar estabilidade', () => {
+    const caso = {
+      id: 'p1:9',
+      pedidoId: 'p1',
+      status: 'aberto',
+      origem: 'pendencia',
+      pendencia: { motivo: 'sem_atualizacao' },
+      abertoEm: '2026-01-20T10:00:00Z',
+    } as CasoLista;
+    const r = proximaAcaoPedido(projecao({}), [caso]);
+    expect(r.tipo).toBe('caso_aberto');
+    expect(r.rotuloAcao).toBe('Acompanhar caso em aberto');
+    expect(r.href).toBe('#/casos/caso/p1%3A9');
+    expect(r.titulo).toContain('sem atualização');
   });
 });

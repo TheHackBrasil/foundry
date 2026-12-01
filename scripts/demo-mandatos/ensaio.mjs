@@ -135,7 +135,7 @@ if (pidAntes !== null && pidEhDoServidorDestaFrente(pidAntes)) {
     await dormir(1_000);
   }
   checar(!processoVivo(pidAntes), `servidor nao encerrou (pid ${pidAntes})`);
-  const sub = spawnSync(process.execPath, [join(RAIZ, 'scripts', 'demo-mandatos', 'iniciar.mjs')], { encoding: 'utf8', timeout: 120_000 });
+  const sub = spawnSync(process.execPath, [join(RAIZ, 'scripts', 'demo-mandatos', 'iniciar.mjs'), '--ensaio'], { encoding: 'utf8', timeout: 120_000 });
   checar(sub.status === 0, `iniciar apos restart falhou: ${(sub.stderr || sub.stdout || '').split('\n').slice(-6).join(' | ')}`);
   const envNovo = lerEnvLocal();
   if (envNovo?.PORT) base = baseUrl(envNovo);

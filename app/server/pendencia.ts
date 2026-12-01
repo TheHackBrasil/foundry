@@ -48,6 +48,15 @@ interface PendenciaDetectada {
 
 const TIPOS_DOC = new Set<string>(TIPOS_DOCUMENTO);
 
+function detalheSemAtualizacao(limiteHoras: number): string {
+  if (limiteHoras < 1) {
+    const minutos = limiteHoras * 60;
+    const rotulo = minutos < 1 ? '< 1 min' : `${Math.round(minutos)} min`;
+    return `pedido sem evento novo ha ${rotulo} (janela acelerada)`;
+  }
+  return `pedido sem evento novo ha mais de ${limiteHoras}h`;
+}
+
 // Spec 0017, RF6: atualizacao do pedido e so documento recebido. Evento
 // derivado (mandato, notificacao, caso_*, pendencia_aberta) e evento do
 // operador nao renovam a ultima atualizacao.
@@ -87,7 +96,7 @@ export function detectarPendencias(
   if (!encerrado && idade(ultimo)) {
     out.push({
       motivo: 'sem_atualizacao',
-      detalhe: `pedido sem evento novo ha mais de ${limiteHoras}h`,
+      detalhe: detalheSemAtualizacao(limiteHoras),
     });
   }
   if (tipos.has('cte') && !tipos.has('nfe') && idade(primeiro)) {

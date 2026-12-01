@@ -216,11 +216,11 @@ main[data-rota='assistente'] {
   max-width: min(22rem, 100%);
   padding: 0.25rem 0.75rem 0.25rem 0.8125rem;
   border: 1px solid color-mix(in srgb, var(--border-strong) 42%, var(--border));
-  border-radius: var(--ia-r-pill);
-  background: color-mix(in srgb, var(--surface) 84%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--surface) 96%, transparent);
   color: var(--text);
   font: 550 0.84375rem/1.3 var(--font-ui);
-  box-shadow: var(--ia-bevel-cetim), var(--ia-sombra-base);
+  box-shadow: none;
   cursor: pointer;
   transition:
     background-color 160ms ease,
@@ -254,18 +254,6 @@ main[data-rota='assistente'] {
   outline-offset: 2px;
 }
 
-.ia-pedido-ponto {
-  width: 0.4375rem;
-  height: 0.4375rem;
-  border-radius: var(--ia-r-pill);
-  flex: none;
-  background: var(--ok);
-}
-
-.ia-pedido-ponto[data-status='divergente'] {
-  background: var(--change);
-}
-
 .ia-pedido-texto {
   display: inline-flex;
   align-items: baseline;
@@ -290,6 +278,13 @@ main[data-rota='assistente'] {
 .ia-pedido-cod {
   flex: none;
   font-size: 0.8125rem;
+  color: var(--text2);
+}
+
+.ia-pedido-pendente {
+  flex: none;
+  font-size: 0.75rem;
+  font-weight: 500;
   color: var(--text2);
 }
 
@@ -540,11 +535,11 @@ main[data-rota='assistente'] {
   min-height: 2.25rem;
   padding: 0 0.875rem;
   border: 1px solid color-mix(in srgb, var(--border-strong) 40%, var(--border));
-  border-radius: var(--ia-r-pill);
-  background: color-mix(in srgb, var(--surface) 84%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
   color: var(--text);
   font: 600 0.84375rem/1.3 var(--font-ui);
-  box-shadow: var(--ia-bevel-cetim), var(--ia-sombra-base);
+  box-shadow: none;
   cursor: pointer;
   text-decoration: none;
   white-space: nowrap;
@@ -614,7 +609,7 @@ main[data-rota='assistente'] {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  padding: 1.25rem 1.5rem 2.25rem;
+  padding: 1.25rem 1.5rem 7.5rem;
 }
 
 .ia-estudio[data-modo='santuario'] .ia-conversa {
@@ -653,21 +648,13 @@ main[data-rota='assistente'] {
   gap: 0.4375rem;
   padding: 0.25rem 0.75rem;
   border: 1px solid color-mix(in srgb, var(--change) 34%, var(--border));
-  border-radius: var(--ia-r-pill);
+  border-radius: 8px;
   background: color-mix(in srgb, var(--surface) 88%, transparent);
   color: var(--change);
   font-size: 0.8125rem;
   font-weight: 600;
   line-height: 1.3;
   animation: ia-aparecer-suave 220ms var(--ia-ease-enter) backwards;
-}
-
-.ia-status-ponto {
-  width: 0.4375rem;
-  height: 0.4375rem;
-  border-radius: var(--ia-r-pill);
-  background: var(--change);
-  animation: ia-pulso-status 1.4s ease-in-out infinite;
 }
 
 .ia-santuario-titulo {
@@ -2535,7 +2522,6 @@ main[data-rota='assistente'] {
   .ia-parte-item::before {
     transition: none;
   }
-  .ia-status-ponto,
   .ia-orbita > span {
     animation: none;
     opacity: 0.85;
@@ -3085,4 +3071,92 @@ main[data-rota='assistente'] {
     width: 100%;
     min-height: 2.75rem;
   }
+}
+
+/* Wizard de mandato: uma decisão por etapa e prévia editorial limpa. */
+.ia-mandato-card {
+  max-width: 44rem;
+  margin-inline: auto;
+  border-radius: 12px;
+  box-shadow: none;
+}
+.ia-mandato-wizard,
+.ia-mandato-etapa { display: grid; gap: 1rem; }
+.ia-mandato-etapas {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-bottom: 0.625rem;
+  border-bottom: 1px solid var(--hairline);
+  color: var(--text2);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.ia-mandato-alvos-edicao { display: grid; gap: 0.625rem; }
+.ia-mandato-alvo-edit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(13rem, 0.85fr);
+  gap: 0.75rem;
+  align-items: end;
+  padding: 0.75rem;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--surface2) 42%, transparent);
+}
+.ia-mandato-alvo-resumo { display: grid; gap: 0.25rem; min-width: 0; }
+.ia-mandato-chips { display: flex; flex-wrap: wrap; gap: 0.375rem; }
+.ia-mandato-chips button {
+  min-height: 2rem;
+  padding: 0 0.625rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+.ia-mandato-chips button[aria-pressed='true'] {
+  border-color: var(--primary);
+  background: var(--tint-soft);
+  color: var(--primary);
+  font-weight: 650;
+}
+.ia-mandato-limites { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
+.ia-mandato-campo em { color: var(--text2); font-style: normal; font-weight: 450; }
+.ia-mandato-overview {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.875rem 1.25rem;
+  margin: 0;
+  padding: 0.25rem 0;
+}
+.ia-mandato-overview > div { display: grid; gap: 0.25rem; min-width: 0; }
+.ia-mandato-overview-largo { grid-column: 1 / -1; }
+.ia-mandato-overview dt { color: var(--text2); font-size: 0.75rem; font-weight: 650; }
+.ia-mandato-overview dd { margin: 0; color: var(--text); line-height: 1.45; }
+.ia-mandato-alvos { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+.ia-mandato-alvos li { display: grid; gap: 0.125rem; }
+.ia-mandato-alvos li span { color: var(--text2); font-size: 0.8125rem; }
+.ia-mandato-preview { padding: 0.25rem 0; }
+@media (max-width: 640px) {
+  .ia-mandato-alvo-edit,
+  .ia-mandato-limites,
+  .ia-mandato-overview { grid-template-columns: 1fr; }
+}
+
+/* Nota de escopo como texto editorial discreto; nunca banner âmbar. */
+.ia-mandato-nota {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text2);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+@media (max-width: 640px) {
+  .ia-mandato-card { padding: 0.875rem; }
+  .ia-mandato-wizard,
+  .ia-mandato-etapa { gap: 0.75rem; }
+  .ia-mandato-alvo-edit { padding: 0.625rem; }
 }

@@ -16,6 +16,7 @@ import type { CasoLista } from '../operacao/dominio.ts';
 import { linkCaso } from '../operacao/dominio.ts';
 import { chaveCurta, formatarMomento } from '../format.ts';
 import { formatarBrl } from '../operacao/operador.ts';
+import { lerUltimoRascunhoMandato } from '../mandatoRascunho.ts';
 import { SkeletonCard } from './Skeleton.tsx';
 import {
   RESOLUCAO_VAZIA,
@@ -530,6 +531,7 @@ export function PaginaMandatos() {
   // Rascunho e painéis vivem em estado React: o polling reescreve só `itens`,
   // e seleção, foco e edição sobrevivem a cada atualização do servidor.
   // Proposta manual fica recolhida por padrão (fluxo principal parte da IA).
+  const [rascunhoIa] = useState(() => lerUltimoRascunhoMandato());
   const [formAberto, setFormAberto] = useState(false);
   const [credAberto, setCredAberto] = useState(false);
   const [credencial, setCredencial] = useState('');
@@ -817,6 +819,21 @@ export function PaginaMandatos() {
           </a>
         )}
       </header>
+
+      {rascunhoIa?.estado === 'proposto' && (
+        <section className="mand-cartao mand-rascunho" aria-labelledby="mand-rascunho-t">
+          <div>
+            <h2 id="mand-rascunho-t">Proposta em revisão (rascunho não enviado)</h2>
+            <p className="meta">
+              {rascunhoIa.proposta.nomePedido} · etapa {rascunhoIa.etapa} de 3 · {rascunhoIa.proposta.horasValidade}h · até{' '}
+              {rascunhoIa.proposta.maxEfeitos} efeitos · {formatarBrl(rascunhoIa.proposta.tetoCustoBrl)}
+            </p>
+          </div>
+          <a className="botao-sutil" href={`#/ia/${encodeURIComponent(rascunhoIa.pedidoId)}`}>
+            Retomar prévia no Assistente IA
+          </a>
+        </section>
+      )}
 
       {erroCarga && (
         <p className="mand-aviso-erro" role="alert">

@@ -37,8 +37,9 @@ import {
   type ResultadoMandatoInterpretado,
 } from '../mandato.ts';
 import { destinatarioDeDemonstracao, sugerirAlvos } from '../mandatoAutonomia.ts';
+import { lerRascunhoMandato } from '../mandatoRascunho.ts';
 import { listarCasos } from '../operacao/api.ts';
-import { tituloCaso, type CasoLista } from '../operacao/dominio.ts';
+import { ordenarCasos, tituloCaso, type CasoLista } from '../operacao/dominio.ts';
 import { movimentoReduzidoAgora } from '../shaders/index.ts';
 import { usePresencaAnimada } from '../usePresencaAnimada.ts';
 import { useVoz } from '../useVoz.ts';
@@ -84,7 +85,6 @@ import {
   IconeMandato,
   IconeMic,
   IconeOk,
-  IconePainelLateral,
   IconeParar,
   IconeRetorno,
   IconeRota,
@@ -210,6 +210,7 @@ export function PaginaAssistenteIA({
   const [provisorio, setProvisorio] = useState(false);
   const [erroInput, setErroInput] = useState<string | null>(null);
   const [focoAtivo, setFocoAtivo] = useState<AlvoFocoGenUI | null>(null);
+  const [casosAbertos, setCasosAbertos] = useState<CasoLista[]>([]);
   const [desktopLargo, setDesktopLargo] = useState<boolean>(desktopSplitInicial);
   const [preferenciaEvidencia, setPreferenciaEvidencia] = useState<boolean | null>(null);
 
@@ -572,7 +573,7 @@ export function PaginaAssistenteIA({
         alvos,
         horasValidade: 4,
         maxEfeitos: 2,
-        tetoCustoBrl: 1,
+        tetoCustoBrl: 25,
         somenteLeitura,
         notaEscopo,
       };
@@ -869,6 +870,55 @@ export function PaginaAssistenteIA({
   );
 
   useEffect(() => {
+    let vivo = true;
+    if (!pedidoId) {
+      setCasosAbertos([]);
+      return;
+    }
+    void listarCasos()
+      .then((res) => {
+        if (!vivo) return;
+        setCasosAbertos(ordenarCasos(res.casos.filter((c) => c.pedidoId === pedidoId && c.status !== 'resolvido')));
+      })
+      .catch(() => {
+        if (vivo) setCasosAbertos([]);
+      });
+    return () => {
+      vivo = false;
+    };
+  }, [pedidoId, dadosProjecao?.totalEventos]);
+
+  useEffect(() => {
+    if (!pedidoId) return;
+    const rascunho = lerRascunhoMandato(pedidoId);
+    if (!rascunho) return;
+    setTurnos((prev) => {
+      if (prev.some((t) => t.propostaMandato?.pedidoId === rascunho.pedidoId)) return prev;
+      return [
+        ...prev,
+        {
+          id: `turno-rascunho-${rascunho.pedidoId}`,
+          comando: 'Propor mandato autônomo para acompanhar este pedido',
+          pedidoId: rascunho.pedidoId,
+          criadoEm: horarioAtualCurto(),
+          carregando: false,
+          etapas: [],
+          blocosStream: [],
+          viewSpec: null,
+          interpretado: null,
+          textoAgente: '',
+          tools: [],
+          agente: null,
+          projecaoSnapshot: null,
+          propostaMandato: rascunho.proposta,
+          autoForkAplicado: false,
+          erro: null,
+        },
+      ];
+    });
+  }, [pedidoId]);
+
+  useEffect(() => {
     if (typeof window === 'undefined' || intencaoMandatoConsumidaRef.current) return;
     const pendente = window.sessionStorage.getItem('forseti:ia-intent');
     if (pendente !== 'propor-mandato') return;
@@ -1060,7 +1110,6 @@ export function PaginaAssistenteIA({
             <SeletorPedidoPopover
               pedidos={pedidos}
               pedidoId={pedidoId}
-              divergenteAtual={qtdDivergencias > 0}
               aoSelecionar={aoSelecionarPedido}
             />
           </div>
@@ -1078,7 +1127,6 @@ export function PaginaAssistenteIA({
             )}
 
             <a href="#/mandatos" className="ia-btn-topo">
-              <IconeMandato />
               <span>Mandatos</span>
             </a>
 
@@ -1091,7 +1139,6 @@ export function PaginaAssistenteIA({
               data-tem-foco={!painelEvidenciaAberto && focoAtivo !== null ? 'true' : undefined}
               onClick={() => setPreferenciaEvidencia(!painelEvidenciaAberto)}
             >
-              <IconePainelLateral />
               <span>
                 {!painelEvidenciaAberto && focoAtivo !== null
                   ? 'Evidências · 1 destaque'
@@ -1115,7 +1162,6 @@ export function PaginaAssistenteIA({
                 <div className="ia-santuario-cab">
                   {statusAtivoSantuario && (
                     <p className="ia-santuario-status" role="status" aria-live="polite">
-                      <span className="ia-status-ponto" aria-hidden="true" />
                       <span>{statusAtivoSantuario}</span>
                     </p>
                   )}
@@ -1365,6 +1411,7 @@ export function PaginaAssistenteIA({
                 pedidoId={pedidoId}
                 projecao={projecao}
                 daSessao={Boolean(pedidoAtual?.daSessao)}
+                casosAbertos={casosAbertos}
                 focoAtivo={focoAtivo}
                 aoFocar={setFocoAtivo}
                 aoAbrirNaTorre={aoAbrirNaTorre}
@@ -1577,6 +1624,7 @@ export function PaginaAssistenteIA({
             pedidoId={pedidoId}
             projecao={projecao}
             daSessao={Boolean(pedidoAtual?.daSessao)}
+            casosAbertos={casosAbertos}
             focoAtivo={focoAtivo}
             aoFocar={setFocoAtivo}
             aoAbrirNaTorre={aoAbrirNaTorre}

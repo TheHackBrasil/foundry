@@ -154,6 +154,11 @@ export function App() {
   const [avisoLimite429, setAvisoLimite429] = useState<string | null>(null);
 
   useEffect(() => {
+    const timer = window.setTimeout(() => void carregarAssistenteIA(), 1200);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
     const controller = new AbortController();
     void obterEstadoDemo(controller.signal).then((estado) => {
       if (!controller.signal.aborted && estado?.escritaDesabilitada) {
@@ -337,6 +342,7 @@ export function App() {
   // pedido dele; sem alvo, cai no pedido aberto da torre, como antes.
   const abrirAssistente = useCallback(
     (comando?: string, pedidoId?: string) => {
+      void carregarAssistenteIA();
       if (comando?.trim()) setComandoInicialIA(comando.trim());
       torre.irParaAssistente(pedidoId ?? torre.selecionado);
     },
@@ -508,11 +514,12 @@ export function App() {
                   href={hrefIA}
                   className="rail-ia-flagship"
                   aria-current={tarefaAtual === 'assistente' ? 'page' : undefined}
+                  onMouseEnter={() => void carregarAssistenteIA()}
+                  onFocus={() => void carregarAssistenteIA()}
                   onClick={fecharMenuMobile}
                 >
                   <IconeAssistente />
                   <span>Assistente IA</span>
-                  <span className="rail-ia-flagship-ponto" aria-hidden="true" />
                 </a>
               </div>
 
@@ -751,6 +758,8 @@ export function App() {
                   aguardando={torre.pedidos.estado === 'carregando'}
                   pulsoEventoSeq={torre.pulsoEventoSeq}
                   aoEnviarDocumento={() => setEnvioAberto(true)}
+                  aoAbrirPedido={selecionarAposEnvio}
+                  aoEncaminharRevisao={encaminharParaRevisao}
                   aoAnunciar={torre.anunciar}
                   aoIniciarDemo={() => setTourDemoSeq((s) => s + 1)}
                   aoDadosOperacionaisAlterados={() => {

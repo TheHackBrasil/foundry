@@ -38,14 +38,12 @@ export function filtrarPedidos(
 export interface SeletorPedidoPopoverProps {
   pedidos: readonly PedidoResumo[];
   pedidoId: string | null;
-  divergenteAtual: boolean;
   aoSelecionar: (id: string) => void;
 }
 
 export function SeletorPedidoPopover({
   pedidos,
   pedidoId,
-  divergenteAtual,
   aoSelecionar,
 }: SeletorPedidoPopoverProps) {
   const listboxId = useId();
@@ -187,8 +185,10 @@ export function SeletorPedidoPopover({
     aoTeclarMenu(e);
   }
 
-  const nomeAtual = pedidoAtual?.emitente?.trim() || 'Pedido';
   const codigoAtual = pedidoAtual ? codigoCurtoPedido(pedidoAtual.pedidoId) : null;
+  const emitenteAtual = pedidoAtual?.emitente?.trim() ?? '';
+  const emitentePendente = !emitenteAtual || emitenteAtual.toLowerCase() === 'a confirmar';
+  const nomeAtual = emitentePendente ? `NF-e ${codigoAtual ?? ''}`.trim() : emitenteAtual;
 
   return (
     <div ref={raizRef} className="ia-pedido-seletor">
@@ -206,17 +206,18 @@ export function SeletorPedidoPopover({
       >
         {pedidoAtual ? (
           <>
-            <span
-              className="ia-pedido-ponto"
-              data-status={divergenteAtual ? 'divergente' : 'ok'}
-              aria-hidden="true"
-            />
             <span className="ia-pedido-texto">
               <span className="ia-pedido-nome">{nomeAtual}</span>
-              <span className="ia-pedido-sep" aria-hidden="true">
-                ·
-              </span>
-              <span className="ia-pedido-cod mono num">{codigoAtual}</span>
+              {emitentePendente ? (
+                <span className="ia-pedido-pendente">emitente pendente</span>
+              ) : (
+                <>
+                  <span className="ia-pedido-sep" aria-hidden="true">
+                    ·
+                  </span>
+                  <span className="ia-pedido-cod mono num">{codigoAtual}</span>
+                </>
+              )}
             </span>
           </>
         ) : (
@@ -274,7 +275,8 @@ export function SeletorPedidoPopover({
               const qtdDiv = p.divergencias ?? 0;
               const divergente = qtdDiv > 0;
               const codigo = codigoCurtoPedido(p.pedidoId);
-              const emitente = p.emitente?.trim() || `Pedido ${codigo}`;
+              const bruto = p.emitente?.trim() ?? '';
+              const emitente = !bruto || bruto.toLowerCase() === 'a confirmar' ? `NF-e ${codigo}` : bruto;
 
               return (
                 <div
@@ -287,11 +289,6 @@ export function SeletorPedidoPopover({
                   onMouseEnter={() => setIndiceAtivo(idx)}
                   onClick={() => selecionarPorIndice(idx)}
                 >
-                  <span
-                    className="ia-pedido-ponto"
-                    data-status={divergente ? 'divergente' : 'ok'}
-                    aria-hidden="true"
-                  />
                   <span className="ia-pedido-opcao-corpo">
                     <span className="ia-pedido-opcao-topo">
                       <span className="ia-pedido-opcao-nome">{emitente}</span>

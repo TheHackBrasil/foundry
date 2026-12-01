@@ -1,10 +1,11 @@
 // iniciar.mjs: sobe o ensaio local. Postgres dedicado (container proprio do
 // projeto foundry-demo-ensaio) + servidor app deste worktree em processo
 // filho, com env do manifesto. Escreve .local/demo.env, .local/servidor.pid
-// e .local/servidor.log. Idempotente: se ja estiver no ar, nao reinicia.
+// e .local/servidor.log. Idempotente na mesma configuracao; se DEMO_MODO ou
+// PENDENCIA_HORAS divergirem, reinicia no modo pedido. --limpar recria o volume.
 // Nao e read-only: sobe container e processo, escreve so dentro de .local/.
 
-import { existsSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import {
@@ -31,6 +32,12 @@ import {
 } from './lib.mjs';
 
 const manifesto = lerManifestoEstatico();
+const modoEnsaio = process.argv.includes('--ensaio') || process.env.DEMO_ENSAIO_RAPIDO === '1';
+const limparVolume = process.argv.includes('--limpar');
+const pendenciaHorasDesejada = modoEnsaio
+  ? manifesto.env.PENDENCIA_HORAS
+  : (process.env.DEMO_INTERATIVA_HORAS ?? '24');
+const modoDesejado = modoEnsaio ? 'ensaio' : 'interativo';
 garantirDirLocal();
 
 // 1. Ja no ar?
@@ -39,9 +46,30 @@ const pidPrevio = pidServidor();
 if (envPrevio && pidPrevio && processoVivo(pidPrevio) && pidEhDoServidorDestaFrente(pidPrevio)) {
   const saude = await reqJson(`${baseUrl(envPrevio)}/api/health`);
   if (saude.status === 200) {
-    console.log(`ensaio ja esta no ar em ${baseUrl(envPrevio)} (pid ${pidPrevio}). Nada a fazer.`);
-    process.exit(0);
+    const modoAtual = envPrevio.DEMO_MODO ?? 'interativo';
+    const pendenciaAtual = envPrevio.PENDENCIA_HORAS ?? '24';
+    const mesmaConfiguracao = modoAtual === modoDesejado && String(pendenciaAtual) === String(pendenciaHorasDesejada);
+    if (mesmaConfiguracao && !limparVolume) {
+      console.log(`ensaio ja esta no ar em ${baseUrl(envPrevio)} (pid ${pidPrevio}). Nada a fazer.`);
+      process.exit(0);
+    }
+    console.log(`servidor saudavel em configuracao diferente (${modoAtual}/PENDENCIA_HORAS=${pendenciaAtual}); reiniciando em ${modoDesejado}/PENDENCIA_HORAS=${pendenciaHorasDesejada}`);
+    process.kill(pidPrevio, 'SIGTERM');
+    const limiteParada = Date.now() + 8_000;
+    while (processoVivo(pidPrevio) && Date.now() < limiteParada) await dormir(300);
+    if (processoVivo(pidPrevio)) {
+      process.kill(pidPrevio, 'SIGKILL');
+      await dormir(500);
+    }
+    if (existsSync(ARQ_PID)) rmSync(ARQ_PID);
   }
+}
+
+if (limparVolume) {
+  const portaPgAnterior = envPrevio?.DATABASE_URL?.match(/:(\d+)\/foundry/)?.[1];
+  const down = compose(['down', '-v'], portaPgAnterior ? { DEMO_PG_PORT: portaPgAnterior } : {});
+  if (down.status !== 0) falhar('docker compose down -v do postgres dedicado falhou', down.stderr || down.stdout);
+  console.log('volume do postgres dedicado limpo (--limpar); casos legados removidos');
 }
 
 // 2. Portas. Postgres: reusa a porta do demo.env anterior quando o
@@ -59,6 +87,8 @@ if (!portaPg) falhar('nenhuma porta livre entre 5560 e 5589 para o postgres');
 // de ensaio local, documentada no manifesto).
 const env = {
   ...manifesto.env,
+  DEMO_MODO: modoDesejado,
+  PENDENCIA_HORAS: pendenciaHorasDesejada,
   PORT: String(portaApp),
   DATABASE_URL: `postgres://foundry:foundry@127.0.0.1:${portaPg}/foundry`,
 };
@@ -100,7 +130,7 @@ const filho = spawn(tsx, ['server/index.ts'], {
 });
 filho.unref();
 writeFileSync(ARQ_PID, `${filho.pid}\n`);
-console.log(`servidor subindo (pid ${filho.pid}), log em app/harness/demo-mandatos/.local/servidor.log`);
+console.log(`servidor subindo (pid ${filho.pid}), modo ${env.DEMO_MODO} com PENDENCIA_HORAS=${env.PENDENCIA_HORAS}; log em app/harness/demo-mandatos/.local/servidor.log`);
 
 // 6. Espera /api/health.
 const ok = await (async () => {

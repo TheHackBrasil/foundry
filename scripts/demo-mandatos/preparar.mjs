@@ -5,21 +5,41 @@
 // definicoes de mandato prontas para POST. Nao e read-only: chama rotas de
 // escrita da API e escreve em .local/.
 
+import { spawnSync } from 'node:child_process';
+import { join } from 'node:path';
 import {
+  RAIZ,
   baseUrl,
   escreverManifestoLocal,
   falhar,
   headGit,
   lerEnvLocal,
   lerManifestoEstatico,
+  pidEhDoServidorDestaFrente,
+  pidServidor,
   prepararSessao,
+  processoVivo,
   reqJson,
 } from './lib.mjs';
 
-const env = lerEnvLocal();
+let env = lerEnvLocal();
 if (!env?.PORT) falhar('demo.env ausente; rode node scripts/demo-mandatos/iniciar.mjs primeiro');
-const base = baseUrl(env);
 const manifesto = lerManifestoEstatico();
+
+if (env.DEMO_MODO !== 'ensaio') {
+  console.log('preparo: reiniciando o app em modo de ensaio acelerado (o postgres dedicado continua de pé)');
+  const pid = pidServidor();
+  if (pid && processoVivo(pid) && pidEhDoServidorDestaFrente(pid)) {
+    process.kill(pid, 'SIGTERM');
+    const limite = Date.now() + 15_000;
+    while (processoVivo(pid) && Date.now() < limite) await new Promise((r) => setTimeout(r, 250));
+  }
+  const sub = spawnSync(process.execPath, [join(RAIZ, 'scripts', 'demo-mandatos', 'iniciar.mjs'), '--ensaio'], { encoding: 'utf8', timeout: 120_000 });
+  if (sub.status !== 0) falhar('iniciar em modo de ensaio falhou', sub.stderr || sub.stdout);
+  env = lerEnvLocal();
+  if (!env?.PORT) falhar('demo.env ausente apos reiniciar em modo de ensaio');
+}
+const base = baseUrl(env);
 
 const saude = await reqJson(`${base}/api/health`).catch(() => null);
 if (!saude || saude.status !== 200) falhar(`servidor nao responde em ${base}; rode iniciar.mjs ou veja .local/servidor.log`);

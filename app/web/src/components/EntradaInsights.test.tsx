@@ -1,8 +1,8 @@
 // Item da mesa: todo acionável é um <a> com deep link específico — abre,
 // recarrega e compartilha como link de verdade (spec 0019, RF16/RF19).
 // A apresentação temporizada foi aposentada (spec 0033, RF3): os testes
-// aqui garantem que nada abre sozinho — o que ficou é o gatilho manual
-// "Ver a apresentação" — e o CTA de Mandatos.
+// aqui garantem que nada abre sozinho e que a entrada expõe
+// ingestão de exemplos em um clique e o CTA de Mandatos.
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -56,13 +56,18 @@ describe('EntradaInsights (spec 0033, RF3)', () => {
     }),
   );
 
-  it('a apresentação não abre sozinha: sem trilho nem autoplay na entrada', () => {
+  it('não monta apresentação nem autoplay na entrada', () => {
     expect(html).not.toContain('insights-seg');
     expect(html).not.toContain('insights-progresso');
-    // O CTA dos slides só existe dentro do overlay — fechado, não renderiza.
     expect(html).not.toContain('Ver no pedido');
-    // O gatilho manual fica no cabeçalho da mesa: abertura só por clique.
-    expect(html).toContain('Ver a apresentação');
+    expect(html).not.toContain('Ver a apresentação');
+  });
+
+  it('expõe ingestão de demonstração em um clique fora do modal', () => {
+    expect(html).toContain('Começar por um documento de exemplo');
+    expect(html).toContain('NF-e completa');
+    expect(html).toContain('Planilha desconhecida');
+    expect(html).toContain('CC-e de reagendamento');
   });
 
   it('a fila de trabalho segue montando e o CTA de Mandatos fica visível', () => {
@@ -74,8 +79,8 @@ describe('EntradaInsights (spec 0033, RF3)', () => {
   it('demo e onboarding ficam abaixo das superfícies operacionais', () => {
     const iFila = html.indexOf('Fila de trabalho');
     const iPedidos = html.indexOf('mesa-pedidos');
-    const iPrimeiroUso = html.indexOf('Primeiro uso');
-    const iDemo = html.indexOf('Demonstração interativa');
+    const iPrimeiroUso = html.indexOf('Começar com dados reais');
+    const iDemo = html.indexOf('Demonstração guiada');
     expect(iFila).toBeGreaterThanOrEqual(0);
     expect(iPedidos).toBeGreaterThan(iFila);
     expect(iPrimeiroUso).toBeGreaterThan(iPedidos);

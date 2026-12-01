@@ -492,7 +492,7 @@ a.lab-cartao-relatorio:focus-visible {
   overflow-wrap: anywhere;
 }
 
-.lab-replay-ponto {
+.lab-replay-marcador {
   width: 0.625rem;
   height: 0.625rem;
   border: 1.5px solid currentColor;

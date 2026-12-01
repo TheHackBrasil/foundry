@@ -4,21 +4,23 @@
 
 import type { AlvoFocoGenUI, ProjecaoPedido } from '../../../../shared/model.ts';
 import { formatarValor, rotuloCampo, rotuloFonte, rotuloParte } from '../../format.ts';
+import { linkCaso, linkFilaCasos, tituloCaso, type CasoLista } from '../../operacao/dominio.ts';
 
 export type TomAcaoCaso = 'atencao' | 'acao' | 'estavel';
 
 export interface AcaoCasoPedido {
-  tipo: 'execucao_incerta' | 'divergencia' | 'tarefa' | 'estavel';
+  tipo: 'execucao_incerta' | 'divergencia' | 'tarefa' | 'caso_aberto' | 'estavel';
   titulo: string;
   diagnostico: string;
   rotuloAcao: string;
   alvo: AlvoFocoGenUI | null;
+  href?: string;
   tom: TomAcaoCaso;
 }
 
 const plural = (n: number, um: string, varios: string): string => (n === 1 ? um : varios);
 
-export function proximaAcaoPedido(dados: ProjecaoPedido): AcaoCasoPedido {
+export function proximaAcaoPedido(dados: ProjecaoPedido, casosAbertos: readonly CasoLista[] = []): AcaoCasoPedido {
   const pendente = dados.intencoesNotificacao.find((i) => i.estado === 'pendente');
   if (pendente) {
     return {
@@ -67,6 +69,24 @@ export function proximaAcaoPedido(dados: ProjecaoPedido): AcaoCasoPedido {
       rotuloAcao: 'Ver ação do setor',
       alvo,
       tom: 'acao',
+    };
+  }
+
+  const caso = casosAbertos[0];
+  if (caso) {
+    const total = casosAbertos.length;
+    const titulo = tituloCaso(caso);
+    return {
+      tipo: 'caso_aberto',
+      titulo: total === 1 ? titulo : `${total} casos abertos na operação`,
+      diagnostico:
+        total === 1
+          ? `${titulo} segue aberto para este pedido, mesmo sem divergência nova ou tarefa projetada agora.`
+          : `${titulo} é o caso mais urgente; ${total} casos seguem abertos para este pedido.`,
+      rotuloAcao: total === 1 ? 'Acompanhar caso em aberto' : 'Ver casos abertos',
+      alvo: null,
+      href: total === 1 ? linkCaso(caso.id) : linkFilaCasos(),
+      tom: casosAbertos.some((c) => c.status === 'contestado') ? 'atencao' : 'acao',
     };
   }
 

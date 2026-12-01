@@ -74,6 +74,26 @@
   min-width: 0;
 }
 
+
+.pagina-mandatos .mand-rascunho {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  padding-block: 0.875rem;
+}
+
+.pagina-mandatos .mand-rascunho h2 {
+  font: 700 var(--fs-ui)/1.25 var(--font-title);
+  margin: 0 0 0.125rem;
+}
+
+.pagina-mandatos .mand-rascunho a {
+  text-decoration: none;
+  flex: none;
+}
+
 /* ---------- Painel vazio orientado a acompanhamento via IA ---------- */
 
 .pagina-mandatos .mand-vazio-painel {

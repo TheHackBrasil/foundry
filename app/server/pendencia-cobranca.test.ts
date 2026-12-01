@@ -89,6 +89,14 @@ describe('spec 0017 T710: so documento renova a ultima atualizacao', () => {
     expect(motivos).toContain('sem_atualizacao');
   });
 
+  it('janela acelerada do ensaio não expõe fração de hora crua', () => {
+    const agora = new Date();
+    const doc = ev('nfe', ha(48), 1, { fonte: 'nfe', campos: { status: 'emitida' }, dados: {} });
+    const detalhe = detectarPendencias([doc], agora, 0.001).find((p) => p.motivo === 'sem_atualizacao')?.detalhe ?? '';
+    expect(detalhe).toContain('janela acelerada');
+    expect(detalhe).not.toContain('0.001h');
+  });
+
   it('documento novo renova a ultima atualizacao (controle)', () => {
     const agora = new Date();
     const velho = ev('nfe', ha(48), 1, { fonte: 'nfe', campos: { status: 'emitida' }, dados: {} });

@@ -10,21 +10,19 @@
 // operacionais.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ItemRevisao, Metricas } from '../../../shared/model.ts';
+import type { ItemRevisao } from '../../../shared/model.ts';
 import type { PlanoContatoProjetado } from '../../../shared/casos.ts';
 import { CASOS_ATIVOS } from '../../../shared/excecoes.ts';
 import type { PedidoResumo } from '../api.ts';
-import { listarRevisao } from '../apiOps.ts';
-import { comporInsights, comporMudancas, type ItemMesa } from '../insights.ts';
+import { enviarExemploPorNome, listarRevisao } from '../apiOps.ts';
+import { comporMudancas, type ItemMesa } from '../insights.ts';
 import { comporFilaTrabalho, atrasoTexto, type ItemTrabalho, type AvisoConfig } from '../prioridade.ts';
 import { chaveCurta, formatarMomento } from '../format.ts';
-import { listarCasos, listarCobrancas, listarCompromissos, listarMetricas, listarPlanos } from '../operacao/api.ts';
+import { listarCasos, listarCobrancas, listarCompromissos, listarPlanos } from '../operacao/api.ts';
 import type { CasoLista, CobrancaLista, CompromissoLista } from '../operacao/dominio.ts';
-import { dataLonga } from '../operacao/briefing.ts';
 import { listarFilaOperacional, type FilaOperacionalResposta } from '../valor/api.ts';
 import { adaptarFilaServidor } from '../valor/fila.ts';
 import { IconeMais, IconeSeta } from './icones.tsx';
-import { StoryOverlay, type SlideHistoria } from './StoryOverlay.tsx';
 import { DemoInterativa } from './DemoInterativa.tsx';
 import { PrimeiroUso } from './PrimeiroUso.tsx';
 import { ResultadosAuditaveis } from './ResultadosAuditaveis.tsx';
@@ -40,6 +38,8 @@ export interface EntradaInsightsProps {
   // Sobe a cada evento SSE: a mesa recompõe junto com o resto da torre.
   pulsoEventoSeq: number;
   aoEnviarDocumento: () => void;
+  aoAbrirPedido?: (pedidoId: string) => void;
+  aoEncaminharRevisao?: (revisaoId: number, nomeArquivo: string) => void;
   aoAnunciar: (texto: string) => void;
   // Demo muda o cookie de workspace e grava eventos: a torre inteira precisa reler.
   aoDadosOperacionaisAlterados?: () => void;
@@ -50,6 +50,13 @@ export interface EntradaInsightsProps {
 // Fanout de planos: um GET por caso ativo da sessão, limitado para a mesa
 // não virar metralhadora de requisições numa sessão comprida.
 const LIMITE_PLANOS_MESA = 12;
+
+const EXEMPLOS_INGESTAO = [
+  { arquivo: 'nfe-ok.xml', rotulo: 'NF-e completa', detalhe: 'cria o pedido base' },
+  { arquivo: 'email-corpo.eml', rotulo: 'E-mail de atraso', detalhe: 'adiciona sinal operacional' },
+  { arquivo: 'planilha-desconhecida.xlsx', rotulo: 'Planilha desconhecida', detalhe: 'abre revisão assistida' },
+  { arquivo: 'cce-reagendamento.xml', rotulo: 'CC-e de reagendamento', detalhe: 'atualiza o compromisso' },
+] as const;
 
 const mensagemDe = (e: unknown): string => (e instanceof Error ? e.message : 'Erro inesperado.');
 
@@ -125,9 +132,13 @@ export function ItemTrabalhoLinha({ item, agoraIso }: { item: ItemTrabalho; agor
       <a className="fila-item" href={item.cta.href} data-nivel={item.nivel}>
         <div className="fila-item-principal">
           <span className="fila-item-topo">
-            <span className="fila-item-indicador" aria-hidden="true" />
             <span className="fila-item-titulo">{item.titulo}</span>
             {rotuloOrigem && <span className="fila-item-tag">{rotuloOrigem}</span>}
+            {(item.nivel === 'decisao_vencida' || item.nivel === 'prazo_vencido') && (
+              <span className="fila-item-status" data-nivel={item.nivel}>
+                {item.nivel === 'decisao_vencida' ? 'decisão vencida' : item.nivel === 'prazo_vencido' ? 'prazo vencido' : 'decisão humana'}
+              </span>
+            )}
           </span>
           {(item.empresa || item.detalhe) && (
             <span className="fila-item-detalhe meta">
@@ -321,6 +332,8 @@ export function EntradaInsights({
   aguardando,
   pulsoEventoSeq,
   aoEnviarDocumento,
+  aoAbrirPedido,
+  aoEncaminharRevisao,
   aoAnunciar,
   aoDadosOperacionaisAlterados,
   aoIniciarDemo,
@@ -335,15 +348,8 @@ export function EntradaInsights({
   });
   const [recarregando, setRecarregando] = useState(false);
   const fetchSeq = useRef(0);
-  // Apresentação manual de insights (spec 0033): abre só pelo botão "Ver a
-  // apresentação" — sem timer, sem storage, sem auto-abertura. A sessão
-  // remonta o overlay a cada abertura, como no briefing do operador.
-  const [apresentacaoAberta, setApresentacaoAberta] = useState(false);
-  const [apresentacaoSessao, setApresentacaoSessao] = useState(0);
-  // Métricas só servem à apresentação: o GET é lazy e acontece uma vez,
-  // quando a pessoa pede a sequência pela primeira vez.
-  const [metricas, setMetricas] = useState<Metricas | null>(null);
-  const metricasSeq = useRef(0);
+  const [exemploAtivo, setExemploAtivo] = useState<string | null>(null);
+  const [ingestaoFeedback, setIngestaoFeedback] = useState<{ tipo: 'ok' | 'erro'; texto: string } | null>(null);
 
   // Cinco GETs em paralelo + fanout de planos por caso ativo da sessão.
   // Cada fonte cai no próprio estado: parcial explícito, nunca tela quebrada.
@@ -479,77 +485,33 @@ export function EntradaInsights({
     aoDadosOperacionaisAlterados?.();
   }, [carregar, aoDadosOperacionaisAlterados]);
 
-  const abrirApresentacao = useCallback(() => {
-    setApresentacaoSessao((s) => s + 1);
-    setApresentacaoAberta(true);
-    if (metricasSeq.current === 0) {
-      const seq = ++metricasSeq.current;
-      void listarMetricas()
-        .then((r) => {
-          if (seq === metricasSeq.current) setMetricas(r.metricas);
-        })
-        .catch(() => {
-          // Sem métricas os insights que dependem dela ficam de fora —
-          // degradação por fonte, nunca tela quebrada.
-        });
-    }
-  }, []);
-
-  // Cada insight vira um slide com a figura em corpo gigante (a identidade
-  // editorial da sequência original), título e texto; o CTA navega para o
-  // pedido. Sequência vazia vira capa honesta, nunca números inventados.
-  const slidesApresentacao = useMemo<SlideHistoria[]>(() => {
-    const itens = comporInsights(pedidos, casos, metricas);
-    if (itens.length === 0) {
-      return [
-        {
-          id: 'vazio',
-          titulo: 'Nada para apresentar ainda',
-          escuro: true,
-          corpo: (
-            <div className="bf-capa-corpo">
-              <p className="bf-capa-titulo" id="bf-titulo">Nada para apresentar ainda</p>
-              <p className="bf-capa-data">{dataLonga(new Date())}</p>
-              <p className="bf-texto">
-                Quando pedidos, divergências e casos acumularem leitura, a síntese do que o Forseti já viu aparece aqui.
-              </p>
-            </div>
-          ),
-        },
-      ];
-    }
-    return itens.map((ins) => ({
-      id: ins.id,
-      titulo: ins.titulo,
-      corpo: (
-        <>
-          <div className="bf-slide-cab">
-            <p className="bf-kicker">O que o Forseti já viu</p>
-            <p className="bf-atualizado">{dataLonga(new Date())}</p>
-          </div>
-          <p className="insights-figura num">{ins.figura}</p>
-          <h2 className="bf-titulo" id="bf-titulo">
-            {ins.titulo}
-          </h2>
-          <p className="bf-texto">
-            {ins.texto}
-            {ins.simulacao && (
-              <>
-                {' '}
-                <span className="pilula-sutil insights-sim">simulação</span>
-              </>
-            )}
-          </p>
-        </>
-      ),
-      acao: {
-        texto: 'Ver no pedido',
-        aoClicar: () => {
-          window.location.hash = `#/pedido/${encodeURIComponent(ins.pedidoId)}`;
-        },
-      },
-    }));
-  }, [pedidos, casos, metricas]);
+  const ingerirExemplo = useCallback(
+    async (arquivo: string, rotulo: string) => {
+      if (exemploAtivo) return;
+      setExemploAtivo(arquivo);
+      setIngestaoFeedback(null);
+      try {
+        const r = await enviarExemploPorNome(arquivo);
+        const texto = r.pedidoId
+          ? `${rotulo} processado no pedido ${chaveCurta(r.pedidoId)}.`
+          : r.revisaoId !== null
+            ? `${rotulo} enviado para a Fila de Revisão (#${r.revisaoId}).`
+            : `${rotulo} lido, mas sem vínculo com pedido.`;
+        setIngestaoFeedback({ tipo: 'ok', texto });
+        aoAnunciar(texto);
+        dadosDemoAlterados();
+        if (r.pedidoId) aoAbrirPedido?.(r.pedidoId);
+        else if (r.revisaoId !== null) aoEncaminharRevisao?.(r.revisaoId, arquivo);
+      } catch (e) {
+        const texto = `${rotulo} não foi processado: ${mensagemDe(e)}`;
+        setIngestaoFeedback({ tipo: 'erro', texto });
+        aoAnunciar(texto);
+      } finally {
+        setExemploAtivo(null);
+      }
+    },
+    [aoAbrirPedido, aoAnunciar, aoEncaminharRevisao, dadosDemoAlterados, exemploAtivo],
+  );
 
   return (
     <section className="mesa" aria-labelledby="mesa-t">
@@ -573,13 +535,34 @@ export function EntradaInsights({
           <button type="button" className="mesa-btn-discreto" disabled={recarregando} onClick={recarregarManual}>
             {recarregando ? 'Atualizando…' : 'Atualizar'}
           </button>
-          {/* Reabertura manual da apresentação de insights: sequência sob
-              demanda, nunca auto-aberta (spec 0033). */}
-          <button type="button" className="mesa-btn-discreto" onClick={abrirApresentacao}>
-            Ver a apresentação
-          </button>
         </div>
       </header>
+
+      <section className="mesa-ingestao" aria-labelledby="mesa-ingestao-t">
+        <div className="mesa-ingestao-texto">
+          <h2 id="mesa-ingestao-t">Começar por um documento de exemplo</h2>
+          <p className="meta">Um clique ingere o arquivo real de demonstração e abre o pedido ou a revisão criada.</p>
+        </div>
+        <div className="mesa-ingestao-acoes" role="group" aria-label="Documentos de exemplo em um clique">
+          {EXEMPLOS_INGESTAO.map((ex) => (
+            <button
+              key={ex.arquivo}
+              type="button"
+              className="mesa-exemplo-btn"
+              disabled={exemploAtivo !== null}
+              onClick={() => void ingerirExemplo(ex.arquivo, ex.rotulo)}
+            >
+              <span>{exemploAtivo === ex.arquivo ? 'Processando…' : ex.rotulo}</span>
+              <small>{ex.detalhe}</small>
+            </button>
+          ))}
+        </div>
+        {ingestaoFeedback && (
+          <p className="mesa-ingestao-feedback" data-erro={ingestaoFeedback.tipo === 'erro' ? 'true' : undefined} role="status">
+            {ingestaoFeedback.texto}
+          </p>
+        )}
+      </section>
 
       {avisosVisiveis.map((aviso) => (
         <AvisoConfiguracao key={`${aviso.titulo}-${aviso.cta.href}`} aviso={aviso} />
@@ -693,25 +676,22 @@ export function EntradaInsights({
         </section>
       </div>
 
-      {/* Onboarding, demonstração e auditáveis ficam abaixo das superfícies
-          operacionais: quem já tem operação real não é recebido por demo. */}
+      {/* Apoio opcional fica recolhido: a ingestão em um clique é o caminho
+          principal de exploração; guia real e demo não disputam a entrada. */}
       <div className="mesa-apoio">
-        <div className="mesa-apoio-grade">
-          <PrimeiroUso pedidos={pedidos} casos={casos} revisao={revisao} aoEnviarDocumento={aoEnviarDocumento} />
-          <DemoInterativa aoAnunciar={aoAnunciar} aoDadosAlterados={dadosDemoAlterados} aoIniciar={aoIniciarDemo} />
-        </div>
+        <details className="mesa-apoio-consolidado">
+          <summary>
+            <span>Guia opcional</span>
+            <span className="meta">primeiros passos com dados reais e demonstração guiada</span>
+          </summary>
+          <div className="mesa-apoio-grade">
+            <PrimeiroUso pedidos={pedidos} casos={casos} revisao={revisao} aoEnviarDocumento={aoEnviarDocumento} />
+            <DemoInterativa aoAnunciar={aoAnunciar} aoDadosAlterados={dadosDemoAlterados} aoIniciar={aoIniciarDemo} />
+          </div>
+        </details>
         <ResultadosAuditaveis />
       </div>
 
-      <StoryOverlay
-        key={apresentacaoSessao}
-        aberto={apresentacaoAberta}
-        slides={slidesApresentacao}
-        aoFechar={() => setApresentacaoAberta(false)}
-        textoTeclas="Setas trocam de insight · Enter segue o botão · Esc fecha"
-        avancoMs={7000}
-        rotuloProgresso="Progresso da apresentação de insights"
-      />
     </section>
   );
 }

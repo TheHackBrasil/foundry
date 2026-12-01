@@ -1,14 +1,14 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { ErroApi, notificarLimiteDemo } from '../../api.ts';
 import {
   destinatarioDeDemonstracao,
-  rotuloAcaoCoberta,
   rotuloCanalMandato,
   rotuloMotivos,
   type MandatoDetalhe,
 } from '../../mandatoAutonomia.ts';
+import { guardarRascunhoMandato, lerRascunhoMandato, limparRascunhoMandato } from '../../mandatoRascunho.ts';
 import { codigoCurtoPedido } from '../assistente/conversaUtils.ts';
-import { IconeErro, IconeMandato, IconeOk, IconeSeta } from '../icones.tsx';
+import { IconeErro, IconeOk, IconeSeta } from '../icones.tsx';
 
 export interface PropostaMandatoAlvo {
   pedidoId: string;
@@ -35,6 +35,14 @@ export type EstadoPropostaMandato =
   | 'aprovado'
   | 'recusado';
 
+export type EtapaWizardMandato = 1 | 2 | 3;
+
+export const proximaEtapaWizard = (etapa: EtapaWizardMandato): EtapaWizardMandato =>
+  etapa === 1 ? 2 : 3;
+
+export const etapaAnteriorWizard = (etapa: EtapaWizardMandato): EtapaWizardMandato =>
+  etapa === 3 ? 2 : 1;
+
 export interface BlocoPropostaMandatoProps {
   proposta: PropostaMandatoDados;
   estadoInicial?: EstadoPropostaMandato;
@@ -43,6 +51,8 @@ export interface BlocoPropostaMandatoProps {
   aoAnunciar?: (texto: string) => void;
   aoRecusar?: () => void;
 }
+
+const VIGENCIAS_RAPIDAS = [4, 12, 24, 48] as const;
 
 async function enviarJsonMandato<T>(url: string, init: RequestInit): Promise<T> {
   let resposta: Response;
@@ -58,10 +68,7 @@ async function enviarJsonMandato<T>(url: string, init: RequestInit): Promise<T> 
   if (!resposta.ok) {
     const erroBruto = typeof corpo['erro'] === 'string' ? corpo['erro'].trim() : '';
     const codigoMotivo = typeof corpo['motivo'] === 'string' ? corpo['motivo'].trim() : '';
-    const base =
-      resposta.status === 429
-        ? notificarLimiteDemo(erroBruto)
-        : erroBruto || `Falha HTTP ${resposta.status}`;
+    const base = resposta.status === 429 ? notificarLimiteDemo(erroBruto) : erroBruto || `Falha HTTP ${resposta.status}`;
     const motivoLegivel = codigoMotivo ? rotuloMotivos(codigoMotivo) : '';
     const mensagem = motivoLegivel && !base.toLowerCase().includes(motivoLegivel.toLowerCase())
       ? `${base} (${motivoLegivel})`
@@ -76,20 +83,15 @@ function mensagemErroMandato(err: unknown): string {
     if (err.codigo === 'seed_somente_leitura' || err.status === 403) {
       return 'O workspace de exemplo é somente leitura. Envie documentos na sua sessão para registrar e aprovar um mandato.';
     }
-    if (err.status === 401) {
-      return 'Credencial de aprovador ausente ou inválida. Confira o token e tente novamente.';
-    }
-    if (err.status === 409) {
-      return 'O mandato mudou antes da sua aprovação. Acompanhe o estado atual na página Mandatos.';
-    }
+    if (err.status === 401) return 'Credencial de aprovador ausente ou inválida. Confira o token e tente novamente.';
+    if (err.status === 409) return 'O mandato mudou antes da sua aprovação. Acompanhe o estado atual na página Mandatos.';
     return err.message;
   }
   return err instanceof Error ? err.message : 'Não foi possível concluir a operação do mandato.';
 }
 
-function formatarMoedaBrl(valor: number): string {
-  return `R$ ${valor.toFixed(2).replace('.', ',')}`;
-}
+const formatarMoedaBrl = (valor: number): string => `R$ ${valor.toFixed(2).replace('.', ',')}`;
+const casoCurto = (casoId: string): string => casoId.length <= 10 ? casoId : `…${casoId.slice(-6)}`;
 
 export function BlocoPropostaMandato({
   proposta,
@@ -101,21 +103,27 @@ export function BlocoPropostaMandato({
 }: BlocoPropostaMandatoProps) {
   const tituloId = useId();
   const objId = useId();
-  const horasId = useId();
   const efeitosId = useId();
   const tetoId = useId();
   const credId = useId();
   const credInputRef = useRef<HTMLInputElement>(null);
 
-  const [estado, setEstado] = useState<EstadoPropostaMandato>(estadoInicial);
-  const [detalhe, setDetalhe] = useState<MandatoDetalhe | null>(detalheInicial);
-  const [objetivo, setObjetivo] = useState(proposta.objetivo);
-  const [horasValidade, setHorasValidade] = useState(proposta.horasValidade);
-  const [maxEfeitos, setMaxEfeitos] = useState(proposta.maxEfeitos);
-  const [tetoCustoBrl, setTetoCustoBrl] = useState(proposta.tetoCustoBrl);
-  const [alvos, setAlvos] = useState<PropostaMandatoAlvo[]>(() =>
-    proposta.alvos.map((a) => ({ ...a })),
-  );
+  const rascunhoLidoRef = useRef(false);
+  const rascunhoInicialRef = useRef<ReturnType<typeof lerRascunhoMandato>>(null);
+  if (!rascunhoLidoRef.current) {
+    rascunhoLidoRef.current = true;
+    rascunhoInicialRef.current = lerRascunhoMandato(proposta.pedidoId);
+  }
+  const rascunhoInicial = rascunhoInicialRef.current;
+
+  const [estado, setEstado] = useState<EstadoPropostaMandato>(rascunhoInicial?.estado ?? estadoInicial);
+  const [etapa, setEtapa] = useState<EtapaWizardMandato>(rascunhoInicial?.etapa ?? (estadoInicial === 'proposto' ? 1 : 3));
+  const [detalhe, setDetalhe] = useState<MandatoDetalhe | null>(rascunhoInicial?.detalhe ?? detalheInicial);
+  const [objetivo, setObjetivo] = useState(rascunhoInicial?.proposta.objetivo ?? proposta.objetivo);
+  const [horasValidade, setHorasValidade] = useState(rascunhoInicial?.proposta.horasValidade ?? proposta.horasValidade);
+  const [maxEfeitos, setMaxEfeitos] = useState(rascunhoInicial?.proposta.maxEfeitos ?? proposta.maxEfeitos);
+  const [tetoCustoBrl, setTetoCustoBrl] = useState(rascunhoInicial?.proposta.tetoCustoBrl ?? proposta.tetoCustoBrl);
+  const [alvos, setAlvos] = useState<PropostaMandatoAlvo[]>(() => (rascunhoInicial?.proposta.alvos ?? proposta.alvos).map((a) => ({ ...a })));
   const [credencial, setCredencial] = useState(credencialInicial);
   const [enviando, setEnviando] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -124,59 +132,74 @@ export function BlocoPropostaMandato({
   const pedidoCodigo = codigoCurtoPedido(proposta.pedidoId);
   const temCredencial = credencial.trim().length > 0;
 
-  function atualizarAlvo(idx: number, campo: 'casoId' | 'destinatario', valor: string) {
-    setAlvos((prev) => prev.map((a, i) => (i === idx ? { ...a, [campo]: valor } : a)));
+  useEffect(() => {
+    if (estado === 'aprovado' || estado === 'recusado') return;
+    guardarRascunhoMandato({
+      pedidoId: proposta.pedidoId,
+      proposta: { ...proposta, objetivo, horasValidade, maxEfeitos, tetoCustoBrl, alvos },
+      etapa,
+      estado,
+      detalhe,
+    });
+  }, [proposta, objetivo, horasValidade, maxEfeitos, tetoCustoBrl, alvos, etapa, estado, detalhe]);
+
+  function atualizarDestinatario(idx: number, valor: string) {
+    setAlvos((prev) => prev.map((a, i) => (i === idx ? { ...a, destinatario: valor } : a)));
   }
 
-  function validarAntesDeEnviar(): string | null {
-    if (objetivo.trim().length < 8 || objetivo.trim().length > 300) {
-      return 'O objetivo do mandato deve ter entre 8 e 300 caracteres.';
-    }
-    if (!Number.isInteger(horasValidade) || horasValidade < 1 || horasValidade > 72) {
-      return 'A vigência deve ficar entre 1 e 72 horas.';
-    }
-    if (!Number.isInteger(maxEfeitos) || maxEfeitos < 1 || maxEfeitos > 100) {
-      return 'O teto de efeitos deve ficar entre 1 e 100.';
-    }
-    if (!Number.isFinite(tetoCustoBrl) || tetoCustoBrl <= 0 || tetoCustoBrl > 500) {
-      return 'O teto de custo deve ficar entre R$ 0,01 e R$ 500,00.';
-    }
-    if (alvos.length === 0) {
-      return 'É necessário pelo menos um alvo no escopo do mandato.';
-    }
+  function validarEscopo(): string | null {
+    if (objetivo.trim().length < 8 || objetivo.trim().length > 300) return 'O objetivo do mandato deve ter entre 8 e 300 caracteres.';
+    if (alvos.length === 0) return 'É necessário pelo menos um alvo no escopo do mandato.';
     for (const a of alvos) {
-      if (!a.pedidoId.trim() || !a.casoId.trim()) {
-        return 'Todos os alvos precisam de pedido e caso preenchidos.';
-      }
+      if (!a.pedidoId.trim() || !a.casoId.trim()) return 'Todos os alvos precisam de pedido e caso preenchidos.';
       const dest = a.destinatario.trim().toLowerCase();
-      if (!dest || !destinatarioDeDemonstracao(dest)) {
-        return 'O canal simulado exige destinatário controlado (@loopback.test ou @example.test).';
-      }
+      if (!dest || !destinatarioDeDemonstracao(dest)) return 'Use um destinatário controlado (@loopback.test ou @example.test).';
     }
     return null;
   }
 
-  async function criarEAprovarSePossivel() {
-    if (enviando) return;
-    const problema = validarAntesDeEnviar();
+  function validarLimites(): string | null {
+    if (!Number.isInteger(horasValidade) || horasValidade < 1 || horasValidade > 72) return 'A vigência deve ficar entre 1 e 72 horas.';
+    if (!Number.isInteger(maxEfeitos) || maxEfeitos < 1 || maxEfeitos > 100) return 'O máximo de efeitos deve ficar entre 1 e 100.';
+    if (!Number.isFinite(tetoCustoBrl) || tetoCustoBrl <= 0 || tetoCustoBrl > 500) return 'O teto deve ficar entre R$ 0,01 e R$ 500,00.';
+    return null;
+  }
+
+  function continuar() {
+    const problema = etapa === 1 ? validarEscopo() : validarLimites();
     if (problema) {
       setErro(problema);
+      return;
+    }
+    setErro(null);
+    setEtapa(proximaEtapaWizard(etapa));
+  }
+
+  function voltar() {
+    setErro(null);
+    setEtapa(etapaAnteriorWizard(etapa));
+  }
+
+  async function criarEAprovarSePossivel() {
+    if (enviando) return;
+    const problema = validarEscopo() ?? validarLimites();
+    if (problema) {
+      setErro(problema);
+      setEtapa(validarEscopo() ? 1 : 2);
       return;
     }
 
     setEnviando(true);
     setErro(null);
     setAviso(null);
-
     const iniciaEm = new Date().toISOString();
-    const expiraEm = new Date(Date.now() + horasValidade * 3_600_000).toISOString();
+    const expiraEm = new Date(Date.now() + horasValidade * 60 * 60 * 1000).toISOString();
     const alvosLimpos = alvos.map((a) => ({
       pedidoId: a.pedidoId.trim(),
       casoId: a.casoId.trim(),
       destinatario: a.destinatario.trim().toLowerCase(),
     }));
     const definicao = {
-      versaoSchema: 1,
       objetivo: objetivo.trim(),
       escopo: {
         pedidos: [...new Set(alvosLimpos.map((a) => a.pedidoId))],
@@ -188,11 +211,7 @@ export function BlocoPropostaMandato({
       canais: ['email_loopback'],
       regraDestinatarios: { tipo: 'destinatarios_explicitos' },
       vigencia: { iniciaEm, expiraEm },
-      limites: {
-        maxEfeitos,
-        maxTentativasPorEfeito: 1,
-        tetoCustoBrl: Number(tetoCustoBrl.toFixed(2)),
-      },
+      limites: { maxEfeitos, maxTentativasPorEfeito: 1, tetoCustoBrl: Number(tetoCustoBrl.toFixed(2)) },
       parada: { pararEmPrimeiroBloqueio: true },
     };
 
@@ -202,38 +221,30 @@ export function BlocoPropostaMandato({
         body: JSON.stringify({ definicao }),
       });
       setDetalhe(criado);
-
       const token = credencial.trim();
       if (!token) {
         setEstado('criado_pendente_aprovacao');
-        const msg =
-          'Proposta registrada no servidor (ainda sem aprovação). Informe a credencial de aprovador abaixo para aprovar agora ou acompanhe em Mandatos.';
+        const msg = 'Proposta registrada no servidor, ainda sem aprovação. Informe a credencial ou acompanhe em Mandatos.';
         setAviso(msg);
         aoAnunciar?.(msg);
         window.requestAnimationFrame(() => credInputRef.current?.focus());
         return;
       }
-
       try {
         const aprovado = await enviarJsonMandato<MandatoDetalhe>(
           `/api/autonomia/mandatos/${encodeURIComponent(criado.mandato.mandatoId)}/aprovar`,
-          {
-            method: 'POST',
-            headers: { authorization: `Bearer ${token}` },
-            body: JSON.stringify({ versao: criado.mandato.versao }),
-          },
+          { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ versao: criado.mandato.versao }) },
         );
         setDetalhe(aprovado);
         setEstado('aprovado');
+        limparRascunhoMandato(proposta.pedidoId);
         const msg = 'Mandato aprovado pelo servidor. As ações cobertas seguem em execução controlada.';
         setAviso(msg);
         aoAnunciar?.(msg);
       } catch (errAprovar) {
         setEstado('criado_pendente_aprovacao');
         const msg = mensagemErroMandato(errAprovar);
-        setErro(
-          `Proposta registrada, mas a aprovação foi recusada: ${msg}`,
-        );
+        setErro(`Proposta registrada, mas a aprovação foi recusada: ${msg}`);
         aoAnunciar?.(msg);
         window.requestAnimationFrame(() => credInputRef.current?.focus());
       }
@@ -254,21 +265,17 @@ export function BlocoPropostaMandato({
       credInputRef.current?.focus();
       return;
     }
-
     setEnviando(true);
     setErro(null);
     setAviso(null);
     try {
       const aprovado = await enviarJsonMandato<MandatoDetalhe>(
         `/api/autonomia/mandatos/${encodeURIComponent(detalhe.mandato.mandatoId)}/aprovar`,
-        {
-          method: 'POST',
-          headers: { authorization: `Bearer ${token}` },
-          body: JSON.stringify({ versao: detalhe.mandato.versao }),
-        },
+        { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ versao: detalhe.mandato.versao }) },
       );
       setDetalhe(aprovado);
       setEstado('aprovado');
+      limparRascunhoMandato(proposta.pedidoId);
       const msg = 'Mandato aprovado pelo servidor. As ações cobertas seguem em execução controlada.';
       setAviso(msg);
       aoAnunciar?.(msg);
@@ -284,6 +291,7 @@ export function BlocoPropostaMandato({
   function recusarProposta() {
     if (enviando) return;
     setEstado('recusado');
+    limparRascunhoMandato(proposta.pedidoId);
     setErro(null);
     setAviso(null);
     aoRecusar?.();
@@ -292,307 +300,156 @@ export function BlocoPropostaMandato({
 
   function reabrirProposta() {
     setEstado(detalhe ? 'criado_pendente_aprovacao' : 'proposto');
+    setEtapa(detalhe ? 3 : 1);
     setErro(null);
     setAviso(null);
   }
 
-  const seloEstado = (() => {
-    switch (estado) {
-      case 'aprovado':
-        return { classe: 'pilula-ok', texto: 'Mandato aprovado' };
-      case 'criado_pendente_aprovacao':
-        return { classe: 'pilula-warn', texto: 'Proposta registrada · aguarda aprovação' };
-      case 'recusado':
-        return { classe: 'pilula-sutil', texto: 'Proposta recusada' };
-      default:
-        return { classe: 'pilula-coord', texto: 'Pronto para revisão' };
-    }
-  })();
+  const seloEstado = estado === 'aprovado'
+    ? { classe: 'pilula-ok', texto: 'Mandato aprovado' }
+    : estado === 'criado_pendente_aprovacao'
+      ? { classe: 'pilula-neutra', texto: 'Aguarda aprovação' }
+      : estado === 'recusado'
+        ? { classe: 'pilula-sutil', texto: 'Proposta recusada' }
+        : { classe: 'pilula-neutra', texto: 'Em revisão' };
 
   const notaHonesta = proposta.somenteLeitura
-    ? 'Pedido de exemplo da demonstração: se você ainda estiver no workspace de exemplo (somente leitura), o servidor recusa gravar ou aprovar mandatos até o envio de documentos na sua sessão.'
+    ? 'Pedido de demonstração em workspace somente leitura: o servidor pode recusar gravação até você ingerir documentos na sua sessão.'
     : proposta.notaEscopo ?? null;
 
+  const preview = (
+    <dl className="ia-mandato-overview">
+      <div className="ia-mandato-overview-largo"><dt>Objetivo</dt><dd>{objetivo}</dd></div>
+      <div className="ia-mandato-overview-largo">
+        <dt>Alvos</dt>
+        <dd>
+          <ul className="ia-mandato-alvos">
+            {alvos.map((alvo, idx) => (
+              <li key={`${alvo.casoId}-${idx}`}>
+                <strong>{alvo.tituloCaso}</strong>
+                <span>{alvo.destinatario || 'sem destinatário'} · caso <span className="mono">{casoCurto(alvo.casoId)}</span></span>
+              </li>
+            ))}
+          </ul>
+        </dd>
+      </div>
+      <div><dt>Ação coberta</dt><dd>Solicitar status</dd></div>
+      <div><dt>Canal</dt><dd>{rotuloCanalMandato('email_loopback')}</dd></div>
+      <div><dt>Vigência</dt><dd className="num">{horasValidade} {horasValidade === 1 ? 'hora' : 'horas'}</dd></div>
+      <div><dt>Teto</dt><dd className="num">até {maxEfeitos} efeitos · {formatarMoedaBrl(tetoCustoBrl)}</dd></div>
+      <div className="ia-mandato-overview-largo"><dt>Aprovação</dt><dd>{temCredencial ? 'credencial informada para aprovar agora' : 'sem credencial; registra para aprovação posterior'}</dd></div>
+    </dl>
+  );
+
   return (
-    <section
-      className="ia-mandato-card"
-      aria-labelledby={tituloId}
-      data-estado={estado}
-    >
+    <section className="ia-mandato-card" aria-labelledby={tituloId} data-estado={estado}>
       <header className="ia-mandato-cab">
         <div className="ia-mandato-cab-titulo">
-          <span className="ia-mandato-icone" aria-hidden="true">
-            <IconeMandato />
-          </span>
           <div>
             <h3 id={tituloId}>Proposta de mandato autônomo</h3>
-            <p className="ia-mandato-sub">
-              {proposta.nomePedido} · pedido <span className="mono">{pedidoCodigo}</span>
-            </p>
+            <p className="ia-mandato-sub">{proposta.nomePedido} · pedido <span className="mono">{pedidoCodigo}</span></p>
           </div>
         </div>
         <span className={seloEstado.classe}>{seloEstado.texto}</span>
       </header>
 
-      {notaHonesta && estado !== 'recusado' && estado !== 'aprovado' && (
-        <p className="ia-mandato-nota" role="note">
-          {notaHonesta}
-        </p>
-      )}
+      {notaHonesta && estado !== 'recusado' && estado !== 'aprovado' && <p className="ia-mandato-nota" role="note">{notaHonesta}</p>}
 
-      <dl className="ia-mandato-dl">
-        <div className="ia-mandato-dl-linha ia-mandato-dl-largo">
-          <dt>Objetivo</dt>
-          <dd>{objetivo}</dd>
-        </div>
+      {estado === 'proposto' ? (
+        <div className="ia-mandato-wizard">
+          <div className="ia-mandato-etapas" aria-label={`Etapa ${etapa} de 3`}>
+            <span className="num">Etapa {etapa} de 3</span>
+            <span>{etapa === 1 ? 'Escopo e alvo' : etapa === 2 ? 'Limites e aprovação' : 'Prévia final'}</span>
+          </div>
 
-        <div className="ia-mandato-dl-linha ia-mandato-dl-largo">
-          <dt>Escopo</dt>
-          <dd>
-            <ul className="ia-mandato-alvos">
-              {alvos.map((alvo, idx) => (
-                <li key={`${alvo.casoId}-${idx}`} className="ia-mandato-alvo">
-                  <strong>{alvo.tituloCaso}</strong>
-                  <span className="ia-mandato-alvo-dest mono">
-                    {alvo.destinatario || 'Sem destinatário de demonstração'}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </dd>
-        </div>
-
-        <div className="ia-mandato-dl-linha">
-          <dt>Ações cobertas</dt>
-          <dd>{rotuloAcaoCoberta('solicitar_status') === 'pedido de status' ? 'Solicitar status' : rotuloAcaoCoberta('solicitar_status')}</dd>
-        </div>
-
-        <div className="ia-mandato-dl-linha">
-          <dt>Canal</dt>
-          <dd>{rotuloCanalMandato('email_loopback')}</dd>
-        </div>
-
-        <div className="ia-mandato-dl-linha">
-          <dt>Vigência</dt>
-          <dd className="num">
-            {horasValidade} {horasValidade === 1 ? 'hora' : 'horas'}
-          </dd>
-        </div>
-
-        <div className="ia-mandato-dl-linha">
-          <dt>Limites</dt>
-          <dd className="num">
-            até {maxEfeitos} {maxEfeitos === 1 ? 'efeito' : 'efeitos'} · teto {formatarMoedaBrl(tetoCustoBrl)}
-          </dd>
-        </div>
-      </dl>
-
-      {estado === 'proposto' && (
-        <details className="ia-mandato-ajuste">
-          <summary>Ajustar vigência, teto ou alvos</summary>
-          <div className="ia-mandato-ajuste-corpo">
-            <label className="ia-mandato-campo" htmlFor={objId}>
-              <span>Objetivo</span>
-              <textarea
-                id={objId}
-                rows={2}
-                minLength={8}
-                maxLength={300}
-                value={objetivo}
-                onChange={(e) => setObjetivo(e.target.value)}
-              />
-            </label>
-
-            <div className="ia-mandato-ajuste-grid">
-              <label className="ia-mandato-campo" htmlFor={horasId}>
-                <span>Vigência (horas)</span>
-                <input
-                  id={horasId}
-                  type="number"
-                  min={1}
-                  max={72}
-                  value={horasValidade}
-                  onChange={(e) => setHorasValidade(Number(e.target.value))}
-                />
+          {etapa === 1 && (
+            <div className="ia-mandato-etapa">
+              <label className="ia-mandato-campo" htmlFor={objId}>
+                <span>Objetivo</span>
+                <textarea id={objId} rows={2} minLength={8} maxLength={300} value={objetivo} onChange={(e) => setObjetivo(e.target.value)} />
               </label>
-
-              <label className="ia-mandato-campo" htmlFor={efeitosId}>
-                <span>Máximo de efeitos</span>
-                <input
-                  id={efeitosId}
-                  type="number"
-                  min={1}
-                  max={100}
-                  value={maxEfeitos}
-                  onChange={(e) => setMaxEfeitos(Number(e.target.value))}
-                />
-              </label>
-
-              <label className="ia-mandato-campo" htmlFor={tetoId}>
-                <span>Teto (R$)</span>
-                <input
-                  id={tetoId}
-                  type="number"
-                  min={0.5}
-                  max={500}
-                  step={0.5}
-                  value={tetoCustoBrl}
-                  onChange={(e) => setTetoCustoBrl(Number(e.target.value))}
-                />
-              </label>
+              <div className="ia-mandato-alvos-edicao">
+                {alvos.map((alvo, idx) => (
+                  <div key={`${alvo.casoId}-${idx}`} className="ia-mandato-alvo-edit">
+                    <div className="ia-mandato-alvo-resumo">
+                      <strong>{alvo.tituloCaso}</strong>
+                      <span className="meta">caso <span className="mono">{casoCurto(alvo.casoId)}</span></span>
+                    </div>
+                    <label className="ia-mandato-campo">
+                      <span>Destinatário controlado</span>
+                      <input type="email" placeholder="contato@loopback.test" value={alvo.destinatario} onChange={(e) => atualizarDestinatario(idx, e.target.value)} />
+                    </label>
+                  </div>
+                ))}
+              </div>
             </div>
+          )}
 
-            <div className="ia-mandato-ajuste-alvos">
-              {alvos.map((alvo, idx) => (
-                <div key={`edit-${idx}`} className="ia-mandato-ajuste-alvo-linha">
-                  <label className="ia-mandato-campo">
-                    <span>Caso {idx + 1} ({alvo.tituloCaso})</span>
-                    <input
-                      type="text"
-                      value={alvo.casoId}
-                      onChange={(e) => atualizarAlvo(idx, 'casoId', e.target.value)}
-                    />
-                  </label>
-                  <label className="ia-mandato-campo">
-                    <span>Destinatário controlado</span>
-                    <input
-                      type="email"
-                      placeholder="contato@loopback.test"
-                      value={alvo.destinatario}
-                      onChange={(e) => atualizarAlvo(idx, 'destinatario', e.target.value)}
-                    />
-                  </label>
+          {etapa === 2 && (
+            <div className="ia-mandato-etapa">
+              <div className="ia-mandato-campo">
+                <span>Vigência</span>
+                <div className="ia-mandato-chips" role="group" aria-label="Vigência em horas">
+                  {VIGENCIAS_RAPIDAS.map((h) => (
+                    <button key={h} type="button" aria-pressed={horasValidade === h} onClick={() => setHorasValidade(h)}>{h}h</button>
+                  ))}
                 </div>
-              ))}
+              </div>
+              <div className="ia-mandato-limites">
+                <label className="ia-mandato-campo" htmlFor={efeitosId}><span>Máximo de efeitos</span><input id={efeitosId} type="number" min={1} max={100} value={maxEfeitos} onChange={(e) => setMaxEfeitos(Number(e.target.value))} /></label>
+                <label className="ia-mandato-campo" htmlFor={tetoId}><span>Teto (R$)</span><input id={tetoId} type="number" min={0.5} max={500} step={0.5} value={tetoCustoBrl} onChange={(e) => setTetoCustoBrl(Number(e.target.value))} /></label>
+              </div>
+              <label className="ia-mandato-campo" htmlFor={credId}>
+                <span>Credencial de aprovador <em>opcional</em></span>
+                <input ref={credInputRef} id={credId} type="password" autoComplete="off" placeholder="Token Bearer do aprovador" value={credencial} onChange={(e) => setCredencial(e.target.value)} />
+              </label>
             </div>
-          </div>
-        </details>
-      )}
+          )}
 
-      {estado === 'proposto' && (
-        <details className="ia-mandato-cred">
-          <summary>Credencial de aprovador (opcional para aprovar agora)</summary>
-          <div className="ia-mandato-cred-corpo">
-            <label className="ia-mandato-campo" htmlFor={credId}>
-              <span>Credencial de aprovador</span>
-              <input
-                ref={credInputRef}
-                id={credId}
-                type="password"
-                autoComplete="off"
-                placeholder="Token Bearer do aprovador"
-                value={credencial}
-                onChange={(e) => setCredencial(e.target.value)}
-              />
-            </label>
-            <p className="ia-mandato-dica">
-              Sem credencial, a proposta é apenas registrada no servidor para aprovação posterior em Mandatos.
-            </p>
-          </div>
-        </details>
+          {etapa === 3 && <div className="ia-mandato-etapa ia-mandato-preview">{preview}</div>}
+        </div>
+      ) : (
+        <div className="ia-mandato-preview">{preview}</div>
       )}
 
       {estado === 'criado_pendente_aprovacao' && (
-        <div className="ia-mandato-cred-inline">
-          <label className="ia-mandato-campo" htmlFor={credId}>
-            <span>Credencial de aprovador</span>
-            <input
-              ref={credInputRef}
-              id={credId}
-              type="password"
-              autoComplete="off"
-              placeholder="Token Bearer do aprovador"
-              value={credencial}
-              onChange={(e) => setCredencial(e.target.value)}
-            />
-          </label>
-        </div>
+        <label className="ia-mandato-campo ia-mandato-cred-inline" htmlFor={credId}>
+          <span>Credencial de aprovador</span>
+          <input ref={credInputRef} id={credId} type="password" autoComplete="off" placeholder="Token Bearer do aprovador" value={credencial} onChange={(e) => setCredencial(e.target.value)} />
+        </label>
       )}
 
-      {erro && (
-        <div className="ia-mandato-alerta" role="alert">
-          <IconeErro />
-          <span>{erro}</span>
-        </div>
-      )}
-
-      {aviso && (
-        <div className="ia-mandato-aviso" role="status">
-          <IconeOk />
-          <span>{aviso}</span>
-        </div>
-      )}
-
-      {estado === 'recusado' && (
-        <p className="ia-mandato-recusado-msg">
-          Proposta recusada pelo operador. Nenhum mandato foi gravado ou enviado.
-        </p>
-      )}
+      {erro && <div className="ia-mandato-alerta" role="alert"><IconeErro /><span>{erro}</span></div>}
+      {aviso && <div className="ia-mandato-aviso" role="status"><IconeOk /><span>{aviso}</span></div>}
+      {estado === 'recusado' && <p className="ia-mandato-recusado-msg">Proposta recusada pelo operador. Nenhum mandato foi gravado ou enviado.</p>}
 
       <footer className="ia-mandato-acoes">
         {estado === 'proposto' && (
           <>
-            <button
-              type="button"
-              className="ia-mandato-btn-primario"
-              disabled={enviando}
-              onClick={() => void criarEAprovarSePossivel()}
-            >
-              {enviando
-                ? (temCredencial ? 'Aprovando mandato…' : 'Registrando proposta…')
-                : (temCredencial ? 'Aprovar mandato' : 'Registrar proposta')}
-            </button>
-            <button
-              type="button"
-              className="botao-sutil"
-              disabled={enviando}
-              onClick={recusarProposta}
-            >
-              Recusar proposta
-            </button>
+            {etapa > 1 && <button type="button" className="botao-sutil" disabled={enviando} onClick={voltar}>{etapa === 3 ? 'Voltar e editar' : 'Voltar'}</button>}
+            {etapa < 3 ? (
+              <button type="button" className="ia-mandato-btn-primario" onClick={continuar}>{etapa === 1 ? 'Continuar' : 'Ver prévia'}</button>
+            ) : (
+              <button type="button" className="ia-mandato-btn-primario" disabled={enviando} onClick={() => void criarEAprovarSePossivel()}>
+                {enviando ? (temCredencial ? 'Aprovando mandato…' : 'Registrando proposta…') : (temCredencial ? 'Aprovar mandato' : 'Registrar proposta')}
+              </button>
+            )}
+            <button type="button" className="botao-sutil" disabled={enviando} onClick={recusarProposta}>Recusar</button>
           </>
         )}
-
         {estado === 'criado_pendente_aprovacao' && (
           <>
-            <button
-              type="button"
-              className="ia-mandato-btn-primario"
-              disabled={enviando}
-              onClick={() => void aprovarMandatoRegistrado()}
-            >
-              {enviando ? 'Aprovando…' : 'Aprovar agora'}
-            </button>
-            <a href="#/mandatos" className="botao-sutil ia-mandato-link">
-              <span>Acompanhar em Mandatos</span>
-              <IconeSeta />
-            </a>
+            <button type="button" className="ia-mandato-btn-primario" disabled={enviando} onClick={() => void aprovarMandatoRegistrado()}>{enviando ? 'Aprovando…' : 'Aprovar agora'}</button>
+            <a href="#/mandatos" className="botao-sutil ia-mandato-link"><span>Acompanhar em Mandatos</span><IconeSeta /></a>
           </>
         )}
-
         {estado === 'aprovado' && (
           <div className="ia-mandato-aprovado-rodape">
-            {detalhe && (
-              <span className="ia-mandato-id mono">
-                {detalhe.mandato.mandatoId} · v{detalhe.mandato.versao}
-              </span>
-            )}
-            <a href="#/mandatos" className="ia-mandato-btn-primario ia-mandato-link">
-              <span>Acompanhar em Mandatos</span>
-              <IconeSeta />
-            </a>
+            {detalhe && <span className="ia-mandato-id mono">{detalhe.mandato.mandatoId} · v{detalhe.mandato.versao}</span>}
+            <a href="#/mandatos" className="ia-mandato-btn-primario ia-mandato-link"><span>Acompanhar em Mandatos</span><IconeSeta /></a>
           </div>
         )}
-
-        {estado === 'recusado' && (
-          <button
-            type="button"
-            className="botao-sutil"
-            onClick={reabrirProposta}
-          >
-            Reabrir proposta
-          </button>
-        )}
+        {estado === 'recusado' && <button type="button" className="botao-sutil" onClick={reabrirProposta}>Reabrir proposta</button>}
       </footer>
     </section>
   );

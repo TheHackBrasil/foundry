@@ -25,6 +25,7 @@ import { movimentoReduzidoAgora } from '../shaders/index.ts';
 import '../painel-v2.css';
 import type { FasePresenca } from '../usePresencaAnimada.ts';
 import type { Carga } from '../useTorre.ts';
+import type { CasoLista } from '../operacao/dominio.ts';
 import { codigoCurtoPedido } from './assistente/conversaUtils.ts';
 import { TextoAgente } from './assistente/TextoAgente.tsx';
 import { DescricaoAoVivo } from './evidencia/DescricaoAoVivo.tsx';
@@ -56,6 +57,7 @@ export interface EvidenciaLateralIAProps {
   pedidoId: string | null;
   projecao: Carga<ProjecaoPedido>;
   daSessao: boolean;
+  casosAbertos?: readonly CasoLista[];
   focoAtivo: AlvoFocoGenUI | null;
   aoFocar: (alvo: AlvoFocoGenUI | null) => void;
   aoAbrirNaTorre: (pedidoId: string, foco?: AlvoFocoGenUI | null) => void;
@@ -109,6 +111,7 @@ export function EvidenciaLateralIA({
   pedidoId,
   projecao,
   daSessao,
+  casosAbertos = [],
   focoAtivo,
   aoFocar,
   aoAbrirNaTorre,
@@ -155,7 +158,7 @@ export function EvidenciaLateralIA({
   }, [focoAtivo]);
 
   const dados = projecao.estado === 'ok' ? projecao.dados : null;
-  const acaoCaso = useMemo(() => (dados ? proximaAcaoPedido(dados) : null), [dados]);
+  const acaoCaso = useMemo(() => (dados ? proximaAcaoPedido(dados, casosAbertos) : null), [dados, casosAbertos]);
 
   const matriz = useMemo(
     () => (dados ? montarMatriz(dados.versoes, dados.divergencias) : null),
@@ -620,9 +623,15 @@ export function EvidenciaLateralIA({
           <h3 id={`${id}-acao-caso`}>{acaoCaso.titulo}</h3>
           <p>{acaoCaso.diagnostico}</p>
           <div className="ia-caso-acao-linha">
-            <button type="button" className="botao" onClick={executarAcaoCaso}>
-              {acaoCaso.rotuloAcao}
-            </button>
+            {acaoCaso.href ? (
+              <a className="botao" href={acaoCaso.href}>
+                {acaoCaso.rotuloAcao}
+              </a>
+            ) : (
+              <button type="button" className="botao" onClick={executarAcaoCaso}>
+                {acaoCaso.rotuloAcao}
+              </button>
+            )}
             {acaoCaso.tipo === 'execucao_incerta' && (
               <span className="pilula-warn">não reenvie automaticamente</span>
             )}
@@ -633,6 +642,7 @@ export function EvidenciaLateralIA({
               <li>{dados.divergencias.length} {dados.divergencias.length === 1 ? 'divergência projetada' : 'divergências projetadas'}</li>
               <li>{dados.tarefas.length} {dados.tarefas.length === 1 ? 'tarefa aberta' : 'tarefas abertas'}</li>
               <li>{dados.intencoesNotificacao.filter((i) => i.estado === 'pendente').length} execução(ões) sem recibo</li>
+              <li>{casosAbertos.length} {casosAbertos.length === 1 ? 'caso aberto' : 'casos abertos'} na operação</li>
             </ul>
           </details>
         </section>

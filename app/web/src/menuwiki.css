@@ -117,15 +117,6 @@
   height: 1.0625rem;
   flex: none;
 }
-.rail-ia-flagship-ponto {
-  margin-inline-start: auto;
-  width: 0.375rem;
-  height: 0.375rem;
-  border-radius: var(--r-pill);
-  background: var(--cord);
-  flex: none;
-  transition: opacity var(--dur-micro) ease, transform var(--dur-micro) ease;
-}
 @media (hover: hover) and (pointer: fine) {
   .rail-ia-flagship:not([aria-current='page']):hover {
     background: rgba(245, 242, 235, 0.13);
@@ -137,10 +128,6 @@
   color: var(--rail);
   border-color: transparent;
   font-weight: 700;
-}
-.rail-ia-flagship[aria-current='page'] .rail-ia-flagship-ponto {
-  opacity: 0;
-  transform: scale(0.5);
 }
 
 /* Grupo auxiliar da navegacao principal: botao de abrir na voz dos titulos
@@ -224,7 +211,6 @@
     transition: none;
   }
   .rail-ia-flagship,
-  .rail-ia-flagship-ponto,
   .rail-nav-aux-btn,
   .rail-nav-aux-itens,
   .mw-item-link {

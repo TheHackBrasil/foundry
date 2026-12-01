@@ -1,7 +1,8 @@
 // parar.mjs: derruba so o que iniciar.mjs subiu. Mata o processo do
 // servidor cujo pid esta em .local/servidor.pid e cujo cwd confirma ser o
 // app/ deste worktree (nunca envia sinal a pid alheio), e para o container
-// do projeto compose proprio. O volume do postgres dedicado fica intacto.
+// do projeto compose proprio. O volume do postgres dedicado fica intacto,
+// exceto com --limpar, que derruba com down -v.
 
 import { existsSync, rmSync } from 'node:fs';
 import {
@@ -33,12 +34,14 @@ if (!pid) {
 }
 if (existsSync(ARQ_PID)) rmSync(ARQ_PID);
 
+const limparVolume = process.argv.includes('--limpar');
 const env = lerEnvLocal();
 const porta = env?.DATABASE_URL?.match(/:(\d+)\/foundry/)?.[1];
-const stop = compose(['stop'], porta ? { DEMO_PG_PORT: porta } : {});
+const acao = limparVolume ? ['down', '-v'] : ['stop'];
+const stop = compose(acao, porta ? { DEMO_PG_PORT: porta } : {});
 if (stop.status === 0) {
-  console.log('postgres dedicado parado (container e volume preservados)');
+  console.log(limparVolume ? 'postgres dedicado removido com volume limpo (--limpar)' : 'postgres dedicado parado (container e volume preservados)');
 } else {
-  console.log(`compose stop retornou ${stop.status}: ${stop.stderr || stop.stdout || 'sem saida'}`);
+  console.log(`compose ${acao.join(' ')} retornou ${stop.status}: ${stop.stderr || stop.stdout || 'sem saida'}`);
 }
 console.log('para subir de novo: node scripts/demo-mandatos/iniciar.mjs');

@@ -24,8 +24,7 @@ describe('primeiro uso real', () => {
       revisao: [],
       aoEnviarDocumento: () => undefined,
     }));
-    expect(html).toContain('Primeiro uso real');
+    expect(html).toContain('Começar com dados reais');
     expect(html).toContain('Enviar documento');
-    expect(html).toContain('A demonstração não conta como operação real');
   });
 });

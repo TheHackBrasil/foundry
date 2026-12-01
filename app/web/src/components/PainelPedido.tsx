@@ -730,9 +730,9 @@ function Conteudo({
       return (
         <span className="kpi-vis kpi-vis-prazo" aria-hidden="true">
           <span className="kpi-vis-trilha" />
-          <span className="kpi-vis-ponto-base" />
+          <span className="kpi-vis-marcador-base" />
           <span className="kpi-vis-desvio-trilha" />
-          <span className="kpi-vis-ponto-dv" />
+          <span className="kpi-vis-marcador-dv" />
         </span>
       );
     }

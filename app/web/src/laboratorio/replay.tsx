@@ -92,7 +92,7 @@ export function ReplayEvidencias({ evidencias, idBase }: { evidencias: Evidencia
               <span className="lab-replay-passo-titulo">
                 {tituloPasso(ev, i)}
               </span>
-              <span className={`lab-replay-ponto lab-classe-${ev.classificacao}`} aria-hidden="true" />
+              <span className={`lab-replay-marcador lab-classe-${ev.classificacao}`} aria-hidden="true" />
             </button>
           </li>
         ))}

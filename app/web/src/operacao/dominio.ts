@@ -184,7 +184,7 @@ export function classeStatusCaso(s: StatusCaso): string {
     case 'atribuido':
       return 'pilula-coord';
     default:
-      return 'pilula-warn';
+      return 'pilula-neutra';
   }
 }
 

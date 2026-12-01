@@ -79,7 +79,6 @@ describe('SeletorPedidoPopover (SSR)', () => {
       createElement(SeletorPedidoPopover, {
         pedidos: PEDIDOS,
         pedidoId: KRONA.pedidoId,
-        divergenteAtual: true,
         aoSelecionar: () => {},
       }),
     );

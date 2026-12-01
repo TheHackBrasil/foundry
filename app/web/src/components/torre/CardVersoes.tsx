@@ -25,7 +25,7 @@ export const CardVersoes = memo(function CardVersoes({ versoes }: CardVersoesPro
       <ul className="versoes">
         {recentes.map((v) => (
           <li key={`${v.fonte}-${v.versao}`}>
-            <span className="versao-ponto" aria-hidden="true" />
+            <span className="versao-marcador" aria-hidden="true" />
             <time dateTime={v.geradaEm}>{formatarMomento(v.geradaEm)}</time>
             <span>
               <strong>{rotuloFonte(v.fonte)}</strong> v{v.versao}{' '}

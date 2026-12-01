@@ -145,10 +145,9 @@ export function DemoInterativa({
       <div className="demo-cab">
         <div className="demo-cab-texto">
           <div className="demo-titulo-linha">
-            <h2 id="demo-t">Demonstração interativa</h2>
-            <span className="demo-tag">Ambiente simulado</span>
+            <h2 id="demo-t">Demonstração guiada</h2>
           </div>
-          <p className="meta">Cenário guiado e isolado da operação real, sem usar contatos pessoais.</p>
+          <p className="meta">Roteiro sintético isolado: divergência, cobrança e conclusão.</p>
         </div>
       </div>
 

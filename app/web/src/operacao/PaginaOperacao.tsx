@@ -640,15 +640,6 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
         </button>
       )}
 
-      {/* Status discreto de notificações apenas quando já decididas (concedida ou negada). */}
-      {(permissaoNotif === 'concedida' || permissaoNotif === 'negada') && (
-        <p className="meta op-painel-op-notif">
-          {permissaoNotif === 'concedida'
-            ? 'Notificações do operador ativas: aviso quando ele escala ou resolve um caso.'
-            : 'O navegador bloqueou as notificações: libere nas configurações do site para ouvir quando o operador precisar de você.'}
-        </p>
-      )}
-
       <BriefingOperador
         key={briefingSessao}
         aberto={briefingAberto}
@@ -769,10 +760,16 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
               {grupos.map((g) => (
                 <section key={g.pedidoId} className="op-grupo" aria-label={`Pedido ${chaveCurta(g.pedidoId)}`}>
                   <h3 className="op-grupo-t">
-                    <span className="mono">{chaveCurta(g.pedidoId)}</span>
-                    <span className="meta num">
-                      {g.casos.length} {g.casos.length === 1 ? 'caso' : 'casos'}
+                    <span className="op-grupo-id">
+                      {(() => {
+                        const emitente = (g.casos[0] as CasoLista & { emitente?: string | null }).emitente?.trim();
+                        return emitente && emitente.toLowerCase() !== 'a confirmar' ? <span>{emitente}</span> : null;
+                      })()}
+                      <span className="mono">{chaveCurta(g.pedidoId)}</span>
                     </span>
+                    <span className="meta num">
+                      <time dateTime={g.maisRecente}>{formatarMomento(g.maisRecente)}</time>
+                                          </span>
                   </h3>
                   <ol className="op-fila">
                     {g.casos.map((c) => (
@@ -789,12 +786,16 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
                           {c.excecao?.principalId === c.id && linhaExcecao(c) && (
                             <span className="meta op-caso-excecao">{linhaExcecao(c)}</span>
                           )}
-                          <span className="op-caso-topo">
-                            <span className={classeStatusCaso(c.status)}>{rotuloStatusCaso(c.status)}</span>
-                            <time className="meta mono num" dateTime={c.abertoEm}>
-                              {formatarMomento(c.abertoEm)}
-                            </time>
-                          </span>
+                          {(c.status !== 'aberto' || formatarMomento(c.abertoEm) !== formatarMomento(g.maisRecente)) && (
+                            <span className="op-caso-topo">
+                              {c.status !== 'aberto' && <span className={classeStatusCaso(c.status)}>{rotuloStatusCaso(c.status)}</span>}
+                              {formatarMomento(c.abertoEm) !== formatarMomento(g.maisRecente) && (
+                                <time className="meta mono num" dateTime={c.abertoEm}>
+                                  {formatarMomento(c.abertoEm)}
+                                </time>
+                              )}
+                            </span>
+                          )}
                         </button>
                       </li>
                     ))}
@@ -904,17 +905,9 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
           )}
           {detalhe.estado === 'ok' && casoAtual && (
             <article className="op-card slab-mineral" aria-label={`Caso ${casoAtual.id}`}>
-              <div className="op-caso-topo">
-                <span className={classeStatusCaso(casoAtual.status)}>
-                  {rotuloStatusCaso(casoAtual.status)}
-                </span>
-                <span className="pilula-neutra">
-                  {casoAtual.origem === 'pendencia' ? 'pendência' : 'divergência'}
-                </span>
-                <span className={ehDadoRealDaSessao(casoAtual) ? 'pilula-ok' : 'pilula-sutil'}>
-                  {rotuloProveniencia(casoAtual)}{!ehDadoRealDaSessao(casoAtual) ? ', somente leitura' : ''}
-                </span>
-              </div>
+              <p className="op-caso-meta-linha meta">
+                {rotuloStatusCaso(casoAtual.status)} · {casoAtual.origem === 'pendencia' ? 'pendência' : 'divergência'} · {rotuloProveniencia(casoAtual)}{!ehDadoRealDaSessao(casoAtual) ? ', somente leitura' : ''}
+              </p>
 
               <h3 className="op-card-titulo">{tituloCaso(casoAtual)}</h3>
               <div className="op-caso-links">
@@ -923,7 +916,7 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
                   className="botao-sutil op-link-pedido"
                   onClick={() => aoAbrirNaTorre(casoAtual.pedidoId)}
                 >
-                  Abrir a visão do pedido <span className="mono">{chaveCurta(casoAtual.pedidoId)}</span>
+                  Abrir a visão do pedido
                 </button>
                 {aoAbrirAssistente && (
                   <button
