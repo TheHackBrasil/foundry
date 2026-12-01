@@ -14,31 +14,38 @@ Abra a URL. A primeira visita cria uma sessão própria (cookie do
 navegador): seus envios, contatos e casos ficam isolados dos demais
 visitantes. Em janela anônima cada sessão é nova.
 
-A página inicial mostra dois cards de entrada:
+A página inicial abre na **Fila de trabalho** e traz a seção
+"Começar por um documento de exemplo", com ingestão em um clique.
+Abaixo, o bloco recolhido **Guia opcional** reúne dois caminhos:
 
-- **Demonstração interativa** (marcada "Ambiente simulado"): cenário
-  guiado e isolado da operação real, sem usar contatos pessoais. É o
-  caminho A abaixo.
-- **Primeiro uso real**: checklist de cinco etapas para operar de
+- **Demonstração guiada**: cenário guiado e isolado da operação real,
+  sem usar contatos pessoais. É o caminho A abaixo.
+- **Começar com dados reais**: checklist de cinco etapas para operar de
   verdade, a começar por "Enviar um documento real". É o caminho B.
 
 Os pedidos e casos que já aparecem (Krona, PackSul, fornecedores
 fictícios) são exemplos públicos somente leitura: servem para navegar,
 não aceitam ações. O teste real acontece na sua sessão.
 
-## Caminho A: demonstração interativa, 5 minutos
+Na primeira visita, o **Tour guiado** pode abrir sozinho; ele também
+fica disponível no botão "Tour guiado". Ao iniciar a demonstração, o
+roteiro cruza home, Casos, Revisão e envio; no último passo, "Voltar à
+demonstração" retorna ao card.
+
+## Caminho A: demonstração guiada, 5 minutos
 
 Zero configuração. Não usa seu telefone nem seu e-mail: toda a
 transportadora é sintética e rotulada como tal.
 
-No card **Demonstração interativa**, os cinco passos já vêm listados.
-O efeito de cada clique é discreto e fica dentro do próprio card: a
-barra "Etapa X de 5" avança, o passo executado ganha uma linha de
-resumo com o relógio simulado, e a próxima ação aparece destacada.
-Não há mudança de tela; o que vale olhar depois está fora do card.
+No card **Demonstração guiada**, dentro de **Guia opcional**, o
+primeiro botão é "Iniciar demonstração". Depois o botão principal usa o
+título da próxima etapa. O efeito de cada clique é discreto e fica
+dentro do próprio card: a barra "Etapa X de 5" avança, o passo
+executado ganha uma linha de resumo com o relógio simulado, e a próxima
+ação aparece destacada. Não há mudança de tela; o que vale olhar depois
+está fora do card.
 
-1. **Enviar cobrança sintética**: clique no botão "Enviar cobrança
-   sintética pelo SMTP local". A cobrança sai pelo servidor para a
+1. **Enviar cobrança sintética**: a cobrança sai pelo servidor para a
    transportadora sintética.
 2. **Receber promessa sem posição e abrir revisão**: a resposta
    insuficiente vira item na fila de **Revisão** (contador no topo da
@@ -54,20 +61,18 @@ relógio simulado, dados sintéticos).
 
 ## Caminho B: fluxo real, com seu e-mail e celular
 
-Siga o checklist "Primeiro uso real" (botão "Ver etapas" abre a lista
-completa). A sequência abaixo cobre o que o checklist pede, com os
+Siga o checklist "Começar com dados reais" (botão "Ver etapas" abre a
+lista completa). A sequência abaixo cobre o que o checklist pede, com os
 detalhes de cada tela.
 
 ### B1. Enviar um documento real
 
 Clique em **Enviar documento** (na home ou no botão fixo no canto
-inferior esquerdo). Na janela de envio há duas opções:
-
-- **Exemplos prontos em 1 clique**: três arquivos que o próprio servidor
-  envia sem download (cce-reagendamento.xml, email-corpo.eml,
-  planilha-desconhecida.xlsx).
-- **Kit de download**: links para baixar e reenviar, nos formatos
-  aceitos (.xml de NF-e/CT-e/CC-e, .csv/.xlsx de planilha, .eml, .pdf).
+inferior esquerdo). A home também tem exemplos prontos em 1 clique;
+para o caminho sem chave de IA, use **Planilha operacional**
+(`planilha.csv`). Na janela de envio, o **Kit de download** traz links
+para baixar e reenviar nos formatos aceitos (.xml de NF-e/CT-e/CC-e,
+.csv/.xlsx de planilha, .eml, .pdf).
 
 Para abrir casos de divergência de verdade, baixe e envie juntos os
 três arquivos do kit divergente:
@@ -142,6 +147,8 @@ valendo:
 
 - O operador só contata pessoas da sua agenda, e só dentro de um caso
   aberto. Mensagem solta fora de conversa não ganha resposta livre.
+  Na demo, o wildcard `*` na lista de destinos evita bloqueio pelo
+  número de teste; limites e aprovação seguem valendo.
 - Limite de tentativas por número por dia e teto de custo estimado por
   caso e por dia.
 - Exemplos públicos e contatos vindos de documentos não aceitam ação do
