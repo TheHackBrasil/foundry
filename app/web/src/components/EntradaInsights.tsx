@@ -43,6 +43,8 @@ export interface EntradaInsightsProps {
   aoAnunciar: (texto: string) => void;
   // Demo muda o cookie de workspace e grava eventos: a torre inteira precisa reler.
   aoDadosOperacionaisAlterados?: () => void;
+  // Tour guiado entre telas (spec 0034): repassado ao DemoInterativa.
+  aoIniciarDemo?: () => void;
 }
 
 // Fanout de planos: um GET por caso ativo da sessão, limitado para a mesa
@@ -321,6 +323,7 @@ export function EntradaInsights({
   aoEnviarDocumento,
   aoAnunciar,
   aoDadosOperacionaisAlterados,
+  aoIniciarDemo,
 }: EntradaInsightsProps) {
   const [fontes, setFontes] = useState<FontesMesa>({
     filaServidor: { estado: 'carregando' },
@@ -695,7 +698,7 @@ export function EntradaInsights({
       <div className="mesa-apoio">
         <div className="mesa-apoio-grade">
           <PrimeiroUso pedidos={pedidos} casos={casos} revisao={revisao} aoEnviarDocumento={aoEnviarDocumento} />
-          <DemoInterativa aoAnunciar={aoAnunciar} aoDadosAlterados={dadosDemoAlterados} />
+          <DemoInterativa aoAnunciar={aoAnunciar} aoDadosAlterados={dadosDemoAlterados} aoIniciar={aoIniciarDemo} />
         </div>
         <ResultadosAuditaveis />
       </div>

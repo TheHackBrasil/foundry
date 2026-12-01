@@ -1,13 +1,16 @@
-// Tour guiado da visao geral (spec 0034): spotlight sobre o elemento real
-// de cada peca da demo, na ordem em que o avaliador precisa delas. Abre uma
-// vez na primeira visita (localStorage); reabre pelo botao flutuante.
-// Alvo ausente ou invisivel e pulado; sem nenhum alvo o tour encerra.
+// Tour guiado (spec 0034): spotlight sobre o elemento real de cada peca.
+// Dois roteiros: 'guia' abre uma vez na primeira visita a visao geral e
+// reapresenta a home; 'demo' dispara quando a pessoa inicia a demonstracao
+// interativa e cruza telas (passo.hash navega antes de medir o alvo).
+// Alvo ausente ou invisivel e pulado nos dois sentidos; sem nenhum alvo
+// o tour encerra. O veu nao captura cliques: a tela segue operavel.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 export interface PassoTour {
   seletor: string;
   titulo: string;
   texto: string;
+  hash?: string; // pagina para onde navegar antes de medir o alvo
 }
 
 export const PASSOS_TOUR: readonly PassoTour[] = [
@@ -43,6 +46,38 @@ export const PASSOS_TOUR: readonly PassoTour[] = [
   },
 ];
 
+// Roteiro que cruza telas, disparado pelo "Iniciar demonstração".
+export const PASSOS_DEMO: readonly PassoTour[] = [
+  {
+    seletor: '[data-tour="demo"]',
+    hash: '#/',
+    titulo: 'Demonstração interativa',
+    texto: 'Você iniciou um cenário sintético de cobrança: cinco etapas executam de verdade no servidor, sempre rotuladas. O card acompanha cada passo.',
+  },
+  {
+    seletor: '[data-tour="casos"]',
+    titulo: 'Casos',
+    texto: 'A fila onde os casos aparecem: divergências de documentos e o caso da demonstração ficam aqui.',
+    hash: '#/casos',
+  },
+  {
+    seletor: '[data-tour="revisao"]',
+    titulo: 'Revisão',
+    texto: 'As respostas da transportadora sintética que pedem decisão humana chegam nesta fila. O contador sobe quando há item pendente.',
+  },
+  {
+    seletor: '[data-tour="enviar"]',
+    titulo: 'Enviar documento',
+    texto: 'Depois da demonstração: envie seus documentos (NF-e, CT-e, planilha) para abrir casos reais na sua sessão.',
+  },
+  {
+    seletor: '[data-tour="primeiro-uso"]',
+    titulo: 'Primeiro uso real',
+    hash: '#/',
+    texto: 'Pronto. Este checklist guia o fluxo real: documento, agenda e acionar o operador com seus canais.',
+  },
+];
+
 export interface Retangulo {
   x: number;
   y: number;
@@ -50,7 +85,7 @@ export interface Retangulo {
   h: number;
 }
 
-// Posição do card: abaixo do alvo quando couber, acima quando não; sempre
+// Posicao do card: abaixo do alvo quando couber, acima quando nao; sempre
 // dentro da viewport com a margem.
 export function posicionarTooltip(
   alvo: Retangulo,
@@ -86,6 +121,8 @@ export function alvoAnterior(de: number, passos: readonly PassoTour[], medir: (s
 const CHAVE_VISTO = 'forseti_tour_visto';
 const ALTURA_CARD = 210;
 const LARGURA_CARD = 320;
+const TENTATIVAS_MEDIDA = 12;
+const INTERVALO_MEDIDA_MS = 250;
 
 function retanguloDe(seletor: string): Retangulo | null {
   const el = document.querySelector(seletor);
@@ -95,10 +132,14 @@ function retanguloDe(seletor: string): Retangulo | null {
   return { x: r.left, y: r.top, w: r.width, h: r.height };
 }
 
-export function TourGuiado() {
+type Roteiro = 'guia' | 'demo';
+
+export function TourGuiado({ gatilhoDemo }: { gatilhoDemo?: number }) {
   const [indice, setIndice] = useState<number | null>(null);
+  const [roteiro, setRoteiro] = useState<Roteiro>('guia');
   const [rect, setRect] = useState<Retangulo | null>(null);
   const cardRef = useRef<HTMLDivElement | null>(null);
+  const passos = roteiro === 'demo' ? PASSOS_DEMO : PASSOS_TOUR;
 
   const fechar = useCallback(() => {
     setIndice(null);
@@ -110,15 +151,24 @@ export function TourGuiado() {
   }, []);
 
   const irPara = useCallback(
-    (de: number) => {
-      const alvo = proximoAlvo(de, PASSOS_TOUR, retanguloDe);
+    (de: number, lista: readonly PassoTour[] = passos) => {
+      const alvo = proximoAlvo(de, lista, retanguloDe);
       if (alvo === null) {
         fechar();
         return;
       }
       setIndice(alvo);
     },
-    [fechar],
+    [fechar, passos],
+  );
+
+  const abrir = useCallback(
+    (r: Roteiro, lista: readonly PassoTour[]) => {
+      setRoteiro(r);
+      const alvo = proximoAlvo(0, lista, retanguloDe);
+      setIndice(alvo);
+    },
+    [],
   );
 
   // Abertura automatica na primeira visita a visao geral (o card da demo
@@ -131,28 +181,56 @@ export function TourGuiado() {
     }
     const primeiro = PASSOS_TOUR[0];
     if (primeiro === undefined || !document.querySelector(primeiro.seletor)) return;
-    const t = window.setTimeout(() => irPara(0), 800);
+    const t = window.setTimeout(() => abrir('guia', PASSOS_TOUR), 800);
     return () => window.clearTimeout(t);
-  }, [irPara]);
+  }, [abrir]);
 
-  // Mede o alvo do passo atual; some se ele ficou invisivel.
+  // Roteiro da demo: dispara ao clicar em "Iniciar demonstracao".
+  useEffect(() => {
+    if (!gatilhoDemo) return;
+    // O primeiro passo pode navegar para '#/' antes de medir.
+    const p = PASSOS_DEMO[0];
+    if (p?.hash && window.location.hash !== p.hash) window.location.hash = p.hash;
+    const t = window.setTimeout(() => abrir('demo', PASSOS_DEMO), 500);
+    return () => window.clearTimeout(t);
+  }, [gatilhoDemo, abrir]);
+
+  // Navega para a pagina do passo antes de medir o alvo.
+  useEffect(() => {
+    if (indice === null) return;
+    const p = passos[indice];
+    if (p?.hash && window.location.hash !== p.hash) window.location.hash = p.hash;
+  }, [indice, passos]);
+
+  // Mede o alvo do passo atual; com navegacao e carregamento sob demanda,
+  // tenta de novo por alguns ciclos antes de pular o passo.
   useLayoutEffect(() => {
     if (indice === null) return;
+    let tentativas = 0;
+    let timer: number | undefined;
     const medir = () => {
-      const passo = PASSOS_TOUR[indice];
+      const passo = passos[indice];
       if (passo === undefined) return;
       const r = retanguloDe(passo.seletor);
-      if (r === null) irPara(indice + 1);
-      else setRect(r);
+      if (r === null) {
+        tentativas += 1;
+        if (tentativas >= TENTATIVAS_MEDIDA) irPara(indice + 1);
+        else timer = window.setTimeout(medir, INTERVALO_MEDIDA_MS);
+        return;
+      }
+      setRect(r);
     };
     medir();
     window.addEventListener('resize', medir);
     window.addEventListener('scroll', medir, true);
+    window.addEventListener('hashchange', medir);
     return () => {
+      window.clearTimeout(timer);
       window.removeEventListener('resize', medir);
       window.removeEventListener('scroll', medir, true);
+      window.removeEventListener('hashchange', medir);
     };
-  }, [indice, irPara]);
+  }, [indice, irPara, passos]);
 
   useLayoutEffect(() => {
     if (rect !== null) cardRef.current?.focus();
@@ -169,21 +247,21 @@ export function TourGuiado() {
 
   if (indice === null) {
     return (
-      <button type="button" className="tour-abrir botao-sutil" onClick={() => irPara(0)}>
+      <button type="button" className="tour-abrir botao-sutil" onClick={() => abrir('guia', PASSOS_TOUR)}>
         Tour guiado
       </button>
     );
   }
   if (rect === null) return null;
 
-  const passo = PASSOS_TOUR[indice];
+  const passo = passos[indice];
   if (passo === undefined) return null;
   const pos = posicionarTooltip(
     rect,
     { w: window.innerWidth, h: window.innerHeight },
     { w: LARGURA_CARD, h: ALTURA_CARD },
   );
-  const ultimo = proximoAlvo(indice + 1, PASSOS_TOUR, retanguloDe) === null;
+  const ultimo = proximoAlvo(indice + 1, passos, retanguloDe) === null;
 
   return (
     <div className="tour-veu">
@@ -197,12 +275,12 @@ export function TourGuiado() {
         className="tour-card"
         role="dialog"
         aria-modal="false"
-        aria-label={`Tour guiado, passo ${indice + 1} de ${PASSOS_TOUR.length}`}
+        aria-label={`Tour guiado, passo ${indice + 1} de ${passos.length}`}
         tabIndex={-1}
         style={{ left: pos.left, top: pos.top }}
       >
         <p className="tour-passo-num meta num">
-          {indice + 1} de {PASSOS_TOUR.length}
+          {indice + 1} de {passos.length}
         </p>
         <h2 className="tour-titulo">{passo.titulo}</h2>
         <p className="tour-texto">{passo.texto}</p>
@@ -215,7 +293,7 @@ export function TourGuiado() {
               type="button"
               className="botao-sutil"
               onClick={() => {
-                const a = alvoAnterior(indice - 1, PASSOS_TOUR, retanguloDe);
+                const a = alvoAnterior(indice - 1, passos, retanguloDe);
                 if (a !== null) setIndice(a);
               }}
             >

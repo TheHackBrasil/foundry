@@ -140,6 +140,9 @@ export function App() {
   const revisaoAberto = revisaoManual || ehRotaRevisao(hashAtual);
   // true quando a rota de revisão atual foi empilhada por nós: fechar é voltar.
   const revisaoEmpilhadaRef = useRef(false);
+  // Sequencia do roteiro da demo no tour guiado (spec 0034): cada
+  // "Iniciar/Reiniciar demonstracao" incrementa e dispara o tour entre telas.
+  const [tourDemoSeq, setTourDemoSeq] = useState(0);
   const [agendaEstado, setAgendaEstado] = useState<{ aberto: boolean; parteInicial?: Parte }>({
     aberto: false,
   });
@@ -749,6 +752,7 @@ export function App() {
                   pulsoEventoSeq={torre.pulsoEventoSeq}
                   aoEnviarDocumento={() => setEnvioAberto(true)}
                   aoAnunciar={torre.anunciar}
+                  aoIniciarDemo={() => setTourDemoSeq((s) => s + 1)}
                   aoDadosOperacionaisAlterados={() => {
                     void torre.recarregarLista();
                     void torre.recarregarAuxiliares();
@@ -853,7 +857,7 @@ export function App() {
         aoAnunciar={torre.anunciar}
       />
 
-      <TourGuiado />
+      <TourGuiado gatilhoDemo={tourDemoSeq} />
 
       <div className="so-leitor" role="status" aria-live="polite" aria-atomic="true">
         {torre.anuncio}

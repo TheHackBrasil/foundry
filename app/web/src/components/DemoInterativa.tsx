@@ -32,11 +32,14 @@ const mensagemDe = (e: unknown): string => (e instanceof Error ? e.message : 'Er
 export function DemoInterativa({
   aoAnunciar,
   aoDadosAlterados,
+  aoIniciar,
 }: {
   aoAnunciar: (texto: string) => void;
   // O cenário grava eventos no namespace demo: fila, caso, revisão e lista
   // precisam reler o servidor depois de cada passo, conclusão ou reset.
   aoDadosAlterados?: () => void;
+  // Tour guiado entre telas (spec 0034): dispara ao iniciar ou reiniciar.
+  aoIniciar?: () => void;
 }) {
   const [sessao, setSessao] = useState<DemoSessaoResposta | null>(null);
   const [cenario, setCenario] = useState<DemoCenarioResposta | null>(null);
@@ -71,6 +74,7 @@ export function DemoInterativa({
       setEstado('ok');
       aoAnunciar('Demonstração sintética iniciada.');
       aoDadosAlterados?.();
+      aoIniciar?.();
     } catch (e) {
       setErro(mensagemDe(e));
       setEstado('erro');
@@ -78,7 +82,7 @@ export function DemoInterativa({
     } finally {
       setOcupado(null);
     }
-  }, [aoAnunciar, aoDadosAlterados]);
+  }, [aoAnunciar, aoDadosAlterados, aoIniciar]);
 
   const avancar = useCallback(async () => {
     setOcupado('avancar');
@@ -107,13 +111,14 @@ export function DemoInterativa({
       setCenario(c);
       aoAnunciar('Demonstração reiniciada em uma geração nova; o histórico anterior não foi apagado.');
       aoDadosAlterados?.();
+      aoIniciar?.();
     } catch (e) {
       setErro(mensagemDe(e));
       aoAnunciar('Não foi possível reiniciar a demonstração.');
     } finally {
       setOcupado(null);
     }
-  }, [aoAnunciar, aoDadosAlterados]);
+  }, [aoAnunciar, aoDadosAlterados, aoIniciar]);
 
   const passos = passosDoCenario(cenario);
   const estadoInterno = estadoInternoDemo(cenario);

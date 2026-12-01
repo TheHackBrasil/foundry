@@ -907,3 +907,10 @@ vez na primeira visita (localStorage) e reabre por botao flutuante.
 Alvo ausente ou invisivel e pulado nos dois sentidos; sem nenhum alvo
 o tour encerra. Preferencia de visualizacao fica no navegador; nada
 de backend muda.
+
+D-082: o tour ganha um segundo roteiro, `demo`, disparado por
+"Iniciar/Reiniciar demonstracao" e reabrível a cada geração do
+cenario. O passo do tour aceita `hash` e navega para a pagina antes
+de medir o alvo, com retentativa de medida enquanto a rota sob
+demanda carrega. Registrado como errata datada na spec 0034
+(entregue), nao como edicao do texto original.
