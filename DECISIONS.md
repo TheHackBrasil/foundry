@@ -914,3 +914,12 @@ cenario. O passo do tour aceita `hash` e navega para a pagina antes
 de medir o alvo, com retentativa de medida enquanto a rota sob
 demanda carrega. Registrado como errata datada na spec 0034
 (entregue), nao como edicao do texto original.
+
+D-083: o `*` de D-079 so existia na politica de execucao e na
+normalizacao do backoffice; os demais portoes de destino seguiam a
+lista literal. `destinoPermitido` em `operador/politica.ts` centraliza
+a regra e passa a valer nos sete pontos que consultavam a lista:
+leitura de canais do caso (UI), `lerCanais` da escada (execucao), a
+conversa inbound do WhatsApp e os quatro adaptadores (Baileys,
+Twilio, Meta Cloud, Retell). Sem o ajuste, `destinos=["*"]` ainda
+barrava WhatsApp e ligacao com `destino_nao_permitido`.

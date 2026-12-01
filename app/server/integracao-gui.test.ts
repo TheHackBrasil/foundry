@@ -511,6 +511,23 @@ describe('canais do caso', () => {
     expect(por.get('whatsapp')!.disponivel).toBe(true);
     expect(por.get('email')!.motivo).toBe('sem_canal');
   });
+
+  it("'*' na allowlist libera qualquer E.164 valido; invalido segue barrado", async () => {
+    const agenda = new Map<string, ContatoDaAgenda>([
+      ['whatsapp', contato({ canal: 'whatsapp', destino: '5511988888888' })],
+      ['ligacao', contato({ canal: 'ligacao', destino: 'nao-e164' })],
+    ]);
+    const canais = await canaisDisponiveisDoCaso({
+      canais: ['whatsapp', 'ligacao'],
+      contato: async (_w, _p, c) => agenda.get(c) ?? null,
+      destinosPermitidos: async () => ['*'],
+      workspace: WS,
+      parte: 'transportadora',
+    });
+    const por = porCanal(canais);
+    expect(por.get('whatsapp')!.disponivel).toBe(true);
+    expect(por.get('ligacao')!.motivo).toBe('destino_nao_permitido');
+  });
 });
 
 describe('rota /api/casos/:id/canais (PGlite)', () => {

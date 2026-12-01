@@ -35,7 +35,7 @@ import {
   type PortaEvidencias,
 } from '../../evidencia.js';
 import type { AdaptadorCanal, PedidoEnvio, RespostaConsulta, RespostaEnvio } from '../../fluxo/caso.js';
-import { normalizarTelefoneE164 } from '../../politica.js';
+import { destinoPermitido, normalizarTelefoneE164 } from '../../politica.js';
 import type { RoteiroPlano } from '../../roteiro.js';
 import type { CabecalhosWebhook, ConfigWebhook, WebhookAceito } from '../../webhooks.js';
 import { ANALISE_POS_LIGACAO, FERRAMENTAS_LIGACAO, variaveisLigacao } from './roteiro-ligacao.js';
@@ -99,10 +99,8 @@ const RE_CALL_ID = /^[A-Za-z0-9_-]{1,128}$/;
 
 export function criarCanalLigacaoRetell(o: OpcoesCanalRetell): AdaptadorCanal {
   const fetcher = o.fetch ?? ((url, init) => fetch(url, init));
-  const permitidos = (): Set<string> => {
-    const lista = typeof o.destinosPermitidos === 'function' ? o.destinosPermitidos() : o.destinosPermitidos;
-    return new Set(lista.map((d) => normalizarTelefoneE164(d)).filter((d): d is string => !!d));
-  };
+  const listaDestinos = (): readonly string[] =>
+    typeof o.destinosPermitidos === 'function' ? o.destinosPermitidos() : o.destinosPermitidos;
   return {
     canal: 'ligacao',
     fornecedor: FORNECEDOR_RETELL,
@@ -111,7 +109,7 @@ export function criarCanalLigacaoRetell(o: OpcoesCanalRetell): AdaptadorCanal {
     async enviar(pedido: PedidoEnvio): Promise<RespostaEnvio> {
       if (pedido.canal !== 'ligacao') return { status: 'recusado', motivo: 'canal_incompativel' };
       const destino = normalizarTelefoneE164(pedido.destino);
-      if (!destino || !permitidos().has(destino)) return { status: 'recusado', motivo: 'destino_nao_permitido' };
+      if (!destino || !destinoPermitido(listaDestinos(), destino)) return { status: 'recusado', motivo: 'destino_nao_permitido' };
       if (!pedido.hashRoteiro) return { status: 'recusado', motivo: 'sem_roteiro' };
       const roteiro = await o.lerRoteiro(pedido.workspace, pedido.hashRoteiro);
       if (!roteiro || roteiro.canal !== 'ligacao') return { status: 'recusado', motivo: 'roteiro_indisponivel' };
