@@ -4,6 +4,7 @@
   <a href="https://the-foundry-alpha.vercel.app"><b>Site</b></a> ·
   <a href="https://forseti-production-fcb91f35.up.railway.app/landing/"><b>Landing da Forseti</b></a> ·
   <a href="https://forseti-production-fcb91f35.up.railway.app"><b>Demo</b></a> ·
+  <a href="./docs/tutorial-avaliadores.md"><b>Guia do avaliador</b></a> ·
   <a href="https://github.com/TheHackBrasil/foundry/releases/tag/pitch-v10"><b>Pitch em vídeo (v10)</b></a> ·
   <a href="./docs/escopo.md">Escopo</a> ·
   <a href="./DECISIONS.md">Decisões</a> ·
@@ -117,7 +118,9 @@ da call em [`docs/`](docs/).
   Railway](https://forseti-production-fcb91f35.up.railway.app) (D-037,
   D-038). Torre de pedidos que lê NF-e, CT-e, planilha, `.eml`/CC-e e
   `.xlsx`, reconcilia as versões num ledger auditável e propaga tarefas
-  por papel.
+  por papel. Passo a passo para avaliar a demonstração guiada e o fluxo
+  real por e-mail, WhatsApp e ligação:
+  [`docs/tutorial-avaliadores.md`](docs/tutorial-avaliadores.md).
 - **Camada AI operacional** (specs 0007 a 0009): mandatos e perguntas em
   pt-BR viram ações tipadas executadas pelo motor; um agente ReAct
   conversa em multi-turn com tools internas e responde com blocos GenUI
