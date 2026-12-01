@@ -923,3 +923,11 @@ leitura de canais do caso (UI), `lerCanais` da escada (execucao), a
 conversa inbound do WhatsApp e os quatro adaptadores (Baileys,
 Twilio, Meta Cloud, Retell). Sem o ajuste, `destinos=["*"]` ainda
 barrava WhatsApp e ligacao com `destino_nao_permitido`.
+
+D-084: o handshake do Baileys passa a usar a versao real do cliente
+web (`fetchLatestWaWebVersion`, lida do sw.js em producao) em vez do
+pin de `fetchLatestBaileysVersion`, que le o Defaults da branch e
+atrasa o cliente real: a Meta recusava o pin 1043857760 com close 405
+antes de qualquer QR. Fingerprint `macOS/Desktop` e pin aceito por
+ultimo (1056633114) cobrem a falha da busca. Diagnosticado ao vivo:
+a variante com a versao real emitiu QR e codigo de pareamento.

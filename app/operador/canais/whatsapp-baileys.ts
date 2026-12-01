@@ -25,7 +25,7 @@ import makeWASocket, {
   initAuthCreds,
   jidNormalizedUser,
   makeCacheableSignalKeyStore,
-  fetchLatestBaileysVersion,
+  fetchLatestWaWebVersion,
 } from '@whiskeysockets/baileys';
 import qrcodeTerminal from 'qrcode-terminal';
 import type {
@@ -238,14 +238,17 @@ export async function iniciarSocketBaileys(o: OpcoesSocketBaileys): Promise<Sock
   let aberto = false;
   let parado = false;
   let sock: WASocket | null = null;
-  // A versao do WA Web embutida na lib pode ja estar rejeitada pela
-  // Meta (o pareamento falha com "nao foi possivel conectar"): busca a
-  // vigente; se a busca falhar, segue com a embutida mesmo.
+  // A versao embutida na lib (e o pin que fetchLatestBaileysVersion le
+  // do Defaults da branch) fica atras do cliente real em producao e o
+  // WhatsApp recusa o handshake com close 405, antes do QR. A versao
+  // vigente sai do sw.js do web.whatsapp.com; sem ela, usa um pin
+  // aceito por ultimo, nunca a embutida.
+  const VERSAO_PIN_ACEITA: [number, number, number] = [2, 3000, 1056633114];
   const versao = o.fazerSocket
     ? undefined
-    : await fetchLatestBaileysVersion()
-        .then((v) => v.version as [number, number, number])
-        .catch(() => undefined);
+    : await fetchLatestWaWebVersion()
+        .then((v) => (v.isLatest ? (v.version as [number, number, number]) : VERSAO_PIN_ACEITA))
+        .catch(() => VERSAO_PIN_ACEITA);
 
   const ligar = (): void => {
     if (parado) return;
@@ -254,7 +257,7 @@ export async function iniciarSocketBaileys(o: OpcoesSocketBaileys): Promise<Sock
       auth: auth.state,
       printQRInTerminal: false,
       logger: o.logger,
-      browser: Browsers.windows('Chrome'),
+      browser: Browsers.macOS('Desktop'),
       syncFullHistory: false,
       markOnlineOnConnect: false,
       // Cada QR (e o codigo de pareamento junto) vive 5 min: o padrao
