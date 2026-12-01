@@ -144,13 +144,10 @@ da call em [`docs/`](docs/).
   sem informação, promessas de retorno e status informado têm destinos
   separados; exceções equivalentes são consolidadas por identidade
   canônica sem reescrever o ledger.
-- **Operador e harness local** (specs 0018, 0019 e 0027): o operador conduz
-  contato por escada (e-mail, WhatsApp, ligação) com aprovação humana para
-  WhatsApp e ligação e conversa com a transportadora no WhatsApp. Na demo
-  pública a aprovação e a lista de destinos ficam abertas para o avaliador
-  testar no próprio número (D-079). A harness local simula a transportadora
-  por SMTP/IMAP e voz de teste, com cenários reproduzíveis e dados
-  sintéticos rotulados.
+- **Operador de contato e harness** (specs 0018 a 0027): um agente de IA
+  cobra a transportadora por e-mail, WhatsApp e ligação, e uma harness
+  simula a transportadora para testar tudo sem gente real. Detalhes na
+  seção [Operador de contato e harness](#operador-de-contato-e-harness).
 - **Tour guiado** (spec 0034): na primeira visita e a cada "Iniciar
   demonstração", um spotlight atravessa as telas e mostra onde cada etapa
   aparece.
@@ -163,6 +160,46 @@ da call em [`docs/`](docs/).
   abre a demonstração no mesmo domínio (D-070).
 - Decisões, achados e pendências datados em [`DECISIONS.md`](DECISIONS.md);
   specs em [`specs/`](specs/).
+
+## Operador de contato e harness
+
+Quando um caso precisa de resposta de fora, o operador assume: decide o
+canal, escreve a mensagem, envia, lê o que volta e registra cada passo no
+ledger. Sem resposta dentro do prazo, ele sobe a escada: e-mail, depois
+WhatsApp, depois ligação. O que a transportadora declara vira evidência e
+passa pela revisão humana antes de mudar o pedido.
+
+| Canal | Como sai | O que fica registrado |
+|---|---|---|
+| E-mail | SMTP e IMAP (Gmail na demo); a resposta é classificada por tipo | mensagem, classificação e prazo prometido |
+| WhatsApp | sessão pareada por Baileys (spec 0025), com drivers alternativos para Meta Cloud API e Twilio (specs 0024 e 0026); o agente conversa em vários turnos (spec 0027) | transcrição da conversa e declaração extraída |
+| Ligação | agente de voz da Retell sobre telefonia Telnyx | transcrição, áudio e resultado da chamada |
+
+Guardas que valem em todo canal: lista de destinos permitidos, janela de
+horário, limite de tentativas por número e por dia, teto de custo por caso
+e por dia, kill switch e aprovação humana antes de WhatsApp e ligação. Na
+demo pública a aprovação e a lista de destinos ficam abertas para o
+avaliador testar no próprio número (D-079). O texto sai de Anthropic ou
+OpenAI, na ordem configurada, com troca automática se um provedor falhar
+(spec 0022).
+
+**Harness.** É a transportadora do outro lado da linha, simulada: SMTP e
+IMAP locais, voz de teste e um portal web com login e comprovante. Cada
+persona guarda dois livros, o que de fato aconteceu com a carga e o que
+ela declara, e a divergência controlada entre os dois é o que o produto
+precisa detectar. Os cenários (`cooperativa`, `retorno_prometido`,
+`silenciosa`, `contraditoria`, `entrega_sem_comprovante`) são
+reproduzíveis por seed, e todo dado sai rotulado como sintético. A harness
+também roda a demonstração guiada da tela inicial e os testes de
+recuperação, com DBOS e Postgres reais: quando a confirmação de um envio
+se perde, o operador registra incerteza em vez de reenviar às cegas.
+
+**Evals** (spec 0021). Um runner executa o agente real sobre um corpus
+sintético, banco isolado por tentativa e canais capturados em loopback. A
+matriz de 28/11 mediu 144 tentativas; os relatórios ficam na tela
+Laboratório da demo. Comandos e números em
+[`app/README.md`](app/README.md#evals-recuperacao-e-laboratorio-da-spec-0021)
+e [`app/harness/evals/README.md`](app/harness/evals/README.md).
 
 ## Como o repo está organizado
 
