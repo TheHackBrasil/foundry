@@ -171,6 +171,16 @@ export function TourGuiado({ gatilhoDemo }: { gatilhoDemo?: number }) {
     [],
   );
 
+  // Saida no ultimo passo: volta para a home e centraliza o card da demo.
+  const irParaDemo = useCallback(() => {
+    if (window.location.hash !== '#/') window.location.hash = '#/';
+    const suave = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    window.setTimeout(() => {
+      document.querySelector('[data-tour="demo"]')?.scrollIntoView({ block: 'center', behavior: suave ? 'smooth' : 'auto' });
+    }, 250);
+    fechar();
+  }, [fechar]);
+
   // Abertura automatica na primeira visita a visao geral (o card da demo
   // so existe nela; em outra pagina o botao flutuante segue disponivel).
   useEffect(() => {
@@ -298,6 +308,11 @@ export function TourGuiado({ gatilhoDemo }: { gatilhoDemo?: number }) {
               }}
             >
               Voltar
+            </button>
+          )}
+          {ultimo && (
+            <button type="button" className="botao-sutil" onClick={irParaDemo}>
+              Voltar à demonstração
             </button>
           )}
           <button type="button" className="botao" onClick={() => (ultimo ? fechar() : irPara(indice + 1))}>
