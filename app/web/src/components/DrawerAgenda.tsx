@@ -448,8 +448,9 @@ export function DrawerAgenda({
                 </select>
                 {canal === 'email' && (
                   <p className="meta" style={{ color: 'var(--warn)' }}>
-                    O provedor de disparo ativo entrega por WhatsApp, SMS e Ligação. E-mail fica
-                    registrado na agenda, mas gera alerta de canal incompatível no disparo.
+                    O operador de contato cobra por este e-mail normalmente. Só o aviso
+                    automático de tarefas, que sai por WhatsApp, SMS ou Ligação, não usa
+                    e-mail e registra alerta de canal incompatível.
                   </p>
                 )}
                 {canal === 'webhook' && (
