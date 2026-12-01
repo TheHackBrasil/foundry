@@ -31,6 +31,7 @@ import { contemEmail, contemTelefone } from '../evidencia.js';
 import {
   avaliarPolitica,
   CANAIS_COM_APROVACAO,
+  destinoPermitido,
   normalizarTelefoneE164,
   preferenciaDeTransportadora,
   saiSozinho,
@@ -407,7 +408,6 @@ export async function canaisDisponiveisDoCaso(o: {
 }): Promise<CanalDoCaso[]> {
   const comAdaptador = new Set(o.canais);
   const destinos = await o.destinosPermitidos();
-  const permitidos = new Set(destinos.map(normalizarTelefoneE164));
   const canais: CanalDoCaso[] = [];
   for (const canal of CANAIS_ESCADA) {
     if (!comAdaptador.has(canal)) {
@@ -421,8 +421,7 @@ export async function canaisDisponiveisDoCaso(o: {
     else if (c.fonte === 'documento') motivo = 'contato_documento';
     else if (c.naoContatarIa) motivo = 'nao_contatar_ia';
     else if ((CANAIS_COM_APROVACAO as readonly string[]).includes(canal)) {
-      const e164 = normalizarTelefoneE164(c.destino);
-      if (!e164 || !permitidos.has(e164)) motivo = 'destino_nao_permitido';
+      if (!destinoPermitido(destinos, normalizarTelefoneE164(c.destino))) motivo = 'destino_nao_permitido';
     }
     canais.push({
       canal,
@@ -451,7 +450,6 @@ export function registrarFluxoCaso(portas: PortasFluxo): FluxoCaso {
     preferido?: CanalEscada;
   }> {
     const destinos = await portas.destinosPermitidos();
-    const permitidos = new Set(destinos.map(normalizarTelefoneE164));
     const canaisDisponiveis: CanalEscada[] = [];
     const motivosPulo: Partial<Record<CanalEscada, MotivoPulo>> = {};
     const chavesPreferencia: string[] = [];
@@ -470,8 +468,7 @@ export function registrarFluxoCaso(portas: PortasFluxo): FluxoCaso {
       else if (c.fonte === 'documento') motivo = 'contato_documento';
       else if (c.naoContatarIa) motivo = 'nao_contatar_ia';
       else if ((CANAIS_COM_APROVACAO as readonly string[]).includes(canal)) {
-        const e164 = normalizarTelefoneE164(c.destino);
-        if (!e164 || !permitidos.has(e164)) motivo = 'destino_nao_permitido';
+        if (!destinoPermitido(destinos, normalizarTelefoneE164(c.destino))) motivo = 'destino_nao_permitido';
       }
       if (motivo) motivosPulo[canal] = motivo;
       else canaisDisponiveis.push(canal);

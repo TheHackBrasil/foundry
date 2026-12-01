@@ -22,7 +22,7 @@ import type { ClienteClaude } from '../agente/claude.js';
 import { extrairDeclaracao } from '../agente/extracao.js';
 import { filtrarCompromisso } from '../agente/filtro-compromisso.js';
 import { exigirPayloadSemDadoPessoal, salvarEvidencia, type PortaEvidencias } from '../evidencia.js';
-import { normalizarTelefoneE164 } from '../politica.js';
+import { destinoPermitido, normalizarTelefoneE164 } from '../politica.js';
 import type { RoteiroPlano } from '../roteiro.js';
 import { variaveisLigacao } from './voz/roteiro-ligacao.js';
 import { textoWhatsapp } from './whatsapp.js';
@@ -358,8 +358,7 @@ export function criarConversasWhatsapp(d: DepsConversas): MotorConversas {
     const c = await d.conversas.ler(chave);
     if (!c || c.falas.at(-1)?.quem !== 'transportadora') return; // ja respondida
     if (!(await d.podeResponder(c.workspace))) return encerrar(c, 'kill_switch');
-    const permitidos = new Set((await d.destinosPermitidos()).map((x) => normalizarTelefoneE164(x)).filter(Boolean));
-    if (!permitidos.has(c.destino)) return encerrar(c, 'destino_nao_permitido');
+    if (!destinoPermitido(await d.destinosPermitidos(), c.destino)) return encerrar(c, 'destino_nao_permitido');
     const responder = d.responder();
     if (!responder) {
       log('conversa whatsapp: motor indisponivel, resposta adiada', { casoId: c.casoId });

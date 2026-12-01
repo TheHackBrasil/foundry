@@ -227,6 +227,15 @@ function nacionalBR(nacional: string): string | null {
   return /^[1-9]{2}(9\d{8}|[2-5]\d{7})$/.test(nacional) ? `+55${nacional}` : null;
 }
 
+// Porta unica da lista de destinos: '*' autoriza qualquer E.164 valido
+// (demo aberta); sem wildcard, compara o destino ja normalizado com a
+// lista normalizada. Destino invalido nunca e permitido.
+export function destinoPermitido(lista: readonly string[], destino: string | null): boolean {
+  if (!destino) return false;
+  if (lista.includes('*')) return true;
+  return new Set(lista.map(normalizarTelefoneE164)).has(destino);
+}
+
 export interface HorarioLocal {
   data: string; // AAAA-MM-DD no fuso: chave do dia dos contadores
   diaSemana: number; // 0 = domingo, 6 = sabado

@@ -14,7 +14,7 @@
 // do escopo desta spec.
 
 import type { AdaptadorCanal, PedidoEnvio, RespostaConsulta, RespostaEnvio } from '../fluxo/caso.js';
-import { normalizarTelefoneE164 } from '../politica.js';
+import { destinoPermitido, normalizarTelefoneE164 } from '../politica.js';
 import type { RoteiroPlano } from '../roteiro.js';
 import { textoWhatsapp } from './whatsapp.js';
 
@@ -87,10 +87,8 @@ export function criarCanalWhatsappTwilio(o: OpcoesCanalWhatsappTwilio): Adaptado
   const fetcher = o.fetch ?? ((url, init) => fetch(url, init));
   const url = `${URL_API_TWILIO}/2010-04-01/Accounts/${o.config.sid}/Messages.json`;
   const autorizacao = `Basic ${Buffer.from(`${o.config.sid}:${o.config.token}`).toString('base64')}`;
-  const permitidos = (): Set<string> => {
-    const lista = typeof o.destinosPermitidos === 'function' ? o.destinosPermitidos() : o.destinosPermitidos;
-    return new Set(lista.map((d) => normalizarTelefoneE164(d)).filter((d): d is string => !!d));
-  };
+  const listaDestinos = (): readonly string[] =>
+    typeof o.destinosPermitidos === 'function' ? o.destinosPermitidos() : o.destinosPermitidos;
 
   return {
     canal: 'whatsapp',
@@ -100,7 +98,7 @@ export function criarCanalWhatsappTwilio(o: OpcoesCanalWhatsappTwilio): Adaptado
     async enviar(pedido: PedidoEnvio): Promise<RespostaEnvio> {
       if (pedido.canal !== 'whatsapp') return { status: 'recusado', motivo: 'canal_incompativel' };
       const destino = normalizarTelefoneE164(pedido.destino);
-      if (!destino || !permitidos().has(destino)) return { status: 'recusado', motivo: 'destino_nao_permitido' };
+      if (!destino || !destinoPermitido(listaDestinos(), destino)) return { status: 'recusado', motivo: 'destino_nao_permitido' };
       if (!pedido.hashRoteiro) return { status: 'recusado', motivo: 'sem_roteiro' };
       const roteiro = await o.lerRoteiro(pedido.workspace, pedido.hashRoteiro);
       if (!roteiro || roteiro.canal !== 'whatsapp') return { status: 'recusado', motivo: 'roteiro_indisponivel' };

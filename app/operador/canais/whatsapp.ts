@@ -18,7 +18,7 @@
 // e fica fora do escopo desta spec.
 
 import type { AdaptadorCanal, PedidoEnvio, RespostaConsulta, RespostaEnvio } from '../fluxo/caso.js';
-import { normalizarTelefoneE164 } from '../politica.js';
+import { destinoPermitido, normalizarTelefoneE164 } from '../politica.js';
 import type { RoteiroPlano } from '../roteiro.js';
 
 export const FORNECEDOR_WHATSAPP = 'meta';
@@ -105,10 +105,8 @@ export function criarResponderWhatsappMeta(o: { config: ConfigWhatsapp; fetch?: 
 export function criarCanalWhatsappCloud(o: OpcoesCanalWhatsapp): AdaptadorCanal {
   const fetcher = o.fetch ?? ((url, init) => fetch(url, init));
   const url = `${URL_API_META}/${o.config.apiVersion}/${o.config.phoneNumberId}/messages`;
-  const permitidos = (): Set<string> => {
-    const lista = typeof o.destinosPermitidos === 'function' ? o.destinosPermitidos() : o.destinosPermitidos;
-    return new Set(lista.map((d) => normalizarTelefoneE164(d)).filter((d): d is string => !!d));
-  };
+  const listaDestinos = (): readonly string[] =>
+    typeof o.destinosPermitidos === 'function' ? o.destinosPermitidos() : o.destinosPermitidos;
   const postar = async (payload: Record<string, unknown>): Promise<Response> =>
     fetcher(url, {
       method: 'POST',
@@ -128,7 +126,7 @@ export function criarCanalWhatsappCloud(o: OpcoesCanalWhatsapp): AdaptadorCanal 
     async enviar(pedido: PedidoEnvio): Promise<RespostaEnvio> {
       if (pedido.canal !== 'whatsapp') return { status: 'recusado', motivo: 'canal_incompativel' };
       const destino = normalizarTelefoneE164(pedido.destino);
-      if (!destino || !permitidos().has(destino)) return { status: 'recusado', motivo: 'destino_nao_permitido' };
+      if (!destino || !destinoPermitido(listaDestinos(), destino)) return { status: 'recusado', motivo: 'destino_nao_permitido' };
       if (!pedido.hashRoteiro) return { status: 'recusado', motivo: 'sem_roteiro' };
       const roteiro = await o.lerRoteiro(pedido.workspace, pedido.hashRoteiro);
       if (!roteiro || roteiro.canal !== 'whatsapp') return { status: 'recusado', motivo: 'roteiro_indisponivel' };
