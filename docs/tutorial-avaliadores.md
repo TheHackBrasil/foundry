@@ -102,15 +102,23 @@ Antes de acionar, o operador precisa de alguém para contatar. Abra
 - ligação: o mesmo celular
 
 Sem contato no canal, o operador pula para o próximo da escada; sem
-nenhum, o caso escala para o analista.
+nenhum, o caso escala para o analista. A página do caso mostra, canal por
+canal, se está disponível ou o que falta ("sem contato na agenda").
+
+**Atalho para ver a ligação em 1 minuto.** A escada completa leva uns 45
+minutos até o degrau da ligação (30 min no e-mail, 15 no WhatsApp). Para
+ver só a ligação, cadastre na parte **CD** apenas o canal **Ligação** com
+o seu celular e acione o caso de **volumes**, que é do CD. Sem e-mail nem
+WhatsApp para essa parte, o operador liga em segundos.
 
 ### B3. Acionar o operador
 
 Em **Casos**, abra o caso de **peso** da sua sessão (é o que cobra a
 transportadora) e clique em **Acionar operador**. A linha do tempo do
 caso passa a mostrar cada decisão: operador assume, consulta a agenda,
-planeja o contato, pede aprovação. **Aprove o plano** no painel que
-aparece (basta o clique; a demo não pede senha).
+planeja o contato e aprova o plano. Na demo a aprovação humana está
+aberta, então o plano é aprovado sozinho e o contato sai na hora (D-079);
+fora da demo, WhatsApp e ligação esperam um clique de aprovação.
 
 ### B4. Responder nos canais
 
@@ -123,8 +131,12 @@ qualquer um:
 - **WhatsApp**: a mensagem chega no celular cadastrado. Converse à
   vontade: enquanto a conversa estiver aberta, o agente responde no
   contexto do caso, e agrupa rajadas de mensagens numa resposta só.
-- **Ligação**: o degrau final liga com voz sintética. Transcrição e
-  gravação viram evidências do caso.
+- **Ligação**: o degrau final liga com voz sintética do número
+  **+1 618 800 9802** (Estados Unidos). Alguns celulares marcam o número
+  como spam ou desconhecido: deixe o telefone à mão e atenda. O agente
+  pergunta sobre a divergência; responda algo concreto, como "a entrega
+  sai amanhã às 14h". Sem atender, o operador tenta de novo e registra
+  "não atendeu". Transcrição e gravação viram evidências do caso.
 
 Cada envio, resposta e decisão aparece na linha do tempo. Respostas
 classificadas entram na fila de **Revisão** (contador no topo), e a
@@ -162,7 +174,8 @@ valendo:
 |---|---|---|
 | Cobrança de e-mail não chega | caixa de spam ou fila de envio | confira o spam; a tentativa fica na linha do tempo |
 | WhatsApp não chega | driver do WhatsApp fora do ar em prod | teste e-mail e ligação; avise o time |
-| Ligação não dispara | degraus anteriores ainda em prazo | espere a escada ou responda em outro canal |
+| Ligação não dispara | degraus anteriores ainda em prazo | use o atalho da seção B2 (só Ligação na parte CD) ou espere a escada |
+| Celular não tocou | número dos EUA (+1 618 800 9802) filtrado como spam | confira chamadas bloqueadas no aparelho e acione de novo |
 | Caso não deixa acionar | caso dos exemplos públicos (somente leitura) | envie o kit na sua sessão e acione o caso dele |
 | Plano esperando | aprovação pede só o clique | aprove no painel que aparece no caso |
 
