@@ -124,8 +124,16 @@ const LARGURA_CARD = 320;
 const TENTATIVAS_MEDIDA = 12;
 const INTERVALO_MEDIDA_MS = 250;
 
+export function abrirDetalhesDoAlvo(el: { closest: (seletor: string) => unknown } | null): boolean {
+  const detalhes = el?.closest('details') as { open?: unknown } | null;
+  if (!detalhes || typeof detalhes.open !== 'boolean' || detalhes.open) return false;
+  detalhes.open = true;
+  return true;
+}
+
 function retanguloDe(seletor: string): Retangulo | null {
   const el = document.querySelector(seletor);
+  abrirDetalhesDoAlvo(el);
   if (!el) return null;
   const r = el.getBoundingClientRect();
   if (r.width < 2 || r.height < 2) return null;
@@ -176,7 +184,9 @@ export function TourGuiado({ gatilhoDemo }: { gatilhoDemo?: number }) {
     if (window.location.hash !== '#/') window.location.hash = '#/';
     const suave = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     window.setTimeout(() => {
-      document.querySelector('[data-tour="demo"]')?.scrollIntoView({ block: 'center', behavior: suave ? 'smooth' : 'auto' });
+      const alvo = document.querySelector('[data-tour="demo"]');
+      abrirDetalhesDoAlvo(alvo);
+      alvo?.scrollIntoView({ block: 'center', behavior: suave ? 'smooth' : 'auto' });
     }, 250);
     fechar();
   }, [fechar]);
@@ -200,6 +210,7 @@ export function TourGuiado({ gatilhoDemo }: { gatilhoDemo?: number }) {
     if (!gatilhoDemo) return;
     // O primeiro passo pode navegar para '#/' antes de medir.
     const p = PASSOS_DEMO[0];
+    abrirDetalhesDoAlvo(p === undefined ? null : document.querySelector(p.seletor));
     if (p?.hash && window.location.hash !== p.hash) window.location.hash = p.hash;
     const t = window.setTimeout(() => abrir('demo', PASSOS_DEMO), 500);
     return () => window.clearTimeout(t);

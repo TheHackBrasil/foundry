@@ -1,7 +1,7 @@
 // Helpers do tour (spec 0034): posicao dentro da viewport e salto de
 // alvos invisiveis nos dois sentidos.
 import { describe, expect, it } from 'vitest';
-import { alvoAnterior, PASSOS_TOUR, posicionarTooltip, proximoAlvo, type PassoTour, type Retangulo } from './TourGuiado.tsx';
+import { abrirDetalhesDoAlvo, alvoAnterior, PASSOS_TOUR, posicionarTooltip, proximoAlvo, type PassoTour, type Retangulo } from './TourGuiado.tsx';
 
 const VIEW = { w: 1280, h: 800 };
 const TOOL = { w: 320, h: 210 };
@@ -52,5 +52,16 @@ describe('PASSOS_TOUR', () => {
       expect(p.titulo.length).toBeGreaterThan(2);
       expect(p.texto.length).toBeGreaterThan(10);
     }
+  });
+});
+
+describe('abrirDetalhesDoAlvo', () => {
+  it('abre o details fechado que contem o alvo', () => {
+    const detalhes = { open: false };
+    const alvo = { closest: (seletor: string) => (seletor === 'details' ? detalhes : null) };
+    expect(abrirDetalhesDoAlvo(alvo)).toBe(true);
+    expect(detalhes.open).toBe(true);
+    expect(abrirDetalhesDoAlvo(alvo)).toBe(false);
+    expect(abrirDetalhesDoAlvo(null)).toBe(false);
   });
 });

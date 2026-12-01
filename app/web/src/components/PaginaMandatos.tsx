@@ -622,7 +622,7 @@ export function PaginaMandatos() {
       canais: ['email_loopback'],
       regraDestinatarios: { tipo: 'destinatarios_explicitos' },
       vigencia: { iniciaEm, expiraEm },
-      limites: { maxEfeitos, maxTentativasPorEfeito: 1, tetoCustoBrl: 1 },
+      limites: { maxEfeitos, maxTentativasPorEfeito: 1, tetoCustoBrl: 25 },
       parada: { pararEmPrimeiroBloqueio: true },
     };
     try {

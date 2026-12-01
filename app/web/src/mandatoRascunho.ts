@@ -13,6 +13,7 @@ export interface RascunhoMandatoIA {
   versao: 1;
   pedidoId: string;
   proposta: PropostaMandatoDados;
+  fingerprint: string;
   etapa: EtapaWizardMandato;
   estado: EstadoPropostaMandato;
   detalhe: MandatoDetalhe | null;
@@ -34,21 +35,34 @@ function chave(pedidoId: string): string {
   return `${PREFIXO}${encodeURIComponent(pedidoId)}`;
 }
 
+export function fingerprintRascunhoMandato(proposta: PropostaMandatoDados): string {
+  const alvos = proposta.alvos
+    .map((a) => [a.pedidoId.trim(), a.casoId.trim(), a.destinatario.trim().toLowerCase()])
+    .sort();
+  return JSON.stringify({
+    pedidoId: proposta.pedidoId.trim(),
+    alvos,
+    tetoCustoBrl: Number(proposta.tetoCustoBrl.toFixed(2)),
+  });
+}
+
 function rascunhoValido(valor: unknown): RascunhoMandatoIA | null {
   if (!valor || typeof valor !== 'object') return null;
   const r = valor as Partial<RascunhoMandatoIA>;
   if (r.versao !== 1 || typeof r.pedidoId !== 'string' || !r.pedidoId) return null;
   if (!r.proposta || typeof r.proposta !== 'object') return null;
+  if (typeof r.fingerprint !== 'string' || r.fingerprint !== fingerprintRascunhoMandato(r.proposta)) return null;
   if (r.etapa !== 1 && r.etapa !== 2 && r.etapa !== 3) return null;
   if (!['proposto', 'criado_pendente_aprovacao', 'aprovado', 'recusado'].includes(String(r.estado))) return null;
   return { ...(r as RascunhoMandatoIA), detalhe: r.detalhe ?? null };
 }
 
-export function guardarRascunhoMandato(rascunho: Omit<RascunhoMandatoIA, 'versao' | 'atualizadoEm'>, storage: Storage | null = storagePadrao()): void {
+export function guardarRascunhoMandato(rascunho: Omit<RascunhoMandatoIA, 'versao' | 'atualizadoEm' | 'fingerprint'>, storage: Storage | null = storagePadrao()): void {
   if (!storage) return;
   const completo: RascunhoMandatoIA = {
     ...rascunho,
     versao: 1,
+    fingerprint: fingerprintRascunhoMandato(rascunho.proposta),
     atualizadoEm: new Date().toISOString(),
   };
   try {

@@ -53,7 +53,7 @@ const LIMITE_PLANOS_MESA = 12;
 
 const EXEMPLOS_INGESTAO = [
   { arquivo: 'nfe-ok.xml', rotulo: 'NF-e completa', detalhe: 'cria o pedido base' },
-  { arquivo: 'email-corpo.eml', rotulo: 'E-mail de atraso', detalhe: 'adiciona sinal operacional' },
+  { arquivo: 'planilha.csv', rotulo: 'Planilha operacional', detalhe: 'abre divergência sem chave de IA' },
   { arquivo: 'planilha-desconhecida.xlsx', rotulo: 'Planilha desconhecida', detalhe: 'abre revisão assistida' },
   { arquivo: 'cce-reagendamento.xml', rotulo: 'CC-e de reagendamento', detalhe: 'atualiza o compromisso' },
 ] as const;

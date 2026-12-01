@@ -1126,10 +1126,6 @@ export function PaginaAssistenteIA({
               </button>
             )}
 
-            <a href="#/mandatos" className="ia-btn-topo">
-              <span>Mandatos</span>
-            </a>
-
             <button
               ref={evidenciaBtnRef}
               type="button"

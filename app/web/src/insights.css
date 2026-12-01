@@ -401,8 +401,8 @@
   flex-wrap: wrap;
   padding: 0.875rem 1.125rem;
   border-radius: var(--r-lg);
-  background: var(--warn-bg);
-  border: 1px solid color-mix(in srgb, var(--warn) 34%, var(--hairline));
+  background: color-mix(in srgb, var(--warn-bg) 32%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--warn) 22%, var(--hairline));
 }
 .mesa-aviso-config-texto { display: grid; gap: 0.1875rem; }
 .mesa-aviso-config-texto p { margin: 0; }
