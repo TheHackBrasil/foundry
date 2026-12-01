@@ -6,10 +6,13 @@ exceções consolidadas. Quando uma pendência precisa de resposta, o sistema
 cobra a transportadora, classifica o que volta e separa três fatos: a
 mensagem chegou, a coleta foi satisfeita e a exceção foi resolvida.
 
-Estado local em 29/11/2026: integração seletiva Gui sobre Devin aceita;
-simplificação da interface descrita na spec 0033. Esta rodada não inclui
-publicação. A harness local simula a contraparte sem usar pessoas,
-credenciais ou fornecedores reais.
+Estado em 30/11/2026: no ar na Railway
+(<https://forseti-production-fcb91f35.up.railway.app>), com a interface
+simplificada da spec 0033 e o tour guiado da spec 0034. O passo a passo
+para avaliar a demo está em
+[`../docs/tutorial-avaliadores.md`](../docs/tutorial-avaliadores.md). A
+harness local simula a contraparte sem usar pessoas, credenciais ou
+fornecedores reais.
 
 ## Percurso essencial
 
@@ -40,8 +43,9 @@ provedor principal; Anthropic exige seleção explícita.
 
 ## Setup local
 
-Requisitos: Node compatível com o `package-lock`, npm e Docker para o
-Postgres local. Não use o Postgres nem credenciais de produção.
+Requisitos: Node 22 ou mais novo (o deploy usa 26.8.1, fixado em
+`deploy/Dockerfile`), npm e Docker para o Postgres local. Não use o
+Postgres nem credenciais de produção.
 
 ```bash
 cd app
@@ -56,7 +60,13 @@ npm run dev:all
 `DATABASE_URL` é obrigatória. Com o compose padrão ela é
 `postgres://foundry:foundry@localhost:5432/foundry`. `npm run dev` sobe só
 o servidor; `npm run dev:all` sobe servidor e web. O servidor também serve
-`app/web/dist` depois do build.
+`app/web/dist` depois do build. No Windows, `dev:all` só roda em paralelo
+pelo Git Bash ou WSL; no `cmd` e no PowerShell, abra dois terminais com
+`npm run dev` e `npm --prefix web run dev`.
+
+Sem chaves externas no `.env`, o app sobe completo para ingestão, casos,
+revisão e a demonstração guiada; e-mail, WhatsApp e ligação reais só saem
+com as credenciais de cada canal e `OPERADOR_ATIVO=1`.
 
 O arquivo `.env` é ignorado pelo git. `.env.example` documenta os limites,
 o operador, SMTP/IMAP, LLM, Nvoip, âncora, Retell e os kill-switches da

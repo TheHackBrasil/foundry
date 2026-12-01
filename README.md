@@ -22,6 +22,15 @@ financeiro já usam e avisa todos quando um pedido muda.
 > 30/11. Este repo registra o processo inteiro, da pesquisa de campo à
 > entrega.
 
+## Como avaliar
+
+| Quero | Onde |
+|---|---|
+| Ver o produto funcionando, sem instalar nada | [Demo em produção](https://forseti-production-fcb91f35.up.railway.app) + [guia do avaliador](docs/tutorial-avaliadores.md), passo a passo da demonstração guiada e do fluxo real por e-mail, WhatsApp e ligação |
+| Rodar na minha máquina | [`app/README.md`, seção Setup local](app/README.md#setup-local): Docker para o Postgres, `npm install`, seed e `npm run dev:all` |
+| Rodar os testes | [`app/README.md`, seção Testes e verificação](app/README.md#testes-e-verificação) |
+| Entender as decisões | [`DECISIONS.md`](DECISIONS.md) (log datado) e [`specs/`](specs/) (uma spec por mudança) |
+
 ## O problema
 
 Quando um parceiro atrasa ou muda algo, o efeito se espalha pela cadeia.
@@ -87,8 +96,10 @@ Detalhes, riscos mapeados e próximos passos em [`docs/escopo.md`](docs/escopo.m
 
 Planejamento de autonomia por mandatos: [specs 0024 a 0029](specs/0024-mandatos-autonomia/brief-integracao.md)
 definem autorização de escopo pelo usuário, execução sob regras determinísticas,
-UI de acompanhamento, orçamento, guards e evals. As especificações estão
-redigidas; essas melhorias ainda não estão implementadas.
+UI de acompanhamento, orçamento, guards e evals. As specs estão aprovadas e
+ainda não entregues por inteiro: o recorte local (tela Mandatos, escopo
+revalidado antes de cada efeito, testes de bloqueio por escopo, pausa,
+revogação e duplicidade) já está no app; o resto segue em aberto.
 
 ## Pesquisa de campo
 
@@ -133,10 +144,16 @@ da call em [`docs/`](docs/).
   sem informação, promessas de retorno e status informado têm destinos
   separados; exceções equivalentes são consolidadas por identidade
   canônica sem reescrever o ledger.
-- **Operador e harness local** (specs 0018 e 0019): o operador conduz
-  contato por escada com aprovação humana para WhatsApp e ligação. A
-  harness local simula a transportadora por SMTP/IMAP e voz de teste,
-  com cenários reproduzíveis e dados sintéticos rotulados.
+- **Operador e harness local** (specs 0018, 0019 e 0027): o operador conduz
+  contato por escada (e-mail, WhatsApp, ligação) com aprovação humana para
+  WhatsApp e ligação e conversa com a transportadora no WhatsApp. Na demo
+  pública a aprovação e a lista de destinos ficam abertas para o avaliador
+  testar no próprio número (D-079). A harness local simula a transportadora
+  por SMTP/IMAP e voz de teste, com cenários reproduzíveis e dados
+  sintéticos rotulados.
+- **Tour guiado** (spec 0034): na primeira visita e a cada "Iniciar
+  demonstração", um spotlight atravessa as telas e mostra onde cada etapa
+  aparece.
 - **Pitch:** v10 publicado na
   [release `pitch-v10`](https://github.com/TheHackBrasil/foundry/releases/tag/pitch-v10)
   (D-014); o vídeo do produto (regulamento 7.3) segue na fila para 30/11.
@@ -168,9 +185,11 @@ node scripts/repo-guard.mjs && node scripts/prose-evals.mjs
 
 ## Para quem desenvolve (pessoas e agentes)
 
-O MVP sai em quatro frentes paralelas, cada uma com worktree, branch
+O MVP saiu em quatro frentes paralelas, cada uma com worktree, branch
 `wt/<nome>` e brief próprio (spec 0004; mecanismo na spec 0005, D-019 e D-021).
-A `main` só recebe commit de integração.
+A `main` só recebe commit de integração. A tabela abaixo é a primeira onda;
+o mapa vigente de frentes e paths fica em
+[`speckit/frentes.json`](speckit/frentes.json).
 
 | Frente | Branch | Worktree | Escreve em | Brief |
 |---|---|---|---|---|
