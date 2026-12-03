@@ -1,0 +1,226 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:01.960
+A logística até parece um setor muito bem
+
+00:00:01.960 --> 00:00:02.700
+resolvido.
+
+00:00:03.040 --> 00:00:04.720
+Até você pisar na maior feira de logística
+
+00:00:04.720 --> 00:00:06.180
+aqui na América Latina, em São Paulo, a
+
+00:00:06.180 --> 00:00:06.860
+FENATRAN,
+
+00:00:07.240 --> 00:00:09.100
+e conversar com quem realmente está na operação.
+
+00:00:09.620 --> 00:00:10.990
+Aí você percebe que mesmo com um monte de
+
+00:00:10.990 --> 00:00:13.700
+tecnologias de ponta, essas pontas não se falam.
+
+00:00:14.040 --> 00:00:15.370
+Um atraso de uma hora na estrada pode
+
+00:00:15.370 --> 00:00:17.600
+virar um caos de três dias dentro do galpão.
+
+00:00:21.160 --> 00:00:22.200
+E pra atacar um problema assim, não basta
+
+00:00:22.200 --> 00:00:23.960
+só código.
+
+00:00:24.220 --> 00:00:25.360
+Nós somos a The Foundry.
+
+00:00:25.500 --> 00:00:26.990
+Eu sou o Thiago, estudante de engenharia
+
+00:00:26.990 --> 00:00:28.980
+da computação e desenvolvedor full stack.
+
+00:00:29.160 --> 00:00:30.280
+Olá, eu sou o Gabriel,
+
+00:00:30.640 --> 00:00:32.200
+founder da The Foundry. Eu sou o responsável
+
+00:00:32.200 --> 00:00:35.000
+por conectar a tecnologia que faça sentido
+
+00:00:35.000 --> 00:00:38.120
+ao mercado e à dor de quem realmente paga.
+
+00:00:38.500 --> 00:00:39.910
+E eu sou o Guilherme, e venho da área de
+
+00:00:39.910 --> 00:00:41.220
+pesquisa e validação,
+
+00:00:41.620 --> 00:00:43.110
+desde a iniciação científica, com o
+
+00:00:43.110 --> 00:00:44.440
+monitoramento ambiental,
+
+00:00:44.500 --> 00:00:46.320
+até a estruturação de startups, pra testar
+
+00:00:46.320 --> 00:00:48.180
+cada hipótese antes de escalar.
+
+00:00:48.640 --> 00:00:50.460
+Pra não cair no achismo, a gente foi ouvir
+
+00:00:50.460 --> 00:00:52.520
+pontas diferentes dessa cadeia.
+
+00:00:53.140 --> 00:00:55.630
+Conversamos com o pessoal da TOTVS, da Schulz,
+
+00:00:55.630 --> 00:00:56.320
+da emiteaí,
+
+00:00:56.320 --> 00:00:58.740
+fomos pro evento com o FENATRAN, conversamos
+
+00:00:58.740 --> 00:01:00.980
+com operadores logísticos via LinkedIn,
+
+00:01:01.240 --> 00:01:02.680
+a gente conseguiu até uma reunião com o
+
+00:01:02.680 --> 00:01:03.880
+CEO da Enviagora.
+
+00:01:04.280 --> 00:01:06.840
+E a gente identificou que um padrão se repetia.
+
+00:01:08.020 --> 00:01:10.980
+Empresas dependendo de dezenas de parceiros,
+
+00:01:10.980 --> 00:01:12.520
+seja operadores logísticos,
+
+00:01:12.680 --> 00:01:15.320
+seja transportadoras, seja a parte financeira,
+
+00:01:15.640 --> 00:01:17.240
+mas elas acabam operando no escuro.
+
+00:01:17.780 --> 00:01:19.850
+Quando um único parceiro atrasa ou muda
+
+00:01:19.850 --> 00:01:20.740
+um pedido,
+
+00:01:21.280 --> 00:01:22.320
+começa um efeito dominó.
+
+00:01:22.780 --> 00:01:25.040
+Prazos, contratos, documentos fiscais e
+
+00:01:25.040 --> 00:01:26.800
+pagamentos ficam espalhados,
+
+00:01:27.160 --> 00:01:30.080
+em sistemas que não conversam.
+
+00:01:30.700 --> 00:01:32.680
+No fim, a equipe tem que resolver tudo no
+
+00:01:32.680 --> 00:01:36.040
+telefone, na planilha e na conferência manual.
+
+00:01:36.400 --> 00:01:38.640
+E esse efeito dominó não para só no portão.
+
+00:01:38.980 --> 00:01:40.910
+Conversamos com empresas ligadas à movimentação
+
+00:01:40.910 --> 00:01:42.200
+de cargas e armazenamento,
+
+00:01:42.620 --> 00:01:45.540
+como a Kaufmann, como a própria área logística
+
+00:01:45.540 --> 00:01:46.100
+da TOTVS,
+
+00:01:46.320 --> 00:01:47.850
+e vimos reflexo disso dentro dos centros
+
+00:01:47.850 --> 00:01:48.840
+de distribuição,
+
+00:01:49.260 --> 00:01:50.900
+com a falta de padrão nas etiquetas,
+
+00:01:51.300 --> 00:01:53.740
+a falta de padrão no código entre os fornecedores,
+
+00:01:54.140 --> 00:01:56.520
+dificuldade no recebimento e gargalo nas docas.
+
+00:01:56.520 --> 00:01:58.580
+E aí que o cruzamento de dados em tempo real
+
+00:01:58.580 --> 00:02:01.360
+com a ferramenta de roteirização inteligente
+
+00:02:01.360 --> 00:02:02.720
+deixa de ser só um recurso
+
+00:02:02.720 --> 00:02:04.630
+e vira necessidade básica pra operação
+
+00:02:04.630 --> 00:02:05.400
+não travar.
+
+00:02:06.780 --> 00:02:08.090
+Se teve uma lição que trouxemos de todas
+
+00:02:08.090 --> 00:02:09.660
+essas conversas foi
+
+00:02:09.660 --> 00:02:11.760
+na logística, qualquer solução que exija
+
+00:02:11.760 --> 00:02:13.920
+que o operador mude toda a rotina dele
+
+00:02:13.920 --> 00:02:15.940
+tá fadada a morrer na gaveta.
+
+00:02:16.320 --> 00:02:18.560
+Tecnologia boa é aquela que conecta tudo
+
+00:02:18.560 --> 00:02:20.180
+que já existe sem gerar atrito.
+
+00:02:20.800 --> 00:02:23.700
+E por isso, o nosso foco agora tá na coordenação
+
+00:02:23.700 --> 00:02:26.420
+entre os fornecedores, operadores logísticos,
+
+00:02:26.520 --> 00:02:28.200
+e as áreas financeiras e fiscal.
+
+00:02:28.520 --> 00:02:30.680
+Inclusive, já temos uma call marcada com o
+
+00:02:30.680 --> 00:02:31.700
+CEO do Enviagora
+
+00:02:31.700 --> 00:02:33.740
+pra testar todas essas hipóteses direto
+
+00:02:33.740 --> 00:02:36.240
+na operação dele e fechar o escopo do nosso MVP.

@@ -1,6 +1,6 @@
 @font-face {
   font-family: Manrope;
-  src: url("assets/manrope.ttf") format("truetype");
+  src: url("assets/manrope.ttf?v=20261203-font-cache") format("truetype");
   font-style: normal;
   font-weight: 200 800;
   font-display: swap;
@@ -8,7 +8,7 @@
 
 @font-face {
   font-family: "Geist Mono";
-  src: url("assets/geist-mono.ttf") format("truetype");
+  src: url("assets/geist-mono.ttf?v=20261203-font-cache") format("truetype");
   font-style: normal;
   font-weight: 100 900;
   font-display: swap;
@@ -2359,3 +2359,8 @@ h4 { font-size: 1.125rem; line-height: 1.25; letter-spacing: -.03em; }
     grid-template-columns: 1fr;
   }
 }
+
+.verification-strip{border-block:1px solid var(--line);background:var(--white)}
+.verification-strip-inner{display:flex;flex-wrap:wrap;align-items:center;gap:.55rem 1.25rem;min-height:3.75rem;padding-block:.65rem;color:var(--mineral);font-size:.86rem}
+.verification-strip-inner span{font-family:var(--mono);font-size:.72rem;letter-spacing:.065em;text-transform:uppercase}
+.verification-strip-inner a{display:inline-flex;align-items:center;min-height:2.75rem;color:var(--petroleo);font-weight:800;text-underline-offset:.32em}

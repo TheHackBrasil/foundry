@@ -550,7 +550,7 @@
 
 .caso-evidence--voice { transform: rotate(0.5deg); background: #EFEAF6; }
 
-.caso-evidence-verdict b { color: var(--lavanda-tinta); }
+.caso-evidence-verdict b { color: #6F4FA8; }
 
 .caso-evidence--tasks b { font-size: 1.15em; }
 
@@ -1342,6 +1342,18 @@ body.audit-on .versoes-head .audit-note { display: inline-flex; align-items: cen
 .rec-product-meta figcaption {
   margin-top: 0;
   text-align: left;
+}
+
+.rec-product-label {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.28rem 0.5rem;
+  border: 1px solid rgba(22, 60, 56, 0.24);
+  border-radius: 999px;
+  background: rgba(245, 242, 235, 0.92);
+  color: var(--tinta-media);
+  font: 700 0.58rem/1.1 var(--mono);
+  letter-spacing: 0.06em;
 }
 
 .rec-product-meta .audit-note {

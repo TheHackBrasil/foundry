@@ -129,7 +129,9 @@ if (!REDUCED) {
     navLinks.forEach((a) => (a.getAttribute('href') === `#${sec.id}` ? a.setAttribute('aria-current', 'location') : a.removeAttribute('aria-current')));
   };
   navLinks.forEach((a) => {
-    const sec = $(a.getAttribute('href') ?? '');
+    const href = a.getAttribute('href') ?? '';
+    if (!href.startsWith('#')) return;
+    const sec = document.getElementById(href.slice(1));
     if (!sec) return;
     ScrollTrigger.create({
       trigger: sec,

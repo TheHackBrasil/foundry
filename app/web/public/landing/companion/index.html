@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#F5F2EB">
+  <meta name="description" content="Acompanhe o fluxo da demonstração Forseti: documentos sintéticos, divergências, contato autorizado, revisão humana, evidências e limites do que está implementado.">
+  <meta property="og:title" content="Companion da Forseti — documentação do pitch e da demonstração">
+  <meta property="og:description" content="Um guia público para entender a demo, as fontes e o que ainda é hipótese.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://forseti-production-fcb91f35.up.railway.app/landing/companion/">
+  <meta property="og:image" content="https://forseti-production-fcb91f35.up.railway.app/landing/assets/og.png">
+  <meta property="og:locale" content="pt_BR">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="canonical" href="https://forseti-production-fcb91f35.up.railway.app/landing/companion/">
+  <title>Companion da Forseti — documentação do pitch e da demonstração</title>
+  <link rel="icon" type="image/svg+xml" href="../assets/forseti-logo-petroleo.svg">
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./app.js" defer></script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Companion da Forseti: o que a demonstração mostra, prova e ainda não prova","inLanguage":"pt-BR","url":"https://forseti-production-fcb91f35.up.railway.app/landing/companion/","isPartOf":{"@type":"WebSite","name":"Forseti","url":"https://forseti-production-fcb91f35.up.railway.app/landing/"}}</script>
+</head>
+<body data-page-id="01">
+  <a class="skip-link" href="#conteudo">Ir para o conteúdo</a>
+  <div class="site-shell">
+    <header class="topbar">
+      <a class="brand" href="../" aria-label="Voltar à landing da Forseti"><img src="../assets/forseti-lockup-petroleo.svg" alt="Forseti" width="786" height="299"></a>
+      <div class="topbar-actions"><a href="https://github.com/TheHackBrasil/foundry" target="_blank" rel="noopener">Repositório</a><a class="primary" href="/" aria-label="Abrir a demonstração pública da Forseti">Abrir a demonstração</a></div>
+    </header>
+    <nav class="mobile-tabs" data-companion-nav aria-label="Seções do companion"></nav>
+    <div class="layout">
+      <aside class="sidebar"><span>Companion</span><nav class="tab-nav" data-companion-nav aria-label="Seções do companion"></nav></aside>
+      <main class="main" id="conteudo">
+        <header class="page-hero">
+          <span class="eyebrow">Documentação pública do pitch</span>
+          <h1>Companion da Forseti: o que a demonstração mostra, prova e ainda não prova.</h1>
+          <p>Quando uma carga atrasa, a Forseti mostra o que mudou e quem precisa agir. Esta página reúne o fluxo, as fontes e os limites para verificar a demonstração sem depender do pitch oral.</p>
+          <div class="origin-row"><span>E01 produto</span><span>E02 perfil inicial</span><span>E05 pesquisa exploratória</span><span>E07 roteiro da demo</span></div>
+        </header>
+
+        <section class="content-section" id="o-que-e" data-nav="O que é">
+          <div class="section-heading"><span></span><h2>O que esta página é</h2></div>
+          <p class="section-lead">Um companion público do pitch e da demonstração. Não é documentação comercial definitiva, não substitui o guia do avaliador e não transforma simulação em validação de mercado.</p>
+          <div class="step-grid">
+            <article><b>Ver demo</b><h3>Executar o fluxo</h3><p>Abra a torre, use o cenário guiado e observe fontes, divergência, responsável e revisão.</p><a class="inline-next" href="https://forseti-production-fcb91f35.up.railway.app/" target="_blank" rel="noopener">Abrir a demonstração</a></article>
+            <article><b>Ver matriz</b><h3>Comparar categorias</h3><p>Consulte a matriz acessível que posiciona a Forseti no espaço entre os sistemas existentes.</p><a class="inline-next" href="#matriz">Ir para a matriz</a></article>
+            <article><b>Ver limites</b><h3>Evitar conclusão errada</h3><p>Separe o que está implementado, o que é simulado e o que continua hipótese.</p><a class="inline-next" href="#limites">Ir para os limites</a></article>
+          </div>
+          <div class="badge-row" role="group" aria-label="Tipos de fonte usados nesta página"><span class="badge public">Documento público</span><span class="badge internal">Evidência interna</span><span class="badge simulated">Simulação</span></div>
+          <a class="next-link" href="#demo">Próximo tema: o que a demo mostra</a>
+        </section>
+
+        <section class="content-section" id="demo" data-nav="Demo">
+          <div class="section-heading"><span></span><h2>O que a demo mostra</h2></div>
+          <p class="section-lead">A demonstração usa empresas, contatos, arquivos, relógio e contrapartes fictícios. O objetivo é tornar verificável o recorte de atraso propagado.</p>
+          <div class="solution-flow">
+            <div><b>Fontes</b><span>NF-e, CT-e, planilhas e e-mails entram no recorte documentado.</span></div>
+            <div><b>Divergência</b><span>Regras comparam campos e mostram qual fonte declarou cada valor.</span></div>
+            <div><b>Linha do tempo</b><span>Eventos ficam associados ao pedido em histórico somente de acréscimo.</span></div>
+            <div><b>Ação</b><span>A pendência aparece para a parte responsável conforme permissões e revisão.</span></div>
+          </div>
+          <figure class="capture-card">
+            <img src="../assets/produto-torre-atual.webp" alt="Captura da demonstração Forseti mostrando a torre operacional com pedido fictício, divergências entre documentos e tarefas por responsável" width="1435" height="956" loading="lazy">
+            <figcaption><span class="badge simulated">Exemplo com dados fictícios</span> Captura de demonstração, não prova de integração externa nem operação comercial.</figcaption>
+          </figure>
+          <h3 class="subhead">Implementado, simulado e fora do recorte</h3>
+          <div class="two-column three">
+            <div><h4>Implementado no recorte</h4><ul><li>Registro por pedido e cronologia.</li><li>Comparação de documentos e divergências.</li><li>Tarefas, responsáveis e revisão humana.</li></ul></div>
+            <div><h4>Simulado na demo</h4><ul><li>Empresas, contatos e contrapartes.</li><li>Relógio e retorno da contraparte.</li><li>Autorização demonstrativa.</li></ul></div>
+            <div><h4>Fora do recorte</h4><ul><li>Operação comercial real.</li><li>Escala, SLA e disponibilidade.</li><li>Integração universal com ERP, TMS ou transportadoras.</li></ul></div>
+          </div>
+
+          <h3 class="subhead" id="matriz">O que já existe na operação</h3>
+          <p class="table-note">Legenda: <strong>✓ faz</strong> · <strong>◐ em parte</strong> · <strong>– não é o foco</strong></p>
+          <div class="matrix-wrap" tabindex="0" role="region" aria-label="Matriz comparativa de categorias operacionais">
+            <table class="matrix-table">
+              <thead><tr><th scope="col">Capacidade</th><th scope="col">Planilha e WhatsApp</th><th scope="col">Rastreio e torre de controle</th><th scope="col">Plataforma de gestão de frete</th><th scope="col">TMS</th><th scope="col">Forseti</th></tr></thead>
+              <tbody>
+                <tr><th scope="row">Mostra onde a carga está</th><td data-col="Planilha e WhatsApp">◐ em parte</td><td data-col="Rastreio e torre de controle">✓ faz</td><td data-col="Plataforma de gestão de frete">✓ faz</td><td data-col="TMS">◐ em parte</td><td data-col="Forseti">◐ em parte</td></tr>
+                <tr><th scope="row">Sinaliza atraso</th><td data-col="Planilha e WhatsApp">◐ em parte</td><td data-col="Rastreio e torre de controle">✓ faz</td><td data-col="Plataforma de gestão de frete">✓ faz</td><td data-col="TMS">◐ em parte</td><td data-col="Forseti">✓ faz</td></tr>
+                <tr><th scope="row">Compara NF-e, CT-e e planilha e aponta a divergência</th><td data-col="Planilha e WhatsApp">– não é o foco</td><td data-col="Rastreio e torre de controle">– não é o foco</td><td data-col="Plataforma de gestão de frete">◐ em parte</td><td data-col="TMS">– não é o foco</td><td data-col="Forseti">✓ faz</td></tr>
+                <tr><th scope="row">Cobra a transportadora e registra a resposta</th><td data-col="Planilha e WhatsApp">◐ em parte</td><td data-col="Rastreio e torre de controle">– não é o foco</td><td data-col="Plataforma de gestão de frete">– não é o foco</td><td data-col="TMS">– não é o foco</td><td data-col="Forseti">✓ faz</td></tr>
+                <tr><th scope="row">Entra sem trocar de sistema</th><td data-col="Planilha e WhatsApp">✓ faz</td><td data-col="Rastreio e torre de controle">◐ em parte</td><td data-col="Plataforma de gestão de frete">◐ em parte</td><td data-col="TMS">– não é o foco</td><td data-col="Forseti">✓ faz</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="matrix-note">Categorias, não produtos; cada fornecedor varia.<br>Plataformas de frete: escopo público da Intelipost.</p>
+          <div class="before-after" role="group" aria-label="Antes e depois editorial">
+            <div><h4>Sem a Forseti</h4><ul><li>Horas de ligação</li><li>O cliente sabe primeiro</li><li>Nenhuma prova do que cada um prometeu</li></ul></div>
+            <div><h4>Com a Forseti</h4><ul><li>A cobrança sai da sua mesa</li><li>Você sabe primeiro</li><li>Cada declaração registrada</li></ul></div>
+          </div>
+          <a class="next-link" href="#teste-5-minutos">Próximo tema: testar em cinco minutos</a>
+        </section>
+
+        <section class="content-section" id="teste-5-minutos" data-nav="Teste 5 min">
+          <div class="section-heading"><span></span><h2>Como testar em 5 minutos</h2></div>
+          <div class="step-timeline">
+            <div><b>01</b><h3>Abrir a torre</h3><p>Entre na demonstração e inicie o tour guiado. Não use dados reais neste caminho.</p></div>
+            <div><b>02</b><h3>Comparar fontes</h3><p>Abra o pedido do cenário e observe quais documentos divergem e qual valor cada fonte declarou.</p></div>
+            <div><b>03</b><h3>Avançar o relógio</h3><p>Use o relógio simulado para ver o retorno da contraparte e a atualização da linha do tempo.</p></div>
+            <div><b>04</b><h3>Revisar a ação</h3><p>Verifique responsável, evidência e revisão humana antes de aceitar qualquer conclusão operacional.</p></div>
+          </div>
+          <div class="callout neutral"><span>Rótulo obrigatório</span><p>Todos os pedidos, arquivos e contatos do caminho guiado são fictícios. O teste mostra o recorte executável, não adoção ou resultado em operação real.</p></div>
+          <a class="next-link" href="#teste-contatos">Próximo tema: testar com contatos próprios</a>
+        </section>
+
+        <section class="content-section" id="teste-contatos" data-nav="Contatos próprios">
+          <div class="section-heading"><span></span><h2>Como testar com contatos próprios</h2></div>
+          <p class="section-lead">O guia público descreve um caminho com contatos do próprio avaliador. Esse modo exige consentimento e não deve ser confundido com o cenário guiado.</p>
+          <div class="method-grid">
+            <div><span>Consentimento</span><p>Use apenas contatos que autorizaram participar do teste e que entendem o caráter demonstrativo.</p></div>
+            <div><span>Agenda</span><p>Contatos externos passam por agenda e política de permissão. Não envie mensagens fora do fluxo autorizado.</p></div>
+            <div><span>Aprovação</span><p>Respostas e contatos sensíveis ficam sujeitos à revisão humana antes de mudança do pedido.</p></div>
+            <div><span>Limites</span><p>Canais externos, ERPs e integrações reais não estão sendo provados por esta página nem pelo cenário guiado.</p></div>
+          </div>
+          <div class="callout"><span>Não usar sem aviso</span><p>Não cadastre clientes, transportadoras, fornecedores ou colegas reais sem consentimento explícito. Para avaliação rápida, prefira o roteiro sintético.</p></div>
+          <a class="next-link" href="#evidencia">Próximo tema: o que a evidência significa</a>
+        </section>
+
+        <section class="content-section" id="evidencia" data-nav="Evidência">
+          <div class="section-heading"><span></span><h2>O que a evidência significa</h2></div>
+          <div class="two-column">
+            <div><h3>O registro mostra</h3><ul><li>Fonte do dado e documento associado.</li><li>Horário e ordem dos eventos.</li><li>Autor ou canal da declaração quando disponível.</li><li>Hash e integridade do histórico somente de acréscimo.</li></ul></div>
+            <div><h3>O registro não mostra</h3><ul><li>A verdade física do mundo por si só.</li><li>Que um contato externo real aconteceu em produção.</li><li>Que uma integração é universal ou permanente.</li><li>Que houve validação comercial.</li></ul></div>
+          </div>
+          <div class="status-table" role="group" aria-label="Estado editorial das evidências">
+            <div class="status-head"><span>ID</span><span>Afirmativa</span><span>Estado editorial</span></div>
+            <div><span>E01</span><span>Reconciliar divergências e coordenar o próximo passo com evidência.</span><span class="ok">Posicionamento implementado no recorte</span></div>
+            <div><span>E02</span><span>Embarcador com várias transportadoras como perfil inicial.</span><span class="partial">Hipótese a testar</span></div>
+            <div><span>E03</span><span>Receita recorrente de plataforma com implantação e conectores.</span><span class="partial">Arquitetura comercial em teste</span></div>
+            <div><span>E04</span><span>Aquisição pelos fundadores com auditoria, modo sombra e piloto assistido.</span><span class="partial">Plano, não resultado</span></div>
+            <div><span>E05</span><span>Relatos de campo indicam o problema.</span><span class="partial">Sinal exploratório</span></div>
+            <div><span>E06</span><span>Medir tempo até confirmação e resolução em amostra autorizada.</span><span class="planned">Marco futuro</span></div>
+            <div><span>E07</span><span>Caso de atraso propagado no roteiro de aceite.</span><span class="ok">Demonstrável na versão verificada</span></div>
+          </div>
+          <a class="next-link" href="#limites">Próximo tema: o que não concluir</a>
+        </section>
+
+        <section class="content-section" id="limites" data-nav="Limites">
+          <div class="section-heading"><span></span><h2>O que não concluir</h2></div>
+          <div class="two-column">
+            <div><h3>O que sustenta</h3><ul><li>Manifesto E01 a E07.</li><li>Código e documentação pública.</li><li>Roteiro, execução local e capturas da demo.</li><li>Pesquisa de campo e entrevistas como processo.</li><li>Revisão editorial do pitch.</li></ul></div>
+            <div><h3>O que ainda não prova</h3><ul><li>Piloto pago, cliente real ou receita.</li><li>Resultado operacional medido.</li><li>Preço validado ou disposição a pagar.</li><li>Integrações externas em produção.</li><li>Escala, SLA ou disponibilidade.</li></ul></div>
+          </div>
+          <div class="risk-grid">
+            <article><span>Modelo</span><h3>Hipótese, não pricing</h3><p>Testar embarcadores com várias transportadoras, observar quem patrocina o uso e levantar disposição de pagamento antes de publicar preço.</p></article>
+            <article><span>Valor</span><h3>Métrica antes de promessa</h3><p>Medir tempo para identificar divergência e responsável, com comparação de base, antes de falar em ganho operacional.</p></article>
+            <article><span>Permissão</span><h3>Humano no circuito</h3><p>Validar permissões para contato externo e escalonamento antes de ampliar autonomia.</p></article>
+          </div>
+          <a class="next-link" href="#fontes">Próximo tema: fontes públicas</a>
+        </section>
+
+        <section class="content-section" id="fontes" data-nav="Fontes">
+          <div class="section-heading"><span></span><h2>Fontes públicas</h2></div>
+          <p class="section-lead">The Foundry é Gabriel, Guilherme e Tiago. Os links abaixo são públicos e podem ser verificados sem acesso ao segundo cérebro interno.</p>
+          <div class="resource-grid">
+            <a href="https://forseti-production-fcb91f35.up.railway.app/" target="_blank" rel="noopener">Demonstração abrível<span>destino público existente</span></a>
+            <a href="https://github.com/TheHackBrasil/foundry" target="_blank" rel="noopener">Repositório The Foundry<span>código e README públicos</span></a>
+            <a href="https://github.com/TheHackBrasil/foundry/blob/main/docs/tutorial-avaliadores.md" target="_blank" rel="noopener">Guia do avaliador<span>roteiro e limites</span></a>
+            <a href="https://github.com/TheHackBrasil/foundry/blob/main/DECISIONS.md" target="_blank" rel="noopener">Decisões públicas<span>histórico datado</span></a>
+            <a href="https://github.com/TheHackBrasil/foundry/blob/main/docs/escopo.md" target="_blank" rel="noopener">Escopo público<span>recorte do produto</span></a>
+            <a href="https://github.com/TheHackBrasil/foundry/tree/main/app/web/public/exemplos" target="_blank" rel="noopener">Exemplos de documentos<span>arquivos sintéticos</span></a>
+          </div>
+          <div class="callout neutral"><span>Recorte editorial</span><p>Transcrições brutas, contatos pessoais e links internos do segundo cérebro ficam fora desta página. IDs E01 a E07 remetem ao manifesto de evidências da vitrine, não a prova comercial adicional.</p></div>
+          <a class="next-link" href="#proximo-passo">Próximo tema: próximo passo</a>
+        </section>
+
+        <section class="content-section" id="proximo-passo" data-nav="Próximo passo">
+          <div class="section-heading"><span></span><h2>Próximo passo</h2></div>
+          <div class="cta-hero">
+            <span>Verificar na prática</span><h2>Abra a demo, compare as fontes e volte aqui para os limites.</h2>
+            <p>O melhor uso do companion é acompanhar a demonstração com ceticismo: executar, observar, checar o que foi simulado e separar o que ainda depende de piloto autorizado.</p>
+            <div><a class="primary-action" href="https://forseti-production-fcb91f35.up.railway.app/" target="_blank" rel="noopener">Abrir a demonstração</a><a href="https://github.com/TheHackBrasil/foundry" target="_blank" rel="noopener">Acessar o repositório</a><a href="../sobre-nos/">Conhecer a The Foundry</a></div>
+          </div>
+        </section>
+
+        <div class="page-footer-nav"><a href="../"><span>Voltar</span><b>Landing</b></a><a href="../sobre-nos/"><span>Continuar</span><b>Sobre nós</b></a></div>
+      </main>
+    </div>
+  </div>
+</body>
+</html>
