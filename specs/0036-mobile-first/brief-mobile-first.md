@@ -20,4 +20,9 @@ Paths da frente registrados em `speckit/frentes.json`: `app/web/`, `specs/0036-m
 
 ## Evidencias
 
-(A preencher na convergência final após testes, build, guards e capturas depois.)
+- Capturas antes (320, 390, 768, 1024 e 1440 px, 6 fluxos e overlays): `app/web/evidencias/mobile-first/antes/`
+- Capturas depois (320, 390, 768, 1024 e 1440 px, 6 fluxos, overlays `menu`, `envio`, `revisao` e `busca`, mais `pedido-390-escuro.png`): `app/web/evidencias/mobile-first/depois/`
+- Zero `@media (max-width: ...)` remanescente em `app/web/src/` (todas as folhas migradas para base mobile e `@media (min-width: ...)` progressivo; `@container tcard` preservado).
+- Auditoria depois em 320, 390 e 768 px: 0 px de overflow horizontal no documento, 0 colisoes na barra `.topo` (incluindo 1024 e 1440 px), 0 inputs de texto abaixo de 16 px e 0 alvos visiveis abaixo de 44 px nas 6 rotas e nos overlays `menu`, `envio` e `busca`.
+- Verificacao A6 em 390 px: `meta[name="viewport"]` com `viewport-fit=cover`, navegacao por Tab com `outline: 2px solid` visivel, fechamento por `Escape` no menu e na busca, `prefers-reduced-motion: reduce` preservado sem overflow, tema escuro (`rgb(14, 31, 29)` / `rgb(232, 240, 238)`) verificado e 10 de 10 imagens com atributo `alt`.
+- Gates verdes no worktree: `npm --prefix app/web run typecheck`, `npm --prefix app/web run test` (49 arquivos, 572 testes), `npm --prefix app/web run build`, `node scripts/repo-guard.mjs` e `node scripts/prose-evals.mjs`.
