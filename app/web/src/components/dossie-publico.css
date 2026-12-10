@@ -1,7 +1,7 @@
 /* Superfície pública do dossiê: não herda layout, navegação nem ações da
    operação. As regras de conteúdo compartilhado ficam em dossie-conteudo.css. */
 .dossie-publico-shell {
-  min-height: 100vh;
+  min-height: 100dvh;
   background:
     radial-gradient(ellipse 78% 42% at 70% -10%, color-mix(in srgb, var(--surface) 82%, transparent), transparent 66%),
     var(--bg);
@@ -16,9 +16,10 @@
 
 .dossie-publico-topo {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 1rem;
+  gap: 0.25rem;
   padding-block: 1.25rem 0.875rem;
 }
 
@@ -47,6 +48,7 @@
 
 .dossie-publico-cab {
   display: flex;
+  flex-direction: column;
   align-items: flex-start;
   justify-content: space-between;
   gap: 1rem;
@@ -67,7 +69,7 @@
 
 .dossie-publico-acoes {
   flex: none;
-  padding-block-start: 0.25rem;
+  padding-block-start: 0;
 }
 
 .dossie-publico-fatos {
@@ -96,19 +98,19 @@
   font-weight: 600;
 }
 
-@media (max-width: 640px) {
+@media (min-width: 40rem) {
   .dossie-publico-topo {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 0.25rem;
+    flex-direction: row;
+    align-items: center;
+    gap: 1rem;
   }
 
   .dossie-publico-cab {
-    flex-direction: column;
+    flex-direction: row;
   }
 
   .dossie-publico-acoes {
-    padding-block-start: 0;
+    padding-block-start: 0.25rem;
   }
 }
 

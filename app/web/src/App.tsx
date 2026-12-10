@@ -240,15 +240,19 @@ export function App() {
         setMenuMobileAberto(false);
       }
     };
+    const mqDesktop =
+      typeof window.matchMedia === 'function' ? window.matchMedia('(min-width: 60rem)') : null;
     const aoRedimensionar = () => {
-      if (window.innerWidth > 960) setMenuMobileAberto(false);
+      if (mqDesktop ? mqDesktop.matches : window.innerWidth >= 960) setMenuMobileAberto(false);
     };
     document.addEventListener('keydown', aoTecla);
-    window.addEventListener('resize', aoRedimensionar);
+    if (mqDesktop) mqDesktop.addEventListener('change', aoRedimensionar);
+    else window.addEventListener('resize', aoRedimensionar);
     return () => {
       window.cancelAnimationFrame(frame);
       document.removeEventListener('keydown', aoTecla);
-      window.removeEventListener('resize', aoRedimensionar);
+      if (mqDesktop) mqDesktop.removeEventListener('change', aoRedimensionar);
+      else window.removeEventListener('resize', aoRedimensionar);
       document.body.style.overflow = prevOverflow;
       menuBtnRef.current?.focus({ preventScroll: true });
     };

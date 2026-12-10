@@ -582,11 +582,14 @@ const OPS_BASE_CSS = `@layer forseti-ops {
   .palco-genui {
     display: grid;
     gap: 1rem;
-    padding: 1.125rem 1.25rem;
+    padding: 0.875rem;
     border-radius: var(--r-lg, 12px);
     background: var(--surface);
     box-shadow: var(--elev-2);
     min-width: 0;
+  }
+  @media (min-width: 40rem) {
+    .palco-genui { padding: 1.125rem 1.25rem; }
   }
   .palco-cab {
     display: flex;
@@ -667,9 +670,13 @@ const OPS_BASE_CSS = `@layer forseti-ops {
   }
   .palco-grid {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr);
     gap: 1rem;
     align-items: start;
+    min-width: 0;
+  }
+  @media (min-width: 56.25rem) {
+    .palco-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
   .palco-bloco {
     display: grid;
@@ -679,6 +686,7 @@ const OPS_BASE_CSS = `@layer forseti-ops {
     background: var(--bg);
     box-shadow: inset 0 0 0 1px var(--hairline);
     min-width: 0;
+    max-width: 100%;
   }
   .palco-bloco-largo { grid-column: 1 / -1; }
   .palco-bloco-cab {
@@ -687,6 +695,12 @@ const OPS_BASE_CSS = `@layer forseti-ops {
     justify-content: space-between;
     gap: 0.5rem 0.75rem;
     flex-wrap: wrap;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .palco-bloco-cab > * {
+    min-width: 0;
+    max-width: 100%;
   }
   .palco-bloco-cab h3 {
     font-size: 0.9375rem;
@@ -733,7 +747,7 @@ const OPS_BASE_CSS = `@layer forseti-ops {
   }
   .comparador-duelo {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
     gap: 0.625rem;
     align-items: stretch;
   }
@@ -757,14 +771,18 @@ const OPS_BASE_CSS = `@layer forseti-ops {
   .comparador-lado-valor { font: 650 1.0625rem/1.25 var(--font-title); }
   .comparador-vs {
     display: inline-flex;
-    flex-direction: column;
+    flex-direction: row;
     align-items: center;
-    justify-content: center;
+    justify-content: flex-start;
     gap: 0.25rem;
-    padding: 0 0.25rem;
+    padding: 0;
     color: var(--text2);
     font-size: 0.75rem;
     font-weight: 600;
+  }
+  @media (min-width: 40rem) {
+    .comparador-duelo { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+    .comparador-vs { flex-direction: column; justify-content: center; padding: 0 0.25rem; }
   }
   .comparador-barra-wrap {
     display: grid;
@@ -840,6 +858,7 @@ const OPS_BASE_CSS = `@layer forseti-ops {
   }
   .checklist-item {
     width: 100%;
+    min-height: 2.75rem;
     display: grid;
     gap: 0.25rem;
     padding: 0.75rem;
@@ -879,11 +898,19 @@ const OPS_BASE_CSS = `@layer forseti-ops {
   }
   .domino-palco {
     display: grid;
-    grid-template-columns: minmax(10.5rem, 1fr) minmax(10rem, 1.3fr) minmax(10.5rem, 1fr);
+    grid-template-columns: minmax(0, 1fr);
     align-items: stretch;
-    gap: 0;
+    gap: 0.75rem;
     position: relative;
     min-width: 0;
+  }
+  @media (min-width: 47.5rem) {
+    .domino-palco {
+      grid-template-columns: minmax(10.5rem, 1fr) minmax(10rem, 1.3fr) minmax(10.5rem, 1fr);
+      gap: 0;
+    }
+    .domino-centro { min-height: 14rem; }
+    .domino-svg { display: block; }
   }
   .domino-col {
     display: flex;
@@ -898,10 +925,11 @@ const OPS_BASE_CSS = `@layer forseti-ops {
     display: flex;
     align-items: center;
     justify-content: center;
-    min-height: 14rem;
+    min-height: auto;
     min-width: 0;
   }
   .domino-svg {
+    display: none;
     position: absolute;
     inset: 0;
     width: 100%;
@@ -947,16 +975,23 @@ const OPS_BASE_CSS = `@layer forseti-ops {
     gap: 0.375rem;
   }
 
-  /* SimuladorVivo */
+  /* SimuladorVivo (mobile-first: 1 coluna e inputs >= 16px / 44px no toque) */
   .sim-vivo {
     display: grid;
     gap: 0.875rem;
     min-width: 0;
+    max-width: 100%;
   }
   .sim-vivo-grade {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr);
     gap: 0.75rem;
+    min-width: 0;
+  }
+  @media (min-width: 35rem) {
+    .sim-vivo-grade {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
   }
   .sim-vivo-campo {
     display: grid;
@@ -966,25 +1001,36 @@ const OPS_BASE_CSS = `@layer forseti-ops {
     border-radius: var(--r-md, 8px);
     background: var(--surface);
     box-shadow: inset 0 0 0 1px var(--hairline);
+    min-width: 0;
   }
   .sim-vivo-label {
     display: flex;
     align-items: baseline;
     justify-content: space-between;
-    gap: 0.5rem;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.5rem;
     font-size: 0.8125rem;
     font-weight: 600;
+    min-width: 0;
   }
   .sim-vivo-input {
     width: 100%;
-    min-height: 2.375rem;
-    padding: 0.375rem 0.625rem;
+    min-width: 0;
+    min-height: 2.75rem;
+    padding: 0.5rem 0.625rem;
     border: 0;
     border-radius: var(--r-sm, 6px);
     background: var(--bg);
     color: var(--text);
     box-shadow: inset 0 0 0 1px var(--control-border);
-    font: 500 0.90625rem/1.35 var(--font-ui);
+    font: 500 1rem/1.35 var(--font-ui);
+  }
+  @media (min-width: 60rem) and (pointer: fine) {
+    .sim-vivo-input {
+      min-height: 2.375rem;
+      padding: 0.375rem 0.625rem;
+      font-size: 0.90625rem;
+    }
   }
   .sim-vivo-atalhos {
     display: flex;
@@ -1024,10 +1070,19 @@ const OPS_BASE_CSS = `@layer forseti-ops {
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
-    gap: 0.75rem;
-    padding: 1rem 1.25rem;
+    flex-wrap: wrap;
+    gap: 0.625rem 0.75rem;
+    padding:
+      max(0.875rem, env(safe-area-inset-top, 0px))
+      max(1rem, env(safe-area-inset-right, 0px))
+      0.875rem
+      max(1rem, env(safe-area-inset-left, 0px));
     background: var(--surface);
     box-shadow: inset 0 -1px 0 var(--hairline);
+  }
+  .drawer-cab > div:first-child {
+    flex: 1 1 12rem;
+    min-width: 0;
   }
   .drawer-cab h2 {
     font: 650 1.125rem/1.25 var(--font-title);
@@ -1035,11 +1090,24 @@ const OPS_BASE_CSS = `@layer forseti-ops {
   }
   .drawer-corpo {
     overflow-y: auto;
-    padding: 1.125rem 1.25rem 2rem;
+    padding:
+      1rem
+      max(1rem, env(safe-area-inset-right, 0px))
+      calc(2rem + env(safe-area-inset-bottom, 0px))
+      max(1rem, env(safe-area-inset-left, 0px));
     display: grid;
     gap: 1rem;
     align-content: start;
     overscroll-behavior: contain;
+  }
+  @media (min-width: 40rem) {
+    .drawer-cab {
+      flex-wrap: nowrap;
+      padding: 1rem 1.25rem;
+    }
+    .drawer-corpo {
+      padding: 1.125rem 1.25rem 2rem;
+    }
   }
   /* Revisão legível (spec 0033, RF4): itens de grid/flex nascem com
      min-width:auto, então qualquer descendente nowrap (nome de arquivo mono,
@@ -1086,7 +1154,14 @@ const OPS_BASE_CSS = `@layer forseti-ops {
   .revisao-correcao summary {
     cursor: pointer;
     font-weight: 650;
-    min-height: 2rem;
+    min-height: 2.75rem;
+    padding-block: 0.625rem;
+  }
+  @media (min-width: 60rem) and (pointer: fine) {
+    .revisao-correcao summary {
+      min-height: 2rem;
+      padding-block: 0;
+    }
   }
   .revisao-correcao-grade {
     display: grid;
@@ -1105,13 +1180,22 @@ const OPS_BASE_CSS = `@layer forseti-ops {
   .revisao-correcao-campo textarea {
     width: 100%;
     max-width: 100%;
-    min-height: 2.5rem;
+    min-height: 2.75rem;
     border: 1px solid var(--hairline);
     border-radius: var(--r-sm, 6px);
     background: var(--surface);
     color: var(--text);
-    padding: 0.375rem 0.5625rem;
-    font: inherit;
+    padding: 0.5rem 0.5625rem;
+    font: 450 1rem/1.4 var(--font-ui);
+  }
+  @media (min-width: 60rem) and (pointer: fine) {
+    .revisao-correcao-campo input,
+    .revisao-correcao-campo select,
+    .revisao-correcao-campo textarea {
+      min-height: 2.5rem;
+      padding: 0.375rem 0.5625rem;
+      font: inherit;
+    }
   }
   .drawer-pre {
     margin: 0;
@@ -1138,14 +1222,21 @@ const OPS_BASE_CSS = `@layer forseti-ops {
   }
   .drawer-input, .drawer-select {
     width: 100%;
-    min-height: 2.5rem;
-    padding: 0.4375rem 0.6875rem;
+    min-height: 2.75rem;
+    padding: 0.5rem 0.6875rem;
     border: 0;
     border-radius: var(--r-sm, 6px);
     background: var(--bg);
     color: var(--text);
     box-shadow: inset 0 0 0 1px var(--control-border);
-    font: 450 0.90625rem/1.4 var(--font-ui);
+    font: 450 1rem/1.4 var(--font-ui);
+  }
+  @media (min-width: 60rem) and (pointer: fine) {
+    .drawer-input, .drawer-select {
+      min-height: 2.5rem;
+      padding: 0.4375rem 0.6875rem;
+      font-size: 0.90625rem;
+    }
   }
   .drawer-input[aria-invalid='true'], .drawer-select[aria-invalid='true'] {
     box-shadow: inset 0 0 0 1.5px var(--error);
@@ -1250,22 +1341,6 @@ const OPS_BASE_CSS = `@layer forseti-ops {
     .checklist-item:hover,
     .domino-no:hover,
     .agenda-papel-btn:hover { box-shadow: var(--elev-ctrl-hover); }
-  }
-
-  @media (max-width: 899px) {
-    .palco-grid, .sim-vivo-grade { grid-template-columns: minmax(0, 1fr); }
-  }
-
-  @media (max-width: 640px) {
-    .palco-genui { padding: 0.875rem; }
-    .domino-palco { grid-template-columns: minmax(0, 1fr); gap: 0.75rem; }
-    .domino-centro { min-height: auto; }
-    .domino-svg { display: none; }
-    .comparador-duelo { grid-template-columns: minmax(0, 1fr); }
-    .comparador-vs { flex-direction: row; justify-content: flex-start; padding: 0; }
-    .drawer-cab, .drawer-corpo { padding-inline: 1rem; }
-    .sim-vivo-input, .drawer-input, .drawer-select, .domino-no, .checklist-item { min-height: 2.75rem; }
-    .revisao-correcao summary { min-height: 2.75rem; padding-block: 0.625rem; }
   }
 
   @media (prefers-reduced-motion: reduce) {

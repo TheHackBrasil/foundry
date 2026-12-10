@@ -33,6 +33,7 @@
   text-decoration: none;
 }
 .mw-item-link {
+  min-height: 2.75rem;
   cursor: pointer;
   transition: background-color var(--dur-micro) ease;
 }
@@ -97,7 +98,7 @@
   display: flex;
   align-items: center;
   gap: 0.625rem;
-  min-height: 2.5rem;
+  min-height: 2.75rem;
   padding: 0.4375rem 0.75rem;
   border-radius: var(--r-md);
   border: 1px solid rgba(245, 242, 235, 0.16);
@@ -145,7 +146,7 @@
   align-items: center;
   gap: 0.5rem;
   width: 100%;
-  min-height: var(--ctl-md);
+  min-height: 2.75rem;
   padding: 0.4375rem 0.75rem;
   border: 0;
   border-radius: var(--r-sm);
@@ -195,14 +196,11 @@
   min-height: 0;
 }
 
-/* Toque: alvos de 44px como os demais controles do shell. */
-@media (max-width: 640px), (pointer: coarse) {
-  .rail-ia-flagship,
-  .rail-nav .rail-nav-link,
-  .rail-nav-aux-btn,
-  .mw-item-link {
-    min-height: 2.75rem;
-  }
+/* Desktop com ponteiro fino compacta os controles sem prejudicar toque. */
+@media (min-width: 60rem) and (pointer: fine) {
+  .rail-ia-flagship { min-height: 2.5rem; }
+  .rail-nav-aux-btn { min-height: var(--ctl-md); }
+  .mw-item-link { min-height: auto; }
 }
 
 /* Reduzido: sem rotacao nem deslocamento; as transicoes de cor continuam. */

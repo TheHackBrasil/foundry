@@ -10,7 +10,11 @@
   z-index: 60;
   display: grid;
   place-items: center;
-  padding: 1rem;
+  padding:
+    max(0.5rem, env(safe-area-inset-top, 0px))
+    max(0.5rem, env(safe-area-inset-right, 0px))
+    max(0.5rem, env(safe-area-inset-bottom, 0px))
+    max(0.5rem, env(safe-area-inset-left, 0px));
   background: color-mix(in srgb, #0e1f1d 62%, transparent);
   backdrop-filter: blur(2px);
 }
@@ -34,9 +38,9 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  width: min(26rem, 100%);
-  height: min(38rem, calc(100dvh - 2rem));
-  border-radius: 1.25rem;
+  width: 100%;
+  height: calc(100dvh - 1rem);
+  border-radius: 1rem;
   background: var(--surface);
   color: var(--text);
   box-shadow: 0 24px 64px rgb(14 31 29 / 0.45);
@@ -135,8 +139,8 @@
 .bf-x {
   display: grid;
   place-items: center;
-  width: 2.25rem;
-  height: 2.25rem;
+  width: 2.75rem;
+  height: 2.75rem;
   flex: none;
   border: 0;
   border-radius: 50%;
@@ -379,13 +383,16 @@
   border: 0;
 }
 
-@media (max-width: 480px) {
+@media (min-width: 30rem) {
+  .bf-veu { padding: 1rem; }
   .bf-cartao {
-    width: 100%;
-    height: calc(100dvh - 1rem);
-    border-radius: 1rem;
+    width: min(26rem, 100%);
+    height: min(38rem, calc(100dvh - 2rem));
+    border-radius: 1.25rem;
   }
-  .bf-numeros { grid-template-columns: 1fr 1fr; }
+}
+@media (min-width: 60rem) and (pointer: fine) {
+  .bf-x { width: 2.25rem; height: 2.25rem; }
 }
 
 /* Reduced-motion: véu e cartão só esmaecem, o avanço automático não roda

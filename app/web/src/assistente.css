@@ -172,15 +172,15 @@ main[data-rota='assistente'] {
 
 /* ---------- faixa superior transparente flutuante sobre o shader ---------- */
 .ia-topo {
-  position: sticky;
+  position: static;
   top: var(--topo-h, 54px);
   z-index: 15;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: nowrap;
-  gap: 0.625rem 1rem;
-  padding: 0.75rem 1.5rem 0.625rem;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.625rem 0.75rem 0.5rem;
   background: transparent;
   border-bottom: 0;
 }
@@ -197,6 +197,7 @@ main[data-rota='assistente'] {
 .ia-topo-identidade {
   display: flex;
   align-items: center;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
@@ -212,8 +213,8 @@ main[data-rota='assistente'] {
   display: inline-flex;
   align-items: center;
   gap: 0.5625rem;
-  min-height: 2.25rem;
-  max-width: min(22rem, 100%);
+  min-height: 2.75rem;
+  max-width: 100%;
   padding: 0.25rem 0.75rem 0.25rem 0.8125rem;
   border: 1px solid color-mix(in srgb, var(--border-strong) 42%, var(--border));
   border-radius: 8px;
@@ -346,13 +347,13 @@ main[data-rota='assistente'] {
 
 .ia-pedido-busca {
   width: 100%;
-  height: 2rem;
+  min-height: 2.75rem;
   padding: 0 0.625rem 0 1.9375rem;
   border: 1px solid color-mix(in srgb, var(--border-strong) 36%, var(--border));
   border-radius: var(--ia-r-sm);
   background: color-mix(in srgb, var(--surface2) 52%, var(--surface));
   color: var(--text);
-  font: 500 0.8125rem/1.3 var(--font-ui);
+  font: 500 1rem/1.3 var(--font-ui);
   caret-color: var(--primary);
   transition:
     border-color 160ms ease,
@@ -440,6 +441,7 @@ main[data-rota='assistente'] {
   display: flex;
   align-items: center;
   gap: 0.625rem;
+  min-height: 2.75rem;
   padding: 0.5625rem 0.6875rem;
   border-radius: var(--ia-r-sm);
   cursor: pointer;
@@ -524,6 +526,7 @@ main[data-rota='assistente'] {
   flex-wrap: nowrap;
   gap: 0.5rem;
   flex: none;
+  margin-left: auto;
 }
 
 .ia-btn-topo {
@@ -532,7 +535,7 @@ main[data-rota='assistente'] {
   align-items: center;
   justify-content: center;
   gap: 0.375rem;
-  min-height: 2.25rem;
+  min-height: 2.75rem;
   padding: 0 0.875rem;
   border: 1px solid color-mix(in srgb, var(--border-strong) 40%, var(--border));
   border-radius: 8px;
@@ -602,20 +605,20 @@ main[data-rota='assistente'] {
 }
 
 .ia-estudio[data-evidencia='ancorada'] .ia-corpo {
-  grid-template-columns: minmax(0, 1fr) 21rem;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .ia-conversa {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  padding: 1.25rem 1.5rem 7.5rem;
+  padding: 1rem 0.75rem 2rem;
 }
 
 .ia-estudio[data-modo='santuario'] .ia-conversa {
-  justify-content: center;
+  justify-content: flex-start;
   align-items: center;
-  padding: clamp(1.25rem, 5vh, 3.25rem) 1.5rem 1.5rem;
+  padding: 1.25rem 0.75rem 1.5rem;
 }
 
 /* ---------- Sub-Estado A: Santuário sobre SuperficieMineralIA ---------- */
@@ -624,7 +627,8 @@ main[data-rota='assistente'] {
   max-width: 45rem;
   margin-inline: auto;
   display: grid;
-  gap: 2rem;
+  gap: 1.5rem;
+  padding-bottom: calc(6.5rem + env(safe-area-inset-bottom, 0px));
   justify-items: center;
   text-align: center;
 }
@@ -738,12 +742,8 @@ main[data-rota='assistente'] {
 .ia-partidas-grid {
   width: 100%;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.875rem;
-}
-
-.ia-partidas-grid > .ia-partida-pilula:last-child:nth-child(odd) {
-  grid-column: 1 / -1;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.6875rem;
 }
 
 .ia-partida-pilula {
@@ -913,9 +913,10 @@ main[data-rota='assistente'] {
 
 .ia-turno-titulo-linha {
   display: flex;
+  flex-direction: column;
   align-items: baseline;
   justify-content: space-between;
-  gap: 0.75rem 1.25rem;
+  gap: 0.25rem;
   min-width: 0;
   flex-wrap: wrap;
 }
@@ -1364,10 +1365,11 @@ main[data-rota='assistente'] {
 /* ---------- coluna lateral de evidência (laje lapidada 14px / gaveta com presença animada) ---------- */
 .ia-evidencia-col {
   min-width: 0;
-  position: sticky;
-  top: calc(var(--topo-h, 54px) + 3.75rem);
-  height: calc(100dvh - var(--topo-h, 54px) - 4.75rem);
-  margin: 0.25rem 1.125rem 1rem 0;
+  position: relative;
+  top: auto;
+  height: auto;
+  max-height: none;
+  margin: 0 1rem 1rem;
   border: 1px solid color-mix(in srgb, var(--border-strong) 34%, var(--border));
   border-radius: var(--ia-r-md);
   overflow-y: auto;
@@ -1565,7 +1567,7 @@ main[data-rota='assistente'] {
 .ia-foco-torre-btn {
   width: 100%;
   border-radius: var(--ia-r-pill);
-  min-height: 2.25rem;
+  min-height: 2.75rem;
   font-size: 0.84375rem;
 }
 
@@ -1669,6 +1671,7 @@ main[data-rota='assistente'] {
   display: grid;
   gap: 0.1875rem;
   align-content: start;
+  min-height: 2.75rem;
   text-align: start;
   padding: 0.5rem 0.6875rem;
   border: 0;
@@ -1776,7 +1779,7 @@ main[data-rota='assistente'] {
   align-items: center;
   gap: 0.3125rem;
   width: fit-content;
-  min-height: 1.75rem;
+  min-height: 2.75rem;
   padding: 0 0.625rem;
   border: 1px solid var(--border);
   border-radius: var(--ia-r-pill);
@@ -1799,7 +1802,7 @@ main[data-rota='assistente'] {
   position: sticky;
   bottom: 0;
   z-index: 6;
-  padding: 1rem 1.5rem 1.25rem;
+  padding: 0.75rem 0.75rem calc(0.875rem + env(safe-area-inset-bottom, 0px));
   background: transparent;
   isolation: isolate;
 }
@@ -1812,11 +1815,11 @@ main[data-rota='assistente'] {
   pointer-events: none;
   background: linear-gradient(
     to top,
-    color-mix(in srgb, var(--bg) 74%, transparent) 0%,
-    color-mix(in srgb, var(--bg) 36%, transparent) 58%,
+    color-mix(in srgb, var(--bg) 94%, transparent) 0%,
+    color-mix(in srgb, var(--bg) 72%, transparent) 62%,
     transparent 100%
   );
-  opacity: 0;
+  opacity: 1;
   transition: opacity 420ms var(--ia-ease-veil);
 }
 
@@ -1957,9 +1960,10 @@ main[data-rota='assistente'] {
   z-index: 1;
   width: 100%;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.625rem;
-  padding: 0.4375rem 0.5rem 0.4375rem 1rem;
+  padding: 0.5rem 0.5rem 0.5rem 0.875rem;
 }
 
 /* Garante posicionamento estável dos ícones em troca no prefixo do composer. */
@@ -1968,13 +1972,13 @@ main[data-rota='assistente'] {
 }
 
 .ia-composer-input {
-  flex: 1 1 auto;
+  flex: 1 1 calc(100% - 2.25rem);
   min-width: 0;
-  min-height: 2.5rem;
+  min-height: 2.75rem;
   border: 0;
   background: transparent;
   color: var(--text);
-  font: 450 0.9375rem/1.4 var(--font-ui);
+  font: 450 1rem/1.4 var(--font-ui);
 }
 
 .ia-composer-input::placeholder {
@@ -1991,23 +1995,27 @@ main[data-rota='assistente'] {
 
 .ia-composer-acoes {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 0.375rem;
+  width: 100%;
   flex: none;
 }
 
-/* Espectro acústico tátil de 24 barras (128x32 CSS px) */
+/* Espectro acústico tátil de 24 barras (128x32 CSS px em desktop; 96x28 em 320px) */
 .ia-estudio .voz-ativo {
   height: auto;
-  min-height: 2.5rem;
+  min-height: 2.75rem;
+  max-width: 100%;
   padding: 0.1875rem 0.25rem 0.1875rem 0.625rem;
   border-radius: var(--ia-r-pill);
 }
 
 .ia-estudio .voz-espectro {
   display: block;
-  width: 128px;
-  height: 32px;
+  width: 96px;
+  height: 28px;
   flex: none;
 }
 
@@ -2016,7 +2024,7 @@ main[data-rota='assistente'] {
 }
 
 .ia-btn-voz {
-  min-height: 2.5rem;
+  min-height: 2.75rem;
   padding-inline: 0.875rem;
   border-radius: var(--ia-r-pill);
   border-color: transparent;
@@ -2035,7 +2043,7 @@ main[data-rota='assistente'] {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 2.5rem;
+  min-height: 2.75rem;
   padding: 0 1.125rem;
   border: 0;
   border-radius: var(--ia-r-pill);
@@ -2330,116 +2338,129 @@ main[data-rota='assistente'] {
   }
 }
 
-/* ---------- breakpoints responsivos (1440 / 960 / 390 / 320px) ---------- */
-@media (max-width: 1179px) {
-  .ia-estudio[data-evidencia='ancorada'] .ia-corpo {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .ia-evidencia-col {
-    position: relative;
-    top: auto;
-    height: auto;
-    max-height: none;
-    margin: 0 1rem 1rem;
-  }
-}
-
-@media (max-width: 768px) {
-  .ia-topo {
-    padding: 0.625rem 1rem 0.5rem;
-  }
-  .ia-conversa {
-    padding: 1rem 1rem 2rem;
-  }
-  .ia-estudio[data-modo='santuario'] .ia-conversa {
-    justify-content: flex-start;
-    padding: 1.25rem 1rem 1.5rem;
-  }
-  .ia-santuario {
-    gap: 1.5rem;
-    padding-bottom: calc(6.5rem + env(safe-area-inset-bottom, 0px));
-  }
-  .ia-partidas-grid {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0.6875rem;
-  }
-  .ia-partidas-grid > .ia-partida-pilula:last-child:nth-child(odd) {
-    grid-column: auto;
-  }
-  .ia-composer-dock {
-    padding: 0.75rem 1rem 0.875rem;
-  }
-  .ia-composer-dock::before {
-    opacity: 1;
-    background: linear-gradient(
-      to top,
-      color-mix(in srgb, var(--bg) 94%, transparent) 0%,
-      color-mix(in srgb, var(--bg) 72%, transparent) 62%,
-      transparent 100%
-    );
-  }
-  .ia-turno-titulo-linha {
-    flex-direction: column;
-    gap: 0.25rem;
-  }
-}
-
-@media (max-width: 640px) {
-  .ia-topo {
-    position: static;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-  }
-  .ia-topo-identidade {
-    flex: 1 1 auto;
-  }
-  .ia-pedido-gatilho {
-    max-width: 100%;
-  }
-  .ia-topo-acoes {
-    margin-left: auto;
-  }
-  .ia-composer-form {
-    flex-wrap: wrap;
-    padding: 0.5rem 0.5rem 0.5rem 0.875rem;
-  }
-  .ia-composer-input {
-    font-size: 1rem;
-    flex: 1 1 calc(100% - 2.25rem);
-  }
-  .ia-composer-acoes {
-    width: 100%;
-    justify-content: flex-end;
-    flex-wrap: wrap;
-  }
-  .ia-estudio .voz-ativo {
-    max-width: 100%;
-  }
-}
-
-@media (max-width: 380px) {
+/* ---------- breakpoints responsivos progressivos (mobile-first) ---------- */
+@media (min-width: 23.75rem) {
   .ia-topo,
   .ia-conversa,
   .ia-composer-dock {
-    padding-inline: 0.75rem;
+    padding-inline: 1rem;
   }
   .ia-estudio .voz-espectro {
-    width: 96px;
-    height: 28px;
+    width: 128px;
+    height: 32px;
   }
 }
 
-@media (max-width: 640px), (pointer: coarse) {
+@media (min-width: 40rem) {
+  .ia-topo {
+    position: sticky;
+    flex-wrap: nowrap;
+    gap: 0.625rem 1rem;
+  }
+  .ia-topo-identidade {
+    flex: 0 1 auto;
+  }
+  .ia-pedido-gatilho {
+    max-width: min(22rem, 100%);
+  }
+  .ia-topo-acoes {
+    margin-left: 0;
+  }
+  .ia-composer-form {
+    flex-wrap: nowrap;
+    padding: 0.4375rem 0.5rem 0.4375rem 1rem;
+  }
+  .ia-composer-input {
+    flex: 1 1 auto;
+  }
+  .ia-composer-acoes {
+    width: auto;
+    justify-content: flex-start;
+    flex-wrap: nowrap;
+  }
+}
+
+@media (min-width: 48rem) {
+  .ia-topo {
+    padding: 0.75rem 1.5rem 0.625rem;
+  }
+  .ia-conversa {
+    padding: 1.25rem 1.5rem 7.5rem;
+  }
+  .ia-estudio[data-modo='santuario'] .ia-conversa {
+    justify-content: center;
+    padding: clamp(1.25rem, 5vh, 3.25rem) 1.5rem 1.5rem;
+  }
+  .ia-santuario {
+    gap: 2rem;
+    padding-bottom: 0;
+  }
+  .ia-partidas-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.875rem;
+  }
+  .ia-partidas-grid > .ia-partida-pilula:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+  .ia-composer-dock {
+    padding: 1rem 1.5rem 1.25rem;
+  }
+  .ia-composer-dock::before {
+    opacity: 0;
+    background: linear-gradient(
+      to top,
+      color-mix(in srgb, var(--bg) 74%, transparent) 0%,
+      color-mix(in srgb, var(--bg) 36%, transparent) 58%,
+      transparent 100%
+    );
+  }
+  .ia-estudio[data-modo='conversa'] .ia-composer-dock::before {
+    opacity: 1;
+  }
+  .ia-turno-titulo-linha {
+    flex-direction: row;
+    gap: 0.75rem 1.25rem;
+  }
+}
+
+@media (min-width: 60rem) and (pointer: fine) {
   .ia-pedido-gatilho,
   .ia-btn-topo,
+  .ia-foco-torre-btn {
+    min-height: 2.25rem;
+  }
   .ia-btn-executar,
   .ia-btn-voz,
-  .ia-composer-input,
-  .ia-foco-torre-btn,
-  .ia-parte-torre,
+  .ia-estudio .voz-ativo {
+    min-height: 2.5rem;
+  }
+  .ia-composer-input {
+    min-height: 2.5rem;
+    font-size: 0.9375rem;
+  }
+  .ia-pedido-busca {
+    min-height: 2rem;
+    height: 2rem;
+    font-size: 0.8125rem;
+  }
+  .ia-parte-torre {
+    min-height: 1.75rem;
+  }
   .ia-mini-cel,
   .ia-pedido-opcao {
-    min-height: 2.75rem;
+    min-height: auto;
+  }
+}
+
+@media (min-width: 73.75rem) {
+  .ia-estudio[data-evidencia='ancorada'] .ia-corpo {
+    grid-template-columns: minmax(0, 1fr) 21rem;
+  }
+  .ia-evidencia-col {
+    position: sticky;
+    top: calc(var(--topo-h, 54px) + 3.75rem);
+    height: calc(100dvh - var(--topo-h, 54px) - 4.75rem);
+    margin: 0.25rem 1.125rem 1rem 0;
   }
 }
 
@@ -2577,8 +2598,8 @@ main[data-rota='assistente'] {
 .ia-caso-acao {
   position: relative;
   z-index: 1;
-  margin: 0.875rem;
-  padding: 0.875rem;
+  margin: 0.75rem;
+  padding: 0.75rem;
   display: grid;
   gap: 0.5rem;
   border: 1px solid color-mix(in srgb, var(--border-strong) 42%, var(--border));
@@ -2608,16 +2629,20 @@ main[data-rota='assistente'] {
   align-items: center;
   flex-wrap: wrap;
   gap: 0.5rem;
+  width: 100%;
 }
 .ia-caso-acao-linha .botao {
-  min-height: 2.5rem;
+  width: 100%;
+  min-height: 2.75rem;
 }
 .ia-caso-fatores {
   border-top: 1px solid var(--hairline);
   padding-top: 0.375rem;
 }
 .ia-caso-fatores summary {
-  min-height: 2rem;
+  min-height: 2.75rem;
+  display: flex;
+  align-items: center;
   cursor: pointer;
   color: var(--text2);
   font-size: 0.8125rem;
@@ -2629,15 +2654,19 @@ main[data-rota='assistente'] {
   display: grid;
   gap: 0.1875rem;
 }
-@media (max-width: 640px) {
+@media (min-width: 40rem) {
   .ia-caso-acao {
-    margin: 0.75rem;
-    padding: 0.75rem;
+    margin: 0.875rem;
+    padding: 0.875rem;
   }
   .ia-caso-acao-linha,
   .ia-caso-acao-linha .botao {
-    width: 100%;
+    width: auto;
   }
+}
+@media (min-width: 60rem) and (pointer: fine) {
+  .ia-caso-acao-linha .botao { min-height: 2.5rem; }
+  .ia-caso-fatores summary { min-height: 2rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   .ia-caso-acao,
@@ -2682,7 +2711,7 @@ main[data-rota='assistente'] {
 .ia-mandato-ajuste > summary,
 .ia-mandato-cred > summary {
   list-style: none;
-  min-height: 2.5rem;
+  min-height: 2.75rem;
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -2810,7 +2839,7 @@ main[data-rota='assistente'] {
 .ia-mandato-dl {
   margin: 0;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.75rem 1rem;
 }
 
@@ -2881,7 +2910,7 @@ main[data-rota='assistente'] {
 
 .ia-mandato-ajuste-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.625rem;
 }
 
@@ -2892,7 +2921,7 @@ main[data-rota='assistente'] {
 
 .ia-mandato-ajuste-alvo-linha {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.625rem;
 }
 
@@ -2919,13 +2948,13 @@ main[data-rota='assistente'] {
 .ia-mandato-campo textarea {
   width: 100%;
   min-width: 0;
-  min-height: 2.375rem;
-  padding: 0.4375rem 0.625rem;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.625rem;
   border: 1px solid color-mix(in srgb, var(--border-strong) 42%, var(--border));
   border-radius: var(--ia-r-sm);
   background: var(--surface);
   color: var(--text);
-  font: 500 0.875rem/1.4 var(--font-ui);
+  font: 500 1rem/1.4 var(--font-ui);
 }
 
 .ia-mandato-campo input:focus-visible,
@@ -2991,7 +3020,8 @@ main[data-rota='assistente'] {
   align-items: center;
   justify-content: center;
   gap: 0.4375rem;
-  min-height: 2.375rem;
+  width: 100%;
+  min-height: 2.75rem;
   padding: 0 1.0625rem;
   border: 0;
   border-radius: var(--ia-r-pill);
@@ -3051,37 +3081,21 @@ main[data-rota='assistente'] {
   }
 }
 
-@media (max-width: 640px) {
-  .ia-explicacao-detalhe > summary,
-  .ia-progresso-detalhe > summary,
-  .ia-mandato-ajuste > summary,
-  .ia-mandato-cred > summary {
-    min-height: 2.75rem;
-  }
-  .ia-mandato-card {
-    padding: 1rem;
-  }
-  .ia-mandato-dl,
-  .ia-mandato-ajuste-grid,
-  .ia-mandato-ajuste-alvo-linha {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .ia-mandato-acoes .ia-mandato-btn-primario,
-  .ia-mandato-acoes .botao-sutil {
-    width: 100%;
-    min-height: 2.75rem;
-  }
+.ia-mandato-acoes .botao-sutil {
+  width: 100%;
+  min-height: 2.75rem;
 }
 
 /* Wizard de mandato: uma decisão por etapa e prévia editorial limpa. */
 .ia-mandato-card {
   max-width: 44rem;
   margin-inline: auto;
+  padding: 0.875rem;
   border-radius: 12px;
   box-shadow: none;
 }
 .ia-mandato-wizard,
-.ia-mandato-etapa { display: grid; gap: 1rem; }
+.ia-mandato-etapa { display: grid; gap: 0.75rem; }
 .ia-mandato-etapas {
   display: flex;
   justify-content: space-between;
@@ -3095,10 +3109,10 @@ main[data-rota='assistente'] {
 .ia-mandato-alvos-edicao { display: grid; gap: 0.625rem; }
 .ia-mandato-alvo-edit {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(13rem, 0.85fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.75rem;
   align-items: end;
-  padding: 0.75rem;
+  padding: 0.625rem;
   border: 1px solid var(--hairline);
   border-radius: 8px;
   background: color-mix(in srgb, var(--surface2) 42%, transparent);
@@ -3106,8 +3120,8 @@ main[data-rota='assistente'] {
 .ia-mandato-alvo-resumo { display: grid; gap: 0.25rem; min-width: 0; }
 .ia-mandato-chips { display: flex; flex-wrap: wrap; gap: 0.375rem; }
 .ia-mandato-chips button {
-  min-height: 2rem;
-  padding: 0 0.625rem;
+  min-height: 2.75rem;
+  padding: 0 0.75rem;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: transparent;
@@ -3120,11 +3134,11 @@ main[data-rota='assistente'] {
   color: var(--primary);
   font-weight: 650;
 }
-.ia-mandato-limites { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
+.ia-mandato-limites { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; }
 .ia-mandato-campo em { color: var(--text2); font-style: normal; font-weight: 450; }
 .ia-mandato-overview {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.875rem 1.25rem;
   margin: 0;
   padding: 0.25rem 0;
@@ -3137,11 +3151,6 @@ main[data-rota='assistente'] {
 .ia-mandato-alvos li { display: grid; gap: 0.125rem; }
 .ia-mandato-alvos li span { color: var(--text2); font-size: 0.8125rem; }
 .ia-mandato-preview { padding: 0.25rem 0; }
-@media (max-width: 640px) {
-  .ia-mandato-alvo-edit,
-  .ia-mandato-limites,
-  .ia-mandato-overview { grid-template-columns: 1fr; }
-}
 
 /* Nota de escopo como texto editorial discreto; nunca banner âmbar. */
 .ia-mandato-nota {
@@ -3154,9 +3163,44 @@ main[data-rota='assistente'] {
   line-height: 1.4;
 }
 
-@media (max-width: 640px) {
-  .ia-mandato-card { padding: 0.875rem; }
+@media (min-width: 40rem) {
+  .ia-mandato-card { padding: 1.125rem 1.25rem; }
   .ia-mandato-wizard,
-  .ia-mandato-etapa { gap: 0.75rem; }
-  .ia-mandato-alvo-edit { padding: 0.625rem; }
+  .ia-mandato-etapa { gap: 1rem; }
+  .ia-mandato-dl,
+  .ia-mandato-ajuste-alvo-linha,
+  .ia-mandato-limites,
+  .ia-mandato-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ia-mandato-ajuste-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .ia-mandato-alvo-edit {
+    grid-template-columns: minmax(0, 1fr) minmax(13rem, 0.85fr);
+    padding: 0.75rem;
+  }
+  .ia-mandato-acoes .ia-mandato-btn-primario,
+  .ia-mandato-acoes .botao-sutil {
+    width: auto;
+  }
+}
+
+@media (min-width: 60rem) and (pointer: fine) {
+  .ia-explicacao-detalhe > summary,
+  .ia-progresso-detalhe > summary,
+  .ia-mandato-ajuste > summary,
+  .ia-mandato-cred > summary {
+    min-height: 2.5rem;
+  }
+  .ia-mandato-campo input,
+  .ia-mandato-campo textarea {
+    min-height: 2.375rem;
+    padding: 0.4375rem 0.625rem;
+    font-size: 0.875rem;
+  }
+  .ia-mandato-btn-primario,
+  .ia-mandato-acoes .botao-sutil {
+    min-height: 2.375rem;
+  }
+  .ia-mandato-chips button {
+    min-height: 2rem;
+    padding: 0 0.625rem;
+  }
 }

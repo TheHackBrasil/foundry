@@ -211,13 +211,9 @@
 
 .op-grade {
   display: grid;
-  grid-template-columns: minmax(18rem, 23rem) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 1.5rem;
   align-items: start;
-}
-
-@media (max-width: 860px) {
-  .op-grade { grid-template-columns: minmax(0, 1fr); }
 }
 
 .op-col {
@@ -465,29 +461,23 @@
   vertical-align: -0.15em;
 }
 
-/* ---------- Detalhe do caso selecionado: laje única, seções em hairline ---------- */
+/* ---------- Detalhe do caso selecionado (mobile-first: fila ou detalhe -> master-detail em >= 53.75rem) ---------- */
 
-.op .op-detalhe-cab .op-voltar-fila {
+.op-grade[data-tem-caso] > .op-col:first-child {
   display: none;
 }
 
-@media (max-width: 860px) {
-  .op-grade[data-tem-caso] > .op-col:first-child {
-    display: none;
-  }
+.op-grade:not([data-tem-caso]) > .op-detalhe {
+  display: none;
+}
 
-  .op-grade:not([data-tem-caso]) > .op-detalhe {
-    display: none;
-  }
-
-  .op .op-detalhe-cab .op-voltar-fila {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.25rem;
-    justify-self: start;
-    min-height: 2.75rem;
-    margin-block-end: 0.25rem;
-  }
+.op .op-detalhe-cab .op-voltar-fila {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  justify-self: start;
+  min-height: 2.75rem;
+  margin-block-end: 0.25rem;
 }
 
 .op-detalhe-cab {
@@ -505,13 +495,16 @@
   border-radius: var(--r-lg);
   background: var(--surface);
   border: 1px solid var(--hairline);
-  padding: 1.5rem;
+  padding: 1rem;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 1.125rem;
   align-content: start;
   overflow: hidden;
+  min-width: 0;
 }
+.op-card * { min-width: 0; }
+.op-card li { overflow-wrap: anywhere; }
 
 .op-card-titulo {
   font: 700 var(--fs-display)/1.18 var(--font-title);
@@ -540,7 +533,7 @@
 /* Divergência real: única região com acento lavanda de leitura. */
 .op-dupla {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.75rem;
   margin: 0;
 }
@@ -564,14 +557,10 @@
   overflow-wrap: break-word;
 }
 
-@media (max-width: 480px) {
-  .op-dupla { grid-template-columns: 1fr; }
-
-  .op-caso-topo > .pilula-sutil {
-    flex-basis: 100%;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
+.op-caso-topo > .pilula-sutil {
+  flex-basis: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .op-fat-lista {
@@ -665,17 +654,11 @@
 
 .op .op-simulacao > summary .meta {
   font-weight: 400;
-  margin-inline-start: auto;
+  margin-inline-start: 0;
 }
 
 .op-simulacao[open] > summary {
   margin-bottom: 0.625rem;
-}
-
-@media (max-width: 640px) {
-  .op-simulacao > summary .meta {
-    margin-inline-start: 0;
-  }
 }
 
 /* Operador e canais */
@@ -708,8 +691,8 @@
   display: inline-flex;
   align-items: center;
   gap: 0.3125rem;
-  min-height: 2.125rem;
-  padding: 0.1875rem 0.625rem;
+  min-height: 2.75rem;
+  padding: 0.25rem 0.75rem;
   font-size: var(--fs-meta);
   font-weight: 600;
   color: var(--text);
@@ -1377,42 +1360,80 @@
   background: color-mix(in srgb, var(--change-bg) 42%, var(--surface));
 }
 
-/* ---------- Responsivo mobile (<= 860px e <= 520px) ---------- */
+/* ---------- Responsivo progressivo (mobile-first: min-width) ---------- */
 
-@media (max-width: 860px) {
+.op input:not([type='checkbox']):not([type='radio']),
+.op select,
+.op textarea {
+  min-height: 2.75rem;
+  font-size: 1rem;
+}
+.op .botao,
+.op .botao-sutil,
+.op .op-aba,
+.op details > summary {
+  min-height: 2.75rem;
+}
+.op-cab { grid-template-columns: minmax(0, 1fr); }
+.op-cab-acoes { justify-content: flex-start; }
+.op-admin-cartao { padding: 1rem; }
+.op-abas {
+  width: 100%;
+  grid-auto-columns: minmax(0, 1fr);
+}
+.op-aba {
+  min-width: 0;
+  padding-inline: 0.5rem;
+  white-space: normal;
+  line-height: 1.2;
+}
+.op-admin-linha > input.op-busca { min-width: 100%; }
+
+@media (min-width: 30rem) {
+  .op-dupla { grid-template-columns: 1fr 1fr; }
+  .op-caso-topo > .pilula-sutil {
+    flex-basis: auto;
+    white-space: nowrap;
+  }
+}
+
+@media (min-width: 32.5rem) {
+  .op-card,
+  .op-admin-cartao { padding: 1.5rem; }
+  .op-abas { width: auto; grid-auto-columns: 1fr; }
+  .op-aba {
+    padding-inline: 0.75rem;
+    white-space: nowrap;
+  }
+  .op-admin-linha > input.op-busca { min-width: 14rem; }
+}
+
+@media (min-width: 40rem) {
+  .op-simulacao > summary .meta { margin-inline-start: auto; }
+}
+
+@media (min-width: 45rem) {
+  .op-cab { grid-template-columns: minmax(0, 1fr) auto; }
+  .op-cab-acoes { justify-content: flex-end; }
+}
+
+@media (min-width: 53.75rem) {
+  .op-grade { grid-template-columns: minmax(18rem, 23rem) minmax(0, 1fr); }
+  .op-grade[data-tem-caso] > .op-col:first-child,
+  .op-grade:not([data-tem-caso]) > .op-detalhe { display: grid; }
+  .op .op-detalhe-cab .op-voltar-fila { display: none; }
+}
+
+@media (min-width: 60rem) and (pointer: fine) {
   .op input:not([type='checkbox']):not([type='radio']),
   .op select,
-  .op .botao,
-  .op .botao-sutil,
+  .op textarea {
+    min-height: var(--ctl-md);
+    font-size: var(--fs-ui);
+  }
   .op .op-aba,
-  .op details > summary {
-    min-height: 2.75rem;
-  }
-}
-
-@media (max-width: 720px) {
-  .op-cab { grid-template-columns: minmax(0, 1fr); }
-  .op-cab-acoes { justify-content: flex-start; }
-}
-
-@media (max-width: 520px) {
-  .op-card,
-  .op-admin-cartao {
-    padding: 1rem;
-  }
-  .op-abas {
-    width: 100%;
-    grid-auto-columns: minmax(0, 1fr);
-  }
-  .op-aba {
-    min-width: 0;
-    padding-inline: 0.5rem;
-    white-space: normal;
-    line-height: 1.2;
-  }
-  .op-admin-linha > input.op-busca {
-    min-width: 100%;
-  }
+  .op details > summary { min-height: auto; }
+  .op-canal { min-height: 2.125rem; padding: 0.1875rem 0.625rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {

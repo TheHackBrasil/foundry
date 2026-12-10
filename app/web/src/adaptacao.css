@@ -63,6 +63,14 @@
 }
 [data-adapt~='lista'][data-adapt] > * { min-width: 0; }
 
+/* Mobile-first fora de cards: aux nasce oculto em viewports estreitas e volta
+   a aparecer a partir de 47.5rem (760px); abaixo disso, dentro de cards micro,
+   o @container tcard (max-width: 340px) abaixo volta a esconder aux. */
+[data-adapt~='aux'][data-adapt] { display: none; }
+@media (min-width: 47.5rem) {
+  [data-adapt~='aux'][data-adapt] { display: revert; }
+}
+
 /* ---------- tier compacto (card <= 700px) ----------
    A tabela abranda: linhas mantem o piso legivel declarado pelo
    componente (--adapt-min) e o excesso vira scroll horizontal com trilho
@@ -99,11 +107,4 @@
 @container tcard (max-width: 340px) {
   [data-adapt~='aux'][data-adapt] { display: none; }
   [data-adapt~='trilho'][data-adapt] > [data-adapt~='corredor'] { --adapt-share: 0.3; }
-}
-
-/* Viewport estreita vale como contexto estreito fora de cards: aux some.
-   Dentro de card quem manda e a largura do card, mas um card nunca e mais
-   largo que a janela, entao a regra e consistente nos dois niveis. */
-@media (max-width: 760px) {
-  [data-adapt~='aux'][data-adapt] { display: none; }
 }
