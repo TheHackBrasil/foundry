@@ -784,6 +784,10 @@
     min-height: var(--ctl-md);
     font-size: var(--fs-ui);
   }
+  .pagina-mandatos .botao,
+  .pagina-mandatos .botao-sutil {
+    min-height: var(--ctl-md);
+  }
   .pagina-mandatos details > summary,
   .pagina-mandatos .mand-item {
     min-height: auto;

@@ -9,7 +9,7 @@
   --r-lg: 18px;
   --r-pill: 999px;
   --topo-h: 54px;
-  --rail-w: 256px;
+  --rail-w: 236px;
 
   --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
@@ -179,7 +179,7 @@ s { text-decoration-thickness: 1px; }
 .lateral :focus-visible { outline-color: var(--on-rail); }
 
 .so-leitor { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-.pular { position: absolute; left: 0.75rem; top: -3rem; z-index: 80; background: var(--primary); color: var(--on-primary); padding: 0.5rem 0.875rem; border-radius: var(--r-pill); font-weight: 600; text-decoration: none; }
+.pular { position: absolute; left: 0.75rem; top: -4rem; z-index: 80; display: inline-flex; align-items: center; min-height: 2.75rem; background: var(--primary); color: var(--on-primary); padding: 0 0.875rem; border-radius: var(--r-pill); font-weight: 600; text-decoration: none; }
 .pular:focus { top: 0.5rem; }
 
 .meta { font-size: var(--fs-ui); color: var(--text2); line-height: 1.48; }
@@ -3760,8 +3760,9 @@ main[data-rota='assistente'] {
   .domino-fluxo-mobile { display: none; }
 }
 
-/* >= 960px (60rem): desktop com monolito lateral fixo e barra superior completa. */
+/* >= 960px (60rem): desktop com monolito lateral fixo (236px ate 70rem) e barra superior completa. */
 @media (min-width: 60rem) {
+  :root { --rail-w: 236px; }
   .app-shell { grid-template-columns: var(--rail-w) minmax(0, 1fr); }
   .topo { height: var(--topo-h); padding: 0 1.75rem; }
   .topo-so-desktop { display: inline-flex; }
@@ -4043,19 +4044,25 @@ main[data-rota='assistente'] {
   .sim-vivo .cmd-btn-enviar:not(:disabled):hover { background: var(--tint-hover); }
 }
 
-/* S1/S2: os inputs do simulador herdam 14.5px/500 da camada base injetada
-   (apiOps); aqui entram na escala e na régua de controles. */
-.sim-vivo-input {
-  min-height: var(--ctl-md);
-  font-size: var(--fs-ui);
-  font-weight: 400;
-}
-/* A mesma correção para os controles que só aparecem em drawer/IA: a camada
-   forseti-ops carrega 14.5px/500 e o peso 650 do título do drawer. */
+/* S1/S2: mantem peso 400 na escala da casa; base mobile/toque garante
+   >= 44px e 16px (anti auto-zoom iOS), compactando so em desktop mouse. */
+.sim-vivo-input,
 .drawer-input,
 .drawer-select {
-  font-size: var(--fs-ui);
+  min-height: 2.75rem;
+  font-size: 1rem;
   font-weight: 400;
+}
+@media (min-width: 60rem) and (pointer: fine) {
+  .sim-vivo-input {
+    min-height: var(--ctl-md);
+    font-size: var(--fs-ui);
+  }
+  .drawer-input,
+  .drawer-select {
+    min-height: 2.5rem;
+    font-size: var(--fs-ui);
+  }
 }
 .drawer-cab h2 { font-weight: 700; }
 .agente-texto { font-size: var(--fs-ui); }

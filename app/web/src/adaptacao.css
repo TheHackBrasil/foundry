@@ -64,11 +64,15 @@
 [data-adapt~='lista'][data-adapt] > * { min-width: 0; }
 
 /* Mobile-first fora de cards: aux nasce oculto em viewports estreitas e volta
-   a aparecer a partir de 47.5rem (760px); abaixo disso, dentro de cards micro,
+   a aparecer a partir de 47.5rem (760px), preservando o formato declarado
+   quando compartilha o elemento com trilho/grade/lista. Dentro de cards micro,
    o @container tcard (max-width: 340px) abaixo volta a esconder aux. */
 [data-adapt~='aux'][data-adapt] { display: none; }
 @media (min-width: 47.5rem) {
   [data-adapt~='aux'][data-adapt] { display: revert; }
+  [data-adapt~='trilho'][data-adapt~='aux'] { display: flex; }
+  [data-adapt~='grade'][data-adapt~='aux'] { display: grid; }
+  [data-adapt~='lista'][data-adapt~='aux'] { display: flex; }
 }
 
 /* ---------- tier compacto (card <= 700px) ----------
@@ -105,6 +109,9 @@
    So o essencial: aux (estrutura dispensavel, ex.: cabecalho de colunas,
    medidor decorativo) some; o corredor encolhe ao seu minimo de leitura. */
 @container tcard (max-width: 340px) {
-  [data-adapt~='aux'][data-adapt] { display: none; }
+  [data-adapt~='aux'][data-adapt],
+  [data-adapt~='trilho'][data-adapt~='aux'],
+  [data-adapt~='grade'][data-adapt~='aux'],
+  [data-adapt~='lista'][data-adapt~='aux'] { display: none; }
   [data-adapt~='trilho'][data-adapt] > [data-adapt~='corredor'] { --adapt-share: 0.3; }
 }

@@ -416,13 +416,9 @@
 }
 
 @media (min-width: 60rem) {
-  .topo .topo-btn {
-    min-height: var(--ctl-sm);
-  }
   .topo .topo-btn svg { width: 0.875rem; height: 0.875rem; }
   .busca-gatilho {
     width: clamp(12rem, 22vw, 18rem);
-    min-height: 2.25rem;
     padding: 0 0.5rem 0 0.875rem;
   }
   .busca-gatilho > svg { width: 0.8125rem; height: 0.8125rem; }
@@ -431,7 +427,18 @@
     padding: min(16vh, 9rem) 1rem 1rem;
   }
   .paleta-entrada { padding: 0.8125rem 1rem; }
-  .paleta-input { min-height: 1.5rem; }
+}
+
+@media (min-width: 60rem) and (pointer: fine) {
+  .topo .topo-btn {
+    min-height: var(--ctl-sm);
+  }
+  .busca-gatilho {
+    min-height: 2.25rem;
+  }
+  .paleta-input {
+    min-height: 1.5rem;
+  }
 }
 
 @media (min-width: 70.0625rem) {

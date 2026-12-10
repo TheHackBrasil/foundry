@@ -526,14 +526,18 @@
 
 .mesa-pedidos-cab {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
-  padding: 0.9375rem 1.125rem 0.75rem;
+  padding: 0.5rem 1.125rem;
   border-bottom: 1px solid var(--hairline);
 }
 
 .mesa-pedidos-todos {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding-inline: 0.25rem;
   font-size: var(--fs-meta);
   font-weight: 600;
   color: var(--primary);
@@ -958,6 +962,17 @@
   align-items: flex-end;
 }
 
+.resultados-controles .op-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding-block: 0.5rem;
+  white-space: normal;
+  line-height: 1.35;
+  cursor: pointer;
+}
+
 .resultados-grade {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 17.5rem), 1fr));
@@ -979,7 +994,17 @@
 .resultado-valor { margin: 0; font: 700 var(--fs-display)/1.1 var(--font-title); letter-spacing: -0.025em; }
 .resultado-valor span { font-size: var(--fs-meta); font-weight: 500; color: var(--text2); }
 .resultado-card ul { padding-left: 1.125rem; list-style: disc; }
-.resultado-comp summary { cursor: pointer; font-size: var(--fs-meta); font-weight: 600; color: var(--text2); }
+.resultado-comp > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2.75rem;
+  padding-block: 0.5rem;
+  cursor: pointer;
+  font-size: var(--fs-meta);
+  font-weight: 600;
+  color: var(--text2);
+}
 
 /* ---------- Página Pedidos (#/pedidos) ---------- */
 .pedidos-tabela-wrap {
@@ -1426,10 +1451,6 @@
   .primeiro-uso-cab { flex-wrap: nowrap; }
 }
 
-@media (min-width: 35rem) {
-  .mesa-ingestao-acoes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-
 @media (min-width: 40rem) {
   .demo-previa { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .insights-corpo { grid-template-columns: auto minmax(0, 1fr); }
@@ -1473,20 +1494,16 @@
 
 @media (min-width: 60rem) and (pointer: fine) {
   .mesa-btn-discreto { min-height: 2.125rem; }
+  .mesa-pedidos-cab { align-items: baseline; padding: 0.9375rem 1.125rem 0.75rem; }
+  .mesa-pedidos-todos { min-height: auto; padding-inline: 0; }
+  .resultados-controles .op-check { min-height: var(--ctl-md); padding-block: 0.25rem; }
+  .resultado-comp > summary { min-height: auto; padding-block: 0.25rem; }
   .pagina-parceiros input:not([type='checkbox']):not([type='hidden']),
   .pagina-parceiros select,
   .resultados-auditaveis select {
     min-height: var(--ctl-md);
     font-size: var(--fs-ui);
   }
-}
-
-@media (min-width: 61.25rem) {
-  .mesa-ingestao { grid-template-columns: minmax(13rem, 0.9fr) minmax(0, 1.8fr); }
-}
-
-@media (min-width: 75rem) {
-  .mesa-ingestao-acoes { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 
 @media (min-width: 64rem) {

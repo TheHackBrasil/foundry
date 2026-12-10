@@ -308,9 +308,11 @@
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  white-space: nowrap;
+  white-space: normal;
+  line-height: 1.35;
   cursor: pointer;
   min-height: 2.75rem;
+  padding-block: 0.5rem;
 }
 
 .op-fila-nota,
@@ -1431,8 +1433,13 @@
     min-height: var(--ctl-md);
     font-size: var(--fs-ui);
   }
+  .op .botao,
+  .op .botao-sutil {
+    min-height: var(--ctl-md);
+  }
   .op .op-aba,
   .op details > summary { min-height: auto; }
+  .op-check { min-height: auto; padding-block: 0; white-space: nowrap; }
   .op-canal { min-height: 2.125rem; padding: 0.1875rem 0.625rem; }
 }
 
