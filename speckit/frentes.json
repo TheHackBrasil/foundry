@@ -642,6 +642,15 @@
         "app/web/src/styles.css",
         "specs/0033-nucleo-essencial/brief-revisao.md"
       ]
+    },
+    "mobile-first": {
+      "brief": "specs/0036-mobile-first/brief-mobile-first.md",
+      "paths": [
+        "app/web/",
+        "specs/0036-mobile-first/",
+        "specs/README.md",
+        "speckit/frentes.json"
+      ]
     }
   }
 }

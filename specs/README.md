@@ -52,6 +52,7 @@ imutável (A9).
 | [0033](0033-nucleo-essencial/spec.md) | Núcleo essencial e leitura sem cortes | entregue | 2026-11-29 |
 | [0034](0034-tour-guiado/spec.md) | Tour guiado da visão geral | entregue | 2026-11-30 |
 | [0035](0035-companion-vitrine/spec.md) | Companion publico da vitrine Forseti | em execucao | 2026-12-03 |
+| [0036](0036-mobile-first/spec.md) | Arquitetura mobile-first no app Forseti | em execucao | 2026-12-10 |
 
 <!-- colisoes-deliberadas-numeracao: 0019 0020 0021 0022 0023 0024 0025 0026 0027 -->
 
@@ -61,7 +62,7 @@ As specs 0024 a 0029 da linha de operação definem o programa de autonomia, par
 
 As specs 0030 e 0031 estão especificadas, com implementação pendente. O [brief de privacidade](0030-privacidade-inferencia/brief-integracao.md) define a barreira comum de inferência, a relação com 0024 a 0029 e a prioridade P2 da implantação privada.
 
-**Próximo número livre:** `0036`
+**Próximo número livre:** `0037`
 
 ## Lacunas conhecidas
 
