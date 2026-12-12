@@ -52,7 +52,7 @@ imutável (A9).
 | [0033](0033-nucleo-essencial/spec.md) | Núcleo essencial e leitura sem cortes | entregue | 2026-11-29 |
 | [0034](0034-tour-guiado/spec.md) | Tour guiado da visão geral | entregue | 2026-11-30 |
 | [0035](0035-companion-vitrine/spec.md) | Companion publico da vitrine Forseti | em execucao | 2026-12-03 |
-| [0036](0036-mobile-first/spec.md) | Arquitetura mobile-first no app Forseti | em execucao | 2026-12-10 |
+| [0036](0036-mobile-first/spec.md) | Arquitetura mobile-first no app Forseti | implementada | 2026-12-10 |
 
 <!-- colisoes-deliberadas-numeracao: 0019 0020 0021 0022 0023 0024 0025 0026 0027 -->
 

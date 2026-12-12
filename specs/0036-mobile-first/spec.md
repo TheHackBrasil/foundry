@@ -1,6 +1,6 @@
 # 0036: Arquitetura mobile-first no app Forseti
 
-Status: em execucao
+Status: implementada
 Data: 2026-12-10
 
 ## Contexto
