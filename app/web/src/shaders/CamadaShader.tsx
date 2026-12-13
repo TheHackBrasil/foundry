@@ -99,7 +99,18 @@ function resolverModoEfetivo(
 }
 
 function medirCanvasFisico(el: HTMLCanvasElement, larguraCss?: number, alturaCss?: number): [number, number] {
-  const dpr = typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 2) : 1;
+  // Sob ponteiro grosso o teto cai para 1.25 (spec 0037): telas mobile de
+  // DPR 2-3 rasterizariam até 2.5x mais fragmentos sem ganho óptico real
+  // nas camadas decorativas. Desktop fine mantém o teto de 2 de sempre.
+  const dpr =
+    typeof window !== 'undefined'
+      ? Math.min(
+          window.devicePixelRatio || 1,
+          typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches
+            ? 1.25
+            : 2,
+        )
+      : 1;
   const wCss = larguraCss ?? (el.clientWidth || 1);
   const hCss = alturaCss ?? (el.clientHeight || 1);
   return [

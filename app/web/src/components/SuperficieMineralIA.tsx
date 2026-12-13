@@ -44,6 +44,7 @@ uniform vec4  uAudio;        // x = nível, y = grave, z = médio, w = agudo
 uniform vec4  uPulses[4];    // xy = origem projetada, z = idade (s), w = intensidade
 uniform float uMatrizEnergia;// 0..1 presença da Matriz Mãe (processamento / forja GenUI)
 uniform float uForjaIdade;   // segundos desde a última materialização de bloco GenUI
+uniform int   uPassos;       // teto de passos da marcha (11 fine, 7 coarse/mobile — spec 0037)
 
 const float PI = 3.14159265359;
 
@@ -355,6 +356,7 @@ void main() {
   vec3 pos = ro + rd * t;
   SurfaceInfo surf;
   for (int i = 0; i < 11; i++) {
+    if (i >= uPassos) break;
     pos = ro + rd * t;
     surf = evalMineralSurface(pos.xy);
     float d = pos.z - surf.height;
@@ -634,12 +636,17 @@ export function SuperficieMineralIA({
 
     let gl: WebGL2RenderingContext | null = null;
     try {
+      // Mobile/coarse prioriza bateria e térmica; desktop fine mantém o
+      // perfil de alto desempenho de sempre (spec 0037).
+      const prefereBaixaPotencia =
+        typeof window.matchMedia === 'function' &&
+        (window.matchMedia('(pointer: coarse)').matches || window.matchMedia('(max-width: 59.99rem)').matches);
       gl = canvas.getContext('webgl2', {
         alpha: false,
         antialias: false,
         depth: false,
         stencil: false,
-        powerPreference: 'high-performance',
+        powerPreference: prefereBaixaPotencia ? 'low-power' : 'high-performance',
         preserveDrawingBuffer: false,
       });
     } catch {
@@ -693,6 +700,7 @@ export function SuperficieMineralIA({
       pulses: glCtx.getUniformLocation(prog, 'uPulses[0]'),
       matrizEnergia: glCtx.getUniformLocation(prog, 'uMatrizEnergia'),
       forjaIdade: glCtx.getUniformLocation(prog, 'uForjaIdade'),
+      passos: glCtx.getUniformLocation(prog, 'uPassos'),
     };
 
     const reducedMotionQuery =
@@ -706,6 +714,8 @@ export function SuperficieMineralIA({
     let lastFrameMs = 0;
     let elapsedTime = reducedMotion ? 0.0 : 4.2;
 
+    let passosMovelAtual = 11;
+    let ultimoPulsoMs = 0;
     let width = Math.max(1, container.clientWidth || window.innerWidth || 1);
     let height = Math.max(1, container.clientHeight || window.innerHeight || 1);
 
@@ -738,10 +748,17 @@ export function SuperficieMineralIA({
       const rect = container.getBoundingClientRect();
       width = Math.max(1, Math.round(rect.width || window.innerWidth || 1));
       height = Math.max(1, Math.round(rect.height || window.innerHeight || 1));
-      // Superfície mineral suave: escala adaptativa preserva nitidez óptica com metade dos fragmentos em telas amplas
+      // Superfície mineral suave: escala adaptativa preserva nitidez óptica
+      // com metade dos fragmentos em telas amplas. Em ponteiro grosso ou
+      // viewport < 60rem o DPR efetivo tem teto de 0.7 (spec 0037) — o
+      // fator antigo de 0.92 fazia o mobile rasterizar mais que o desktop.
       const escalaBase = Math.min(window.devicePixelRatio || 1, 1.25);
-      const fatorLargura = width > 720 ? 0.78 : 0.92;
-      const dprEfetivo = escalaBase * fatorLargura;
+      const ehPerfilMovel =
+        typeof window.matchMedia === 'function' &&
+        (window.matchMedia('(pointer: coarse)').matches || window.matchMedia('(max-width: 59.99rem)').matches);
+      const fatorLargura = width > 720 ? 0.78 : ehPerfilMovel ? 0.58 : 0.92;
+      const dprEfetivo = Math.min(escalaBase * fatorLargura, ehPerfilMovel ? 0.7 : 1.25);
+      passosMovelAtual = ehPerfilMovel ? 7 : 11;
       const targetW = Math.max(1, Math.round(width * dprEfetivo));
       const targetH = Math.max(1, Math.round(height * dprEfetivo));
       if (canvas.width !== targetW || canvas.height !== targetH) {
@@ -782,6 +799,7 @@ export function SuperficieMineralIA({
       bufferPulsos[base + 2] = 0.0;
       bufferPulsos[base + 3] = forca;
       cursorPulso = (cursorPulso + 1) % 4;
+      ultimoPulsoMs = performance.now();
     }
 
     function emitirPulsoCentro(forca = 0.95) {
@@ -792,6 +810,7 @@ export function SuperficieMineralIA({
       bufferPulsos[base + 2] = 0.0;
       bufferPulsos[base + 3] = forca;
       cursorPulso = (cursorPulso + 1) % 4;
+      ultimoPulsoMs = performance.now();
     }
 
     dispararPulsoCentroRef.current = emitirPulsoCentro;
@@ -923,6 +942,7 @@ export function SuperficieMineralIA({
       if (contextoPerdido || !canvas) return;
       glCtx.useProgram(prog);
       glCtx.bindVertexArray(vao);
+      glCtx.uniform1i(uniforms.passos, passosMovelAtual);
       glCtx.uniform2f(uniforms.resolution, canvas.width, canvas.height);
       glCtx.uniform1f(uniforms.time, elapsedTime);
       glCtx.uniform1f(uniforms.theme, temaValor);
@@ -969,9 +989,41 @@ export function SuperficieMineralIA({
 
     atualizarEstaticoRef.current = aplicarQuadroEstatico;
 
+    // Teto adaptativo mobile (spec 0037): 30fps em repouso/conversa, 60 só
+    // em escuta, stream ou nos 900ms após pulso. Desktop fine segue sem cap.
+    let ultimoDesenhoMs = 0;
+    function tetoFpsAtual(): number {
+      if (!passosMovelEhMobile()) return 0;
+      if (estadoRef.current === 'ouvindo' || matrizAtivaRef.current) return 60;
+      if (agoraMsRelogio() - ultimoPulsoMs < 900) return 60;
+      return 30;
+    }
+    function passosMovelEhMobile(): boolean {
+      return passosMovelAtual === 7;
+    }
+    function agoraMsRelogio(): number {
+      return performance.now();
+    }
+
     function loopQuadro(agoraMs: number) {
       rafId = null;
       if (reducedMotion || document.hidden || !visivelNaTela || contextoPerdido) return;
+      // Teclado/composer focado no mobile: a superfície pausa — o usuário
+      // está lendo o campo, não a pedra, e o frame budget é do composer.
+      if (
+        passosMovelEhMobile() &&
+        document.activeElement instanceof HTMLElement &&
+        document.activeElement.closest('.ia-composer-shell') !== null
+      ) {
+        rafId = window.requestAnimationFrame(loopQuadro);
+        return;
+      }
+      const teto = tetoFpsAtual();
+      if (teto > 0 && ultimoDesenhoMs > 0 && agoraMs - ultimoDesenhoMs < 1000 / teto - 2) {
+        rafId = window.requestAnimationFrame(loopQuadro);
+        return;
+      }
+      ultimoDesenhoMs = agoraMs;
       const dt = lastFrameMs > 0 ? Math.min((agoraMs - lastFrameMs) / 1000, 0.05) : 1 / 60;
       lastFrameMs = agoraMs;
       avancarSimulacao(dt);
