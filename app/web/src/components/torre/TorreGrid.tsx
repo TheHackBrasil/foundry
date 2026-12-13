@@ -151,6 +151,14 @@ export function TorreGrid({ pedidoId, cards, titulosCard, aoAnunciar }: TorreGri
   const [voandoIds, setVoandoIds] = useState<ReadonlySet<CardId>>(() => new Set());
   const [gridW, setGridW] = useState(0);
   const [heights, setHeights] = useState<Partial<Record<CardId, number>>>({});
+  const [modoDesktop, setModoDesktop] = useState<boolean>(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(min-width: 60rem)').matches
+      : true,
+  );
+  const [recolhidosMobile, setRecolhidosMobile] = useState<ReadonlySet<CardId>>(
+    () => new Set<CardId>(['tarefas', 'sinais', 'cadeia', 'simulador', 'versoes']),
+  );
 
   const elsRef = useRef(new Map<CardId, HTMLElement>());
   const pecasRef = useRef(new Map<CardId, HTMLElement>());
@@ -191,7 +199,33 @@ export function TorreGrid({ pedidoId, cards, titulosCard, aoAnunciar }: TorreGri
   // recarrega o layout persistido daquele pedido.
   useEffect(() => {
     setLayout(lerLayoutPedido(pedidoId) ?? { ...LAYOUT_PADRAO });
+    setRecolhidosMobile(new Set<CardId>(['tarefas', 'sinais', 'cadeia', 'simulador', 'versoes']));
   }, [pedidoId]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(min-width: 60rem)');
+    const atualizar = () => setModoDesktop(mq.matches);
+    atualizar();
+    mq.addEventListener('change', atualizar);
+    return () => mq.removeEventListener('change', atualizar);
+  }, []);
+
+  const prevTituloTarefasRef = useRef(titulosCard?.tarefas);
+  useEffect(() => {
+    const atual = titulosCard?.tarefas;
+    if (atual !== prevTituloTarefasRef.current) {
+      prevTituloTarefasRef.current = atual;
+      if (atual && atual !== CARD_META.tarefas.titulo) {
+        setRecolhidosMobile((prev) => {
+          if (!prev.has('tarefas')) return prev;
+          const prox = new Set(prev);
+          prox.delete('tarefas');
+          return prox;
+        });
+      }
+    }
+  }, [titulosCard?.tarefas]);
 
   useEffect(() => {
     guardarLayoutPedido(pedidoId, layout);
@@ -201,8 +235,9 @@ export function TorreGrid({ pedidoId, cards, titulosCard, aoAnunciar }: TorreGri
     guardarTemplatesCustom(templatesCustom);
   }, [templatesCustom]);
 
-  // Um ResizeObserver para a largura do grid → número de colunas.
+  // Um ResizeObserver para a largura do grid → número de colunas (só desktop).
   useEffect(() => {
+    if (!modoDesktop) return;
     const el = gridElRef.current;
     if (!el) return;
     const ro = new ResizeObserver((entries) => {
@@ -211,7 +246,7 @@ export function TorreGrid({ pedidoId, cards, titulosCard, aoAnunciar }: TorreGri
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [modoDesktop]);
 
   // Flush das medidas pendentes: só quando o retile não está congelado — o
   // commit da geometria acontece uma vez, no alvo da transição.
@@ -351,7 +386,7 @@ export function TorreGrid({ pedidoId, cards, titulosCard, aoAnunciar }: TorreGri
   // geométrica (cols, ordem, spans, densidade); mudanças de altura fluem
   // livremente (são a medida da verdade, ex.: collapse do corpo).
   useEffect(() => {
-    if (semPosicao || posMapRef.current.size === 0) return;
+    if (!modoDesktop || semPosicao || posMapRef.current.size === 0) return;
     congelarRef.current = true;
     for (const [id, p] of posMapRef.current) {
       const m = medidasRef.current.get(id);
@@ -376,7 +411,7 @@ export function TorreGrid({ pedidoId, cards, titulosCard, aoAnunciar }: TorreGri
       window.clearTimeout(congelarTimerRef.current);
       if (rafMedida) cancelAnimationFrame(rafMedida);
     };
-  }, [cols, layout.ordem, layout.spans, layout.densidade, semPosicao, descarregarMedidas]);
+  }, [cols, layout.ordem, layout.spans, layout.densidade, modoDesktop, semPosicao, descarregarMedidas]);
 
   const gridH = useMemo(() => {
     let fundo = 0;
@@ -998,14 +1033,26 @@ export function TorreGrid({ pedidoId, cards, titulosCard, aoAnunciar }: TorreGri
     [aoAnunciar],
   );
 
-  const alternarRecolhido = useCallback((id: CardId) => {
-    setLayout((prev) => ({
-      ...prev,
-      recolhidos: prev.recolhidos.includes(id)
-        ? prev.recolhidos.filter((c) => c !== id)
-        : [...prev.recolhidos, id],
-    }));
-  }, []);
+  const alternarRecolhido = useCallback(
+    (id: CardId) => {
+      if (!modoDesktop) {
+        setRecolhidosMobile((prev) => {
+          const prox = new Set(prev);
+          if (prox.has(id)) prox.delete(id);
+          else prox.add(id);
+          return prox;
+        });
+        return;
+      }
+      setLayout((prev) => ({
+        ...prev,
+        recolhidos: prev.recolhidos.includes(id)
+          ? prev.recolhidos.filter((c) => c !== id)
+          : [...prev.recolhidos, id],
+      }));
+    },
+    [modoDesktop],
+  );
 
   const alternarOculto = useCallback((id: CardId) => {
     setLayout((prev) => {
@@ -1096,7 +1143,7 @@ export function TorreGrid({ pedidoId, cards, titulosCard, aoAnunciar }: TorreGri
   const handleProps: TorreCardHandleProps = {
     onPointerDown: aoPointerDown,
     onKeyDown: aoKeyDown,
-    onResizeDown: aoResizeDown,
+    ...(modoDesktop ? { onResizeDown: aoResizeDown } : {}),
   };
 
   // M14: prop nova do TorreVistas chega pela outra frente; o spread de objeto
@@ -1105,50 +1152,53 @@ export function TorreGrid({ pedidoId, cards, titulosCard, aoAnunciar }: TorreGri
     aoDefinirDensidade,
   };
 
+  const listaRender = modoDesktop ? ordemDom : ordemVisivel;
+
   return (
     <>
-      <TorreVistas
-        pedidoId={pedidoId}
-        presets={TEMPLATES_VISTA}
-        customizados={templatesCustom}
-        ativoId={ativoId}
-        cards={cardsVisibilidade}
-        densidade={densidade}
-        aoAplicar={aplicarVista}
-        aoSalvarCustom={salvarVista}
-        aoExcluirCustom={excluirVista}
-        aoRestaurarVista={restaurarVista}
-        aoAnunciar={aoAnunciar}
-        aoAlternarCard={alternarOculto}
-        aoMostrarTodos={mostrarTodos}
-        aoAlternarDensidade={aoAlternarDensidade}
-        {...densidadeVistas}
-      />
+      {modoDesktop && (
+        <TorreVistas
+          pedidoId={pedidoId}
+          presets={TEMPLATES_VISTA}
+          customizados={templatesCustom}
+          ativoId={ativoId}
+          cards={cardsVisibilidade}
+          densidade={densidade}
+          aoAplicar={aplicarVista}
+          aoSalvarCustom={salvarVista}
+          aoExcluirCustom={excluirVista}
+          aoRestaurarVista={restaurarVista}
+          aoAnunciar={aoAnunciar}
+          aoAlternarCard={alternarOculto}
+          aoMostrarTodos={mostrarTodos}
+          aoAlternarDensidade={aoAlternarDensidade}
+          {...densidadeVistas}
+        />
+      )}
 
       <div
         className="torre-grid"
         ref={gridElRef}
-        data-sem-posicao={semPosicao ? 'true' : undefined}
-        data-arraste-ativo={voandoIds.size > 0 ? 'true' : undefined}
-        style={
-          semPosicao
-            ? undefined
-            : { height: gridH }
-        }
+        data-fluxo-mobile={!modoDesktop ? 'true' : undefined}
+        data-sem-posicao={modoDesktop && semPosicao ? 'true' : undefined}
+        data-arraste-ativo={modoDesktop && voandoIds.size > 0 ? 'true' : undefined}
+        style={!modoDesktop || semPosicao ? undefined : { height: gridH }}
       >
         {/* Ghost do resize de borda: manipulado por estilo inline a cada
             move (sem estado React) — zero repack/churn durante o gesto. */}
-        <div ref={ghostRef} className="torre-resize-ghost" aria-hidden="true">
-          <span className="torre-resize-ghost-n" />
-        </div>
-        {ordemDom.map((id, i) => {
-          const p = posMap.get(id);
+        {modoDesktop && (
+          <div ref={ghostRef} className="torre-resize-ghost" aria-hidden="true">
+            <span className="torre-resize-ghost-n" />
+          </div>
+        )}
+        {listaRender.map((id, i) => {
+          const p = modoDesktop ? posMap.get(id) : undefined;
           // Card removido (oculto/preset) sai do posMap um commit antes de sair
           // do ordemDom: renderizar sem geometria pintava um frame fantasma em
           // (0,0) com tamanho natural. Pula — a animação de saída não existe
           // para remoção (entradas e saídas aplicam na hora, só reordenação
           // espera o settle).
-          if (!p) return null;
+          if (modoDesktop && !p) return null;
           return (
             <TorreCard
               key={id}
@@ -1160,18 +1210,18 @@ export function TorreGrid({ pedidoId, cards, titulosCard, aoAnunciar }: TorreGri
                 if (el) pecasRef.current.set(id, el);
                 else pecasRef.current.delete(id);
               }}
-              medidaRef={medidaRef(id)}
+              medidaRef={modoDesktop ? medidaRef(id) : undefined}
               id={id}
               titulo={tituloDe(id)}
               tituloId={`torre-titulo-${id}`}
               ordemI={i}
-              recolhido={recolhidosSet.has(id)}
-              arrastando={voandoIds.has(id)}
+              recolhido={modoDesktop ? recolhidosSet.has(id) : recolhidosMobile.has(id)}
+              arrastando={modoDesktop && voandoIds.has(id)}
               handleProps={handleProps}
               aoAjustarSpan={aoAjustarSpan}
               aoAlternarRecolhido={alternarRecolhido}
-              span={spanDe(id)}
-              spanMax={cols}
+              span={modoDesktop ? spanDe(id) : 1}
+              spanMax={modoDesktop ? cols : 1}
               estilo={
                 p
                   ? ({
