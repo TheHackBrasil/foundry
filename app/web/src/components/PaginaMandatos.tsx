@@ -137,31 +137,13 @@ export function PainelAcompanhamentoVazio() {
     <section className="mand-cartao mand-vazio-painel" aria-labelledby="mand-vazio-t">
       <div className="mand-vazio-cab">
         <h2 id="mand-vazio-t">Nenhum mandato em acompanhamento</h2>
-        <p className="meta">
-          Mandatos autônomos são propostos pelo Assistente IA na conversa sobre um pedido, com escopo e limites
-          prontos para você aprovar ou recusar. Depois de criados, você acompanha execução, consumo, pausas,
-          revogações e recibos aqui.
-        </p>
+        <p className="meta">Propostas e aprovações acontecem no Assistente IA.</p>
       </div>
       <div className="mand-vazio-acoes">
         <a className="botao mand-cta-ia" href="#/ia" onClick={abrirPropostaComIa}>
           Propor mandato com a IA
         </a>
       </div>
-      <ol className="mand-trilha" aria-label="Como um mandato é criado e acompanhado">
-        <li>
-          <span className="mand-trilha-n num" aria-hidden="true">1</span>
-          <span>IA monta a proposta</span>
-        </li>
-        <li>
-          <span className="mand-trilha-n num" aria-hidden="true">2</span>
-          <span>Você aprova ou recusa na conversa</span>
-        </li>
-        <li>
-          <span className="mand-trilha-n num" aria-hidden="true">3</span>
-          <span>Acompanhamento e recibos aqui</span>
-        </li>
-      </ol>
     </section>
   );
 }
@@ -808,10 +790,6 @@ export function PaginaMandatos() {
       <header className="mand-cab">
         <div className="mand-cab-texto">
           <h1 id="titulo-mandatos">Mandatos autônomos</h1>
-          <p className="meta">
-            Aprove uma vez e acompanhe o que o sistema está autorizado a fazer, o que executou e por que parou. O transporte
-            desta página é simulado (loopback persistido); nenhum e-mail sai para a rede.
-          </p>
         </div>
         {!vazio && (
           <a className="botao-sutil mand-cab-acao" href="#/ia" onClick={abrirPropostaComIa}>

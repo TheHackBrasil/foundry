@@ -4,7 +4,7 @@
 
 .pagina-mandatos {
   display: grid;
-  gap: 1.25rem;
+  gap: var(--sp-3);
   align-content: start;
   min-width: 0;
 }
@@ -21,8 +21,8 @@
   flex-wrap: wrap;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 0.875rem 1.5rem;
-  padding-bottom: 1rem;
+  gap: 0.75rem 1.5rem;
+  padding-bottom: var(--sp-3);
   border-bottom: 1px solid var(--hairline);
 }
 
@@ -70,7 +70,7 @@
   background: var(--surface);
   border: 1px solid var(--hairline);
   border-radius: var(--r-lg);
-  padding: 1.25rem 1.375rem;
+  padding: var(--sp-3);
   min-width: 0;
 }
 
@@ -98,19 +98,19 @@
 
 .pagina-mandatos .mand-vazio-painel {
   display: grid;
-  gap: 1.25rem;
-  padding: 1.5rem;
+  gap: var(--sp-4);
+  padding: var(--sp-3);
 }
 
 .pagina-mandatos .mand-vazio-cab {
   display: grid;
-  gap: 0.5rem;
+  gap: var(--sp-2);
   max-width: 58ch;
 }
 
 .pagina-mandatos .mand-vazio-cab h2 {
-  font: 700 var(--fs-display)/1.18 var(--font-title);
-  letter-spacing: -0.025em;
+  font: 700 var(--fs-card-t)/1.18 var(--font-title);
+  letter-spacing: -0.02em;
 }
 
 .pagina-mandatos .mand-vazio-acoes {
@@ -133,39 +133,6 @@
     opacity: 0.92;
     box-shadow: none;
   }
-}
-
-.pagina-mandatos .mand-trilha {
-  list-style: none;
-  margin: 0;
-  padding: 1rem 0 0;
-  border-top: 1px solid var(--hairline);
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.75rem 1rem;
-}
-
-.pagina-mandatos .mand-trilha li {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  font-size: var(--fs-meta);
-  font-weight: 600;
-  color: var(--text);
-  min-width: 0;
-}
-
-.pagina-mandatos .mand-trilha-n {
-  width: 1.5rem;
-  height: 1.5rem;
-  border-radius: var(--r-pill);
-  border: 1px solid var(--border-strong);
-  color: var(--text2);
-  display: inline-grid;
-  place-items: center;
-  font-size: var(--fs-micro);
-  font-weight: 700;
-  flex: none;
 }
 
 .pagina-mandatos .mand-avancado .mand-sumario-t {
@@ -205,7 +172,7 @@
 }
 
 .pagina-mandatos details.mand-recolhivel > summary {
-  padding: 0.5rem 1.125rem;
+  padding: var(--sp-2) var(--sp-3);
   border-radius: var(--r-lg);
 }
 
@@ -235,7 +202,7 @@
 }
 
 .pagina-mandatos details.mand-recolhivel > .mand-form {
-  padding: 1rem 1.125rem 1.25rem;
+  padding: var(--sp-3) var(--sp-3) var(--sp-4);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -290,7 +257,7 @@
 .pagina-mandatos .mand-pre {
   margin: 0;
   padding: 0.5rem 0.625rem;
-  border-radius: var(--r-sm);
+  border-radius: var(--r-inner);
   border: 1px solid var(--hairline);
   background: var(--surface);
   font-family: var(--font-mono);
@@ -324,7 +291,7 @@
   color: var(--text);
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: var(--r-sm);
+  border-radius: var(--r-inner);
   padding: 0.4375rem 0.6875rem;
   min-height: 2.375rem;
   transition: border-color var(--dur-micro) ease;
@@ -380,20 +347,25 @@
   }
 }
 
-/* Alvos empilhados na coluna lateral */
+/* Alvos empilhados na coluna lateral sem caixa/borda duplicada */
 .pagina-mandatos .mand-alvos-grade {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 0.875rem;
+  gap: var(--sp-3);
 }
 
 .pagina-mandatos .mand-alvo {
   display: grid;
-  gap: 0.5rem;
-  padding: 0.75rem 0.875rem;
-  border: 1px solid var(--hairline);
-  border-radius: var(--r-md);
-  background: var(--bg);
+  gap: var(--sp-2);
+  padding: var(--sp-3) 0 0;
+  border: 0;
+  border-top: 1px solid var(--hairline);
+  border-radius: 0;
+  background: transparent;
+}
+.pagina-mandatos .mand-alvo:first-child {
+  border-top: 0;
+  padding-top: 0;
 }
 
 .pagina-mandatos .mand-alvo-rotulo {
@@ -425,15 +397,15 @@
 .pagina-mandatos .mand-itens {
   display: grid;
   gap: 0;
-  margin-inline: -1.375rem;
-  margin-block-end: -1.25rem;
+  margin-inline: calc(-1 * var(--sp-3));
+  margin-block-end: calc(-1 * var(--sp-3));
   border-top: 1px solid var(--hairline);
 }
 
 .pagina-mandatos .mand-item {
   display: grid;
   gap: 0.1875rem;
-  padding: 0.75rem 1.375rem;
+  padding: var(--sp-3);
   border: 0;
   border-bottom: 1px solid var(--hairline);
   background: transparent;
@@ -493,8 +465,8 @@
 }
 
 .pagina-mandatos .mand-det-titulo h2 {
-  font: 700 var(--fs-display)/1.18 var(--font-title);
-  letter-spacing: -0.025em;
+  font: 700 var(--fs-card-t)/1.18 var(--font-title);
+  letter-spacing: -0.02em;
 }
 
 .pagina-mandatos .mand-estado {
@@ -557,17 +529,19 @@
 .pagina-mandatos .mand-alvos {
   list-style: none;
   display: grid;
-  gap: 0.5rem;
+  gap: 0;
 }
 
 .pagina-mandatos .mand-alvos li {
   display: grid;
   gap: 0.125rem;
-  padding: 0.625rem 0.75rem;
-  border: 1px solid var(--hairline);
-  border-radius: var(--r-md);
-  background: var(--bg);
+  padding: var(--sp-2) 0;
+  border: 0;
+  border-top: 1px solid var(--hairline);
+  border-radius: 0;
+  background: transparent;
 }
+.pagina-mandatos .mand-alvos li:first-child { border-top: 0; }
 
 .pagina-mandatos .mand-alvos a { font-weight: 600; }
 
@@ -576,18 +550,20 @@
 .pagina-mandatos .mand-efeitos {
   list-style: none;
   display: grid;
-  gap: 0.625rem;
+  gap: 0;
 }
 
 .pagina-mandatos .mand-efeito {
   display: grid;
   gap: 0.25rem;
-  padding: 0.75rem 0.875rem;
-  border: 1px solid var(--hairline);
-  border-radius: var(--r-md);
-  background: var(--bg);
+  padding: var(--sp-3) 0;
+  border: 0;
+  border-top: 1px solid var(--hairline);
+  border-radius: 0;
+  background: transparent;
   transition: border-color var(--dur-micro) ease;
 }
+.pagina-mandatos .mand-efeito:first-child { border-top: 0; }
 
 .pagina-mandatos .mand-efeito[data-estado='aceito'] {
   border-color: color-mix(in srgb, var(--ok) 45%, var(--hairline));
@@ -716,14 +692,13 @@
 
 .pagina-mandatos .mand-grade[data-vazio='true'],
 .pagina-mandatos .mand-grade[data-vazio='false'],
-.pagina-mandatos .mand-trilha,
 .pagina-mandatos .mand-fatos,
 .pagina-mandatos .mand-duas-col {
   grid-template-columns: minmax(0, 1fr);
 }
 .pagina-mandatos .mand-vazio-painel,
 .pagina-mandatos .mand-detalhe {
-  padding: 1rem;
+  padding: var(--sp-3);
 }
 .pagina-mandatos .mand-decisoes > li {
   grid-template-columns: auto minmax(0, 1fr);
@@ -747,6 +722,15 @@
 }
 
 @media (min-width: 30rem) {
+  .pagina-mandatos { gap: 1.25rem; }
+  .pagina-mandatos .mand-cab { gap: 0.875rem 1.5rem; padding-bottom: 1rem; }
+  .pagina-mandatos .mand-cartao { padding: 1.25rem 1.375rem; }
+  .pagina-mandatos .mand-itens { margin-inline: -1.375rem; margin-block-end: -1.25rem; }
+  .pagina-mandatos .mand-item { padding: 0.75rem 1.375rem; }
+  .pagina-mandatos details.mand-recolhivel > summary { padding: 0.5rem 1.125rem; }
+  .pagina-mandatos details.mand-recolhivel > .mand-form { padding: 1rem 1.125rem 1.25rem; }
+  .pagina-mandatos .mand-vazio-cab h2,
+  .pagina-mandatos .mand-det-titulo h2 { font-size: var(--fs-display); letter-spacing: -0.025em; }
   .pagina-mandatos .mand-vazio-painel,
   .pagina-mandatos .mand-detalhe {
     padding: 1.5rem;
@@ -763,8 +747,19 @@
 }
 
 @media (min-width: 45rem) {
-  .pagina-mandatos .mand-trilha {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+  .pagina-mandatos .mand-alvos { gap: 0.5rem; }
+  .pagina-mandatos .mand-alvos li {
+    padding: 0.625rem 0.75rem;
+    border: 1px solid var(--hairline);
+    border-radius: var(--r-inner);
+    background: var(--bg);
+  }
+  .pagina-mandatos .mand-efeitos { gap: 0.625rem; }
+  .pagina-mandatos .mand-efeito {
+    padding: 0.75rem 0.875rem;
+    border: 1px solid var(--hairline);
+    border-radius: var(--r-inner);
+    background: var(--bg);
   }
 }
 

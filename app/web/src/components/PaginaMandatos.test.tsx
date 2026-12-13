@@ -227,9 +227,9 @@ describe('PaginaMandatos orientada a acompanhamento', () => {
     expect(html).toContain('Nenhum mandato em acompanhamento');
     expect(html).toContain('Propor mandato com a IA');
     expect(html).toContain('href="#/ia"');
-    expect(html).toContain('IA monta a proposta');
-    expect(html).toContain('Você aprova ou recusa na conversa');
-    expect(html).toContain('Acompanhamento e recibos aqui');
+    expect(html).toContain('Propostas e aprovações acontecem no Assistente IA.');
+    expect(html).not.toContain('mand-trilha');
+    expect(html).not.toContain('IA monta a proposta');
     expect(html).not.toContain('<form');
   });
 
