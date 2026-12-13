@@ -1188,6 +1188,14 @@ export function PaginaAssistenteIA({
                   </div>
                 )}
 
+                {pedidoId && projecao.estado === 'carregando' ? (
+                  <div className="ia-partidas-grid ia-partidas-skel" role="status" aria-busy="true">
+                    <span className="so-leitor">{`Carregando registro do pedido ${codigoCurtoPedido(pedidoId)}…`}</span>
+                    {[0, 1, 2].map((i) => (
+                      <span key={i} className="skel skel-ia-partida" aria-hidden="true" />
+                    ))}
+                  </div>
+                ) : (
                 <div className="ia-partidas-grid" role="group" aria-label="Sugestões para começar">
                   {partidasAtivas.map((item, idx) => (
                     <button
@@ -1218,6 +1226,7 @@ export function PaginaAssistenteIA({
                     </button>
                   ))}
                 </div>
+                )}
               </div>
             ) : (
               <div className="ia-thread-wrap">

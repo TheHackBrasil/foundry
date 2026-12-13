@@ -756,6 +756,13 @@ main[data-rota='assistente'] {
   gap: 0.5rem;
 }
 
+/* Skeleton da carga inicial do pedido: mesma geometria das pilulas de partida. */
+.skel-ia-partida {
+  min-height: 2.75rem;
+  padding: 0.75rem 0.9375rem;
+  border-radius: var(--ia-r-md);
+}
+
 .ia-partidas-grid > .ia-partida-pilula:nth-child(n + 4) {
   display: none;
 }
