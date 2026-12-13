@@ -131,13 +131,21 @@ export function abrirDetalhesDoAlvo(el: { closest: (seletor: string) => unknown 
   return true;
 }
 
+export function retanguloNaViewport(r: Retangulo, viewport: { w: number; h: number }): boolean {
+  if (r.w < 2 || r.h < 2) return false;
+  if (r.x + r.w <= 0 || r.x >= viewport.w) return false;
+  if (r.y + r.h <= 0 || r.y >= viewport.h) return false;
+  return true;
+}
+
 function retanguloDe(seletor: string): Retangulo | null {
   const el = document.querySelector(seletor);
   abrirDetalhesDoAlvo(el);
   if (!el) return null;
   const r = el.getBoundingClientRect();
-  if (r.width < 2 || r.height < 2) return null;
-  return { x: r.left, y: r.top, w: r.width, h: r.height };
+  const cand: Retangulo = { x: r.left, y: r.top, w: r.width, h: r.height };
+  if (!retanguloNaViewport(cand, { w: window.innerWidth, h: window.innerHeight })) return null;
+  return cand;
 }
 
 type Roteiro = 'guia' | 'demo';
@@ -191,9 +199,10 @@ export function TourGuiado({ gatilhoDemo }: { gatilhoDemo?: number }) {
     fechar();
   }, [fechar]);
 
-  // Abertura automatica na primeira visita a visao geral (o card da demo
-  // so existe nela; em outra pagina o botao flutuante segue disponivel).
+  // Abertura automatica na primeira visita a visao geral apenas em desktop
+  // (>= 60rem); no mobile o guia fica opt-in pelo botao.
   useEffect(() => {
+    if (!window.matchMedia('(min-width: 60rem)').matches) return;
     try {
       if (localStorage.getItem(CHAVE_VISTO)) return;
     } catch {
@@ -204,6 +213,14 @@ export function TourGuiado({ gatilhoDemo }: { gatilhoDemo?: number }) {
     const t = window.setTimeout(() => abrir('guia', PASSOS_TOUR), 800);
     return () => window.clearTimeout(t);
   }, [abrir]);
+
+  // No roteiro de guia, trocar de rota encerra o tour para nao vazar para outra tela.
+  useEffect(() => {
+    if (indice === null || roteiro !== 'guia') return;
+    const aoMudarHash = () => fechar();
+    window.addEventListener('hashchange', aoMudarHash);
+    return () => window.removeEventListener('hashchange', aoMudarHash);
+  }, [indice, roteiro, fechar]);
 
   // Roteiro da demo: dispara ao clicar em "Iniciar demonstracao".
   useEffect(() => {
