@@ -651,6 +651,22 @@
         "specs/README.md",
         "speckit/frentes.json"
       ]
+    },
+    "fix-mobile-casos": {
+      "brief": "specs/0036-mobile-first/brief-mobile-first.md",
+      "paths": [
+        "app/web/src/operacao/PaginaOperacao.tsx",
+        "app/web/src/operacao/operacao.css",
+        "app/web/src/components/TourGuiado.tsx",
+        "app/web/src/components/TourGuiado.test.ts",
+        "app/web/src/components/PaginaAssistenteIA.tsx",
+        "app/web/src/assistente.css",
+        "app/web/src/components/DrawerRevisao.tsx",
+        "app/web/src/components/DrawerAgenda.tsx",
+        "app/web/src/components/DrawerAuditoria.tsx",
+        "app/web/src/components/EnvioArquivos.tsx",
+        "speckit/frentes.json"
+      ]
     }
   }
 }
