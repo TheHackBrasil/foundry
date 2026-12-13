@@ -100,6 +100,17 @@ describe('integração do shader na rota da IA (remediação D1/D2)', () => {
     expect(css).toContain(".ia-estudio[data-palco-voz='true'] .ia-conversa");
   });
 
+  it('respiro do palco vence também no modo santuário (D1 final)', () => {
+    const css = readFileSync(new URL('../assistente.css', import.meta.url), 'utf8');
+    // Regra combinada com especificidade maior que a do santuário simples
+    expect(css).toContain(".ia-estudio[data-modo='santuario'][data-palco-voz='true'] .ia-conversa");
+    // E vem DEPOIS da regra simples do santuário no arquivo
+    const simples = css.indexOf(".ia-estudio[data-modo='santuario'] .ia-conversa {");
+    const combinada = css.indexOf("[data-modo='santuario'][data-palco-voz='true']");
+    expect(simples).toBeGreaterThan(-1);
+    expect(combinada).toBeGreaterThan(simples);
+  });
+
   it('zero mídias max-width em todo o app/web (spec 0036)', () => {
     for (const arquivo of ['../nav-inferior.css', '../assistente.css', '../busca.css', '../modal-ia.css', '../styles.css']) {
       const conteudo = readFileSync(new URL(arquivo, import.meta.url), 'utf8');

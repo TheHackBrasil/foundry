@@ -184,6 +184,9 @@ export interface BuscaUniversalProps {
   rota: RotaTorre;
   aoAbrirAgenda: () => void;
   aoPerguntarIA: (comando?: string) => void;
+  // Modal de IA aberto: os atalhos globais ficam suspensos para a paleta
+  // nunca abrir atraś do véu dele (remediação B3; ele fica em z-65).
+  atalhosSuspensos?: boolean;
 }
 
 
@@ -224,6 +227,7 @@ export function BuscaUniversal({
   rota,
   aoAbrirAgenda,
   aoPerguntarIA,
+  atalhosSuspensos = false,
 }: BuscaUniversalProps) {
   const baseId = useId();
   const listaId = `${baseId}-lista`;
@@ -413,7 +417,7 @@ export function BuscaUniversal({
       if (e.key === 'k' && (e.metaKey || e.ctrlKey) && !e.altKey) {
         e.preventDefault();
         if (aberto) fechar();
-        else abrir();
+        else if (!atalhosSuspensos) abrir();
         return;
       }
       if (aberto) {
@@ -424,13 +428,14 @@ export function BuscaUniversal({
         return;
       }
       if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (atalhosSuspensos) return;
       if (elementoEditavel(e.target instanceof Element ? e.target : null)) return;
       e.preventDefault();
       abrir();
     };
     document.addEventListener('keydown', aoTeclaGlobal);
     return () => document.removeEventListener('keydown', aoTeclaGlobal);
-  }, [aberto, abrir, fechar]);
+  }, [aberto, abrir, fechar, atalhosSuspensos]);
 
   function aoTeclar(e: ReactKeyboardEvent<HTMLInputElement>) {
     const total = planos.length;

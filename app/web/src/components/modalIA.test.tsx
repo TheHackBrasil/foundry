@@ -50,7 +50,7 @@ describe('ModalIA: wiring do envio e estrutura (contrato de fonte)', () => {
 
   it('bottom sheet mobile com safe-area e cartão centrado no desktop', () => {
     const css = readFileSync(new URL('../modal-ia.css', import.meta.url), 'utf8');
-    const veu = css.slice(css.indexOf('.mia-veu {'), css.indexOf('.mia-veu {') + 320);
+    const veu = css.slice(css.indexOf('.mia-veu {'), css.indexOf('.mia-veu {') + 620);
     expect(veu).toContain('align-items: flex-end');
     expect(css).toContain('env(safe-area-inset-bottom');
     expect(css).toContain('@media (min-width: 60rem)');
@@ -85,9 +85,11 @@ describe('ModalIA: wiring do envio e estrutura (contrato de fonte)', () => {
     expect(src).toContain('focoElementos(painelRef.current)');
     expect(src).toContain("e.key === 'Tab'");
     expect(src).toContain('acionadorAnterior?.focus({ preventScroll: true })');
-    // z resolvido: modal acima da paleta, sem empate 70x70
+    // z resolvido no padrão da casa: paleta (70) acima do modal (65),
+    // modal acima de backdrop (45) e lateral (50), sem empate.
     const css = readFileSync(new URL('../modal-ia.css', import.meta.url), 'utf8');
-    expect(css).toContain('z-index: 75');
+    expect(css).toContain('z-index: 65');
+    expect(css).not.toContain('z-index: 75');
   });
 
   it('B3: modal compõe a inert do shell no App', () => {
@@ -98,5 +100,17 @@ describe('ModalIA: wiring do envio e estrutura (contrato de fonte)', () => {
   it('M2: sair da aba Falar interrompe a escuta, não só fechar o modal', () => {
     expect(src).toContain("(!aberto || modo !== 'falar') && voz.ouvindo");
     expect(src).toContain('[aberto, modo]');
+  });
+
+  it('B3-final: atalhos da paleta suspensos enquanto o modal está aberto', () => {
+    const busca = readFileSync(new URL('./BuscaUniversal.tsx', import.meta.url), 'utf8');
+    expect(busca).toContain('atalhosSuspensos');
+    expect(busca).toContain('else if (!atalhosSuspensos) abrir();');
+    expect(busca).toContain('if (atalhosSuspensos) return;');
+    // fio completo: App passa modalIAAberto pelo Cabecalho
+    const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
+    expect(app).toContain('buscaSuspensa={modalIAAberto}');
+    const cab = readFileSync(new URL('./Cabecalho.tsx', import.meta.url), 'utf8');
+    expect(cab).toContain('atalhosSuspensos={buscaSuspensa}');
   });
 });

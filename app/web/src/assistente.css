@@ -638,6 +638,14 @@ main[data-rota='assistente'] {
   padding: 0.75rem 0.75rem 1.5rem;
 }
 
+/* Santuário COM palco de voz montado: a regra simples do santuário vinha
+   depois e empatava em especificidade com a do palco, derrubando o respiro
+   (remediação D1) — o palco cobria 10.6px do último cartão. A regra
+   combinada tem especificidade maior: 1.5rem de base + 7.75rem do palco. */
+.ia-estudio[data-modo='santuario'][data-palco-voz='true'] .ia-conversa {
+  padding-bottom: calc(9.25rem + env(safe-area-inset-bottom, 0px));
+}
+
 /* ---------- Sub-Estado A: Santuário sobre SuperficieMineralIA ---------- */
 .ia-santuario {
   width: 100%;

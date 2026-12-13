@@ -734,6 +734,7 @@ export function App() {
             aoAbrirRevisao={abrirRevisao}
             aoAbrirAgenda={() => abrirAgenda()}
             aoAbrirAssistente={abrirAssistente}
+            buscaSuspensa={modalIAAberto}
             tema={tema}
           />
 

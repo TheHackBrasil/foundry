@@ -18,6 +18,7 @@ interface Props {
   aoAbrirRevisao: () => void;
   aoAbrirAgenda: () => void;
   aoAbrirAssistente: (comando?: string) => void;
+  buscaSuspensa?: boolean;
   tema: Tema;
 }
 
@@ -34,6 +35,7 @@ export function Cabecalho({
   aoAbrirRevisao,
   aoAbrirAgenda,
   aoAbrirAssistente,
+  buscaSuspensa = false,
   tema,
 }: Props) {
   const hrefTorre = pedidoId ? `#/pedido/${encodeURIComponent(pedidoId)}` : '#/';
@@ -78,6 +80,7 @@ export function Cabecalho({
           rota={rota}
           aoAbrirAgenda={aoAbrirAgenda}
           aoPerguntarIA={aoAbrirAssistente}
+          atalhosSuspensos={buscaSuspensa}
         />
       </div>
 
