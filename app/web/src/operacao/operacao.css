@@ -1600,6 +1600,7 @@
   .op .op-dossie > details > summary {
     display: flex;
     align-items: center;
+    justify-content: flex-start;
     flex-wrap: wrap;
     gap: 0.375rem 0.625rem;
     padding-block: 0.25rem;
@@ -1664,7 +1665,7 @@
   .op .botao-sutil {
     min-height: var(--ctl-md);
   }
-  .op .op-aba,
+  .op .op-aba { min-height: var(--ctl-md); }
   .op details > summary { min-height: auto; }
   .op-check { min-height: auto; padding-block: 0; white-space: nowrap; }
   .op-canal { min-height: 2.125rem; padding: 0.1875rem 0.625rem; }
