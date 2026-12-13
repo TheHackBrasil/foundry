@@ -15,16 +15,15 @@ import {
   IconeAssistente,
   IconeChevron,
   IconeFechar,
-  IconeLua,
   IconeMais,
   IconeMandato,
   IconeMesa,
   IconePedidos,
-  IconeRevisao,
-  IconeSol,
 } from './components/icones.tsx';
 import { Marca } from './components/Marca.tsx';
 import { NavInferior, type AbaNavInferior } from './components/NavInferior.tsx';
+import { RailOperacaoMobile } from './components/RailOperacaoMobile.tsx';
+import { SeletorTemaRail } from './components/SeletorTemaRail.tsx';
 import { ModalIA } from './components/ModalIA.tsx';
 import { PainelPedido } from './components/PainelPedido.tsx';
 import { PedidoLista } from './components/PedidoLista.tsx';
@@ -699,43 +698,16 @@ export function App() {
               <span>Enviar documento</span>
             </button>
 
-            <div className="rail-mobile-ops">
-              <button
-                type="button"
-                className="rail-op-btn"
-                onClick={() => abrirRevisao()}
-                aria-label={
-                  torre.revisaoPendentes > 0
-                    ? `Fila de revisão, ${torre.revisaoPendentes} ${torre.revisaoPendentes === 1 ? 'pendente' : 'pendentes'}`
-                    : 'Fila de revisão'
-                }
-              >
-                <IconeRevisao />
-                <span>Fila de Revisão</span>
-                {torre.revisaoPendentes > 0 && (
-                  <span className="rail-op-cont num">{torre.revisaoPendentes}</span>
-                )}
-              </button>
-              <button type="button" className="rail-op-btn" onClick={() => abrirAgenda()}>
-                <IconeAgenda />
-                <span>Agenda de contatos</span>
-              </button>
-            </div>
+            <RailOperacaoMobile
+              revisaoPendentes={torre.revisaoPendentes}
+              aoAbrirRevisao={() => abrirRevisao()}
+              aoAbrirAgenda={() => abrirAgenda()}
+            />
 
             {/* Seletor de tema exclusivo do rail (spec 0037): saiu do topo
                 em todas as larguras — mobile e desktop trocam Claro/Escuro
                 aqui, no rodapé do monólito. */}
-            <div className="rail-tema" role="group" aria-label="Tema" data-tema-ativo={tema}>
-              <span className="rail-tema-pill" aria-hidden="true" />
-              <button type="button" aria-label="Usar tema claro" aria-pressed={tema === 'light'} onClick={() => trocarTema('light')}>
-                <IconeSol />
-                <span>Claro</span>
-              </button>
-              <button type="button" aria-label="Usar tema escuro" aria-pressed={tema === 'dark'} onClick={() => trocarTema('dark')}>
-                <IconeLua />
-                <span>Escuro</span>
-              </button>
-            </div>
+            <SeletorTemaRail tema={tema} aoTema={trocarTema} />
           </div>
         </aside>
 

@@ -22,6 +22,17 @@ interface Props {
 
 type ModoModal = 'digitar' | 'falar';
 
+// Contrato puro do envio (spec 0037): texto aparado vira comando do
+// assistente no pedido em contexto; vazio não envia coisa nenhuma.
+export function prepararEnvioModalIA(
+  texto: string,
+  pedidoId: string | null,
+): { comando: string; pedidoId?: string } | null {
+  const limpo = texto.trim();
+  if (!limpo) return null;
+  return { comando: limpo, ...(pedidoId ? { pedidoId } : {}) };
+}
+
 const CHIPS_SUGESTAO = [
   'Resumir a situação do pedido',
   'Quais são as pendências agora?',
@@ -83,10 +94,10 @@ export function ModalIA({ aberto, aoFechar, pedidos, pedidoId, aoAbrirAssistente
     : 'Todos os pedidos';
 
   const enviar = () => {
-    const limpo = texto.trim();
-    if (!limpo) return;
+    const pacote = prepararEnvioModalIA(texto, pedidoId);
+    if (!pacote) return;
     if (voz.ouvindo) voz.cancelar();
-    aoAbrirAssistente(limpo, pedidoId ?? undefined);
+    aoAbrirAssistente(pacote.comando, pacote.pedidoId);
     setTexto('');
     aoFechar();
   };
