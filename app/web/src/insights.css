@@ -154,6 +154,10 @@
   letter-spacing: -0.03em;
   color: var(--text);
 }
+.mesa-cab h1 {
+  font-size: clamp(1.25rem, 6.2vw, var(--fs-h1));
+  white-space: nowrap;
+}
 
 .mesa-acoes {
   display: flex;
@@ -173,9 +177,9 @@
 .mesa .botao.mesa-btn-primario {
   padding: 0 var(--sp-3);
 }
-.mesa-btn-extra,
-.mesa-link-acao,
-.mesa-atualizar-rotulo {
+.mesa .mesa-btn-extra,
+.mesa .mesa-link-acao,
+.mesa .mesa-atualizar-rotulo {
   display: none;
 }
 
@@ -1500,9 +1504,9 @@
   .pagina-tarefa-cab { flex-wrap: wrap; align-items: flex-end; gap: 0.875rem 1.5rem; padding-bottom: 1.125rem; }
   .mesa-acoes { flex-wrap: wrap; gap: 0.5rem; }
   .mesa .botao.mesa-btn-primario { padding: 0 0.9375rem; }
-  .mesa-btn-extra { display: inline; }
-  .mesa-link-acao { display: inline-flex; }
-  .mesa-atualizar-rotulo { display: inline; }
+  .mesa .mesa-btn-extra { display: inline; }
+  .mesa .mesa-link-acao { display: inline-flex; }
+  .mesa .mesa-atualizar-rotulo { display: inline; }
   .mesa-btn-discreto { width: auto; padding: 0 0.6875rem; border-radius: var(--r-sm); }
   .mesa-fila-estado {
     padding: 1.25rem 1.375rem;
@@ -1746,6 +1750,18 @@
 .demo-cab .meta { margin: 0.25rem 0 0; }
 
 @media (min-width: 45rem) {
+  .mesa-apoio-consolidado {
+    border: 1px solid var(--hairline);
+    border-radius: var(--r-lg);
+    background: color-mix(in srgb, var(--surface) 78%, var(--bg));
+  }
+  .mesa-apoio-consolidado > summary {
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: space-between;
+    padding: 0.625rem 1rem;
+  }
+  .mesa-apoio-consolidado .mesa-apoio-grade { padding: 0 1rem 1rem; }
   .mesa-ingestao {
     gap: 0.875rem 1.25rem;
     padding: var(--sp-4) 0 0;
