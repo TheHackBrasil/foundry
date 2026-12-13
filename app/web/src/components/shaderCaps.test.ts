@@ -100,6 +100,19 @@ describe('integração do shader na rota da IA (remediação D1/D2)', () => {
     expect(css).toContain(".ia-estudio[data-palco-voz='true'] .ia-conversa");
   });
 
+  it('dock desce ao respiro normal com o palco montado (D1 definitivo)', () => {
+    const css = readFileSync(new URL('../assistente.css', import.meta.url), 'utf8');
+    // O padding de 5.25rem existe para a pill em repouso; com o palco de
+    // voz montado a pill está recolhida e o vazio vira overlap do cartão.
+    const i = css.indexOf(".ia-estudio[data-palco-voz='true'] .ia-composer-dock");
+    expect(i).toBeGreaterThan(-1);
+    const bloco = css.slice(i, css.indexOf('}', i));
+    expect(bloco).toContain('padding-bottom: calc(0.875rem + env(safe-area-inset-bottom, 0px))');
+    // Especificidade da regra com atributo vence as irmãs de classe —
+    // contrato estrutural: o seletor carrega data-palco-voz no ancestral.
+    expect(css).toContain(".ia-estudio[data-palco-voz='true'] .ia-composer-dock {");
+  });
+
   it('respiro do palco vence também no modo santuário (D1 final)', () => {
     const css = readFileSync(new URL('../assistente.css', import.meta.url), 'utf8');
     // Regra combinada com especificidade maior que a do santuário simples

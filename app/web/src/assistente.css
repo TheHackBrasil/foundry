@@ -1855,6 +1855,15 @@ main[data-rota='assistente'] {
   }
 }
 
+/* Com o palco de voz montado a pill está recolhida — os 5.25rem de
+   respiro viram 84px de vazio sob o composer e o palco cobre a base do
+   último cartão mesmo sem scroll (remediação D1 definitiva). O dock desce
+   ao respiro normal: especificidade (0,3,0) vence as regras irmãs de
+   classe em qualquer largura, inclusive o shorthand de 48rem. */
+.ia-estudio[data-palco-voz='true'] .ia-composer-dock {
+  padding-bottom: calc(0.875rem + env(safe-area-inset-bottom, 0px));
+}
+
 .ia-composer-dock::before {
   content: '';
   position: absolute;
