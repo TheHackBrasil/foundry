@@ -258,8 +258,8 @@ function FilaTrabalhoSecao({
             {aguardando
               ? 'Lendo divergências, revisões e retornos ativos.'
               : fontesMesa.filaServidor.estado === 'erro' || (!usandoServidor && fontesApoio.some((f) => fontesMesa[f].estado === 'erro'))
-                ? 'O que aparece acima é só o que falhou; tente atualizar.'
-                : 'Nada esperando decisão ou ação. Quando uma divergência, revisão ou retorno vencido aparecer, entra aqui.'}
+                ? 'Parte das fontes falhou; tente atualizar.'
+                : 'Nada aguardando decisão ou ação.'}
           </p>
         </div>
       )}
@@ -518,51 +518,40 @@ export function EntradaInsights({
       <header className="mesa-cab">
         <div className="mesa-cab-texto">
           <h1 id="mesa-t">Fila de trabalho</h1>
-          <p className="meta">
-            Decisões e ações por prioridade — prazo vencido e aprovação humana primeiro.
-          </p>
         </div>
         <div className="mesa-acoes">
-          <button type="button" className="botao mesa-btn-primario" onClick={aoEnviarDocumento}>
+          <button type="button" className="botao mesa-btn-primario" onClick={aoEnviarDocumento} aria-label="Enviar documento">
             <IconeMais />
-            <span>Enviar documento</span>
+            <span>
+              Enviar<span className="mesa-btn-extra"> documento</span>
+            </span>
           </button>
           {/* RF3: a autorização por mandato é parte do percurso principal,
               não um recurso escondido — link direto no cabeçalho da mesa. */}
           <a className="botao-sutil mesa-link-acao" href="#/mandatos">
             Mandatos
           </a>
-          <button type="button" className="mesa-btn-discreto" disabled={recarregando} onClick={recarregarManual}>
-            {recarregando ? 'Atualizando…' : 'Atualizar'}
+          <button
+            type="button"
+            className="mesa-btn-discreto"
+            disabled={recarregando}
+            aria-label={recarregando ? 'Atualizando fila' : 'Atualizar fila'}
+            onClick={recarregarManual}
+          >
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+              <path
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M13 8a5 5 0 1 1-1.35-3.42M13 2.75v2.75h-2.75"
+              />
+            </svg>
+            <span className="mesa-atualizar-rotulo">{recarregando ? 'Atualizando…' : 'Atualizar'}</span>
           </button>
         </div>
       </header>
-
-      <section className="mesa-ingestao" aria-labelledby="mesa-ingestao-t">
-        <div className="mesa-ingestao-texto">
-          <h2 id="mesa-ingestao-t">Começar por um documento de exemplo</h2>
-          <p className="meta">Um clique ingere o arquivo real de demonstração e abre o pedido ou a revisão criada.</p>
-        </div>
-        <div className="mesa-ingestao-acoes" role="group" aria-label="Documentos de exemplo em um clique">
-          {EXEMPLOS_INGESTAO.map((ex) => (
-            <button
-              key={ex.arquivo}
-              type="button"
-              className="mesa-exemplo-btn"
-              disabled={exemploAtivo !== null}
-              onClick={() => void ingerirExemplo(ex.arquivo, ex.rotulo)}
-            >
-              <span>{exemploAtivo === ex.arquivo ? 'Processando…' : ex.rotulo}</span>
-              <small>{ex.detalhe}</small>
-            </button>
-          ))}
-        </div>
-        {ingestaoFeedback && (
-          <p className="mesa-ingestao-feedback" data-erro={ingestaoFeedback.tipo === 'erro' ? 'true' : undefined} role="status">
-            {ingestaoFeedback.texto}
-          </p>
-        )}
-      </section>
 
       {avisosVisiveis.map((aviso) => (
         <AvisoConfiguracao key={`${aviso.titulo}-${aviso.cta.href}`} aviso={aviso} />
@@ -675,6 +664,31 @@ export function EntradaInsights({
           )}
         </section>
       </div>
+
+      <section className="mesa-ingestao" aria-labelledby="mesa-ingestao-t">
+        <div className="mesa-ingestao-texto">
+          <h2 id="mesa-ingestao-t">Começar por um documento de exemplo</h2>
+        </div>
+        <div className="mesa-ingestao-acoes" role="group" aria-label="Documentos de exemplo em um clique">
+          {EXEMPLOS_INGESTAO.map((ex) => (
+            <button
+              key={ex.arquivo}
+              type="button"
+              className="mesa-exemplo-btn"
+              disabled={exemploAtivo !== null}
+              onClick={() => void ingerirExemplo(ex.arquivo, ex.rotulo)}
+            >
+              <span>{exemploAtivo === ex.arquivo ? 'Processando…' : ex.rotulo}</span>
+              <small className="mesa-exemplo-detalhe">{ex.detalhe}</small>
+            </button>
+          ))}
+        </div>
+        {ingestaoFeedback && (
+          <p className="mesa-ingestao-feedback" data-erro={ingestaoFeedback.tipo === 'erro' ? 'true' : undefined} role="status">
+            {ingestaoFeedback.texto}
+          </p>
+        )}
+      </section>
 
       {/* Apoio opcional fica recolhido: a ingestão em um clique é o caminho
           principal de exploração; guia real e demo não disputam a entrada. */}
