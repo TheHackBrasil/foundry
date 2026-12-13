@@ -1523,7 +1523,7 @@ export function PaginaAssistenteIA({
                         ? 'Finalizando transcrição…'
                         : voz.ouvindo
                           ? 'Ouvindo em português… fale seu comando'
-                          : 'Pergunte ou simule um cenário…'
+                          : 'Pergunte ou simule…'
                   }
                   disabled={algumTurnoStreaming}
                   aria-invalid={erroInput ? 'true' : undefined}

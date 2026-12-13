@@ -487,6 +487,8 @@
   padding: 0 0.5rem 0 0;
   border-color: transparent;
   background: transparent;
+  box-shadow: none;
+  text-decoration: none;
   color: var(--text2);
   font-weight: 600;
 }
@@ -1523,7 +1525,9 @@
 .op .op-cab-acoes > .botao-sutil {
   border-color: transparent;
   background: transparent;
+  box-shadow: none;
   padding-inline: 0.5rem;
+  color: var(--text2);
 }
 
 .op-abas {
@@ -1583,7 +1587,9 @@
   .op .op-cab-acoes > .botao-sutil {
     border-color: var(--border);
     background: var(--surface);
+    box-shadow: var(--bevel-luz), inset 0 0 0 1px var(--border);
     padding-inline: 0.75rem;
+    color: var(--text);
   }
 }
 
