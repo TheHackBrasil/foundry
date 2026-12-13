@@ -1,0 +1,317 @@
+/* Modal dedicado da IA (spec 0037): bottom sheet mobile-first na família
+   visual da paleta — mesmo véu frio, mesma laje flutuante. No desktop vira
+   cartão centralizado de largura contida. */
+
+.mia-veu {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0;
+  background: color-mix(in srgb, #091715 52%, transparent);
+  opacity: 0;
+  transition: opacity 150ms var(--ease-out);
+}
+.mia-veu[data-fase='aberto'] { opacity: 1; }
+.mia-veu[data-fase='saindo'] {
+  opacity: 0;
+  transition: opacity 100ms var(--ease-exit);
+}
+
+.mia {
+  display: grid;
+  gap: 0.75rem;
+  width: 100%;
+  max-width: 100%;
+  max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 2rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 1rem 1rem calc(1rem + env(safe-area-inset-bottom, 0px));
+  background: var(--surface);
+  border-radius: var(--r-lg) var(--r-lg) 0 0;
+  box-shadow: var(--shadow-float);
+  opacity: 0;
+  transform: translate3d(0, 18px, 0);
+}
+.mia[data-fase='aberto'] {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  transition:
+    opacity 160ms var(--ease-out),
+    transform 180ms var(--ease-enter);
+}
+.mia[data-fase='saindo'] {
+  opacity: 0;
+  transform: translate3d(0, 12px, 0);
+  transition:
+    opacity 100ms var(--ease-exit),
+    transform 100ms var(--ease-exit);
+}
+
+.mia-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-width: 0;
+}
+.mia-contexto {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4375rem;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0.3125rem 0.75rem;
+  border-radius: var(--r-pill);
+  background: var(--tint-soft);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--text2);
+  font-size: var(--fs-meta);
+  font-weight: 600;
+}
+.mia-contexto svg { width: 0.9375rem; height: 0.9375rem; flex: none; }
+.mia-contexto-rotulo {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mia-fechar {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  margin: -0.5rem -0.5rem -0.5rem 0;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text2);
+  cursor: pointer;
+}
+.mia-fechar svg { width: 1rem; height: 1rem; }
+
+/* Segmentado Digitar/Falar: mesmo vocabulário das pills segmentadas da
+   casa, com pill deslizante estática (dois estados discretos). */
+.mia-segmento {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.1875rem;
+  padding: 0.1875rem;
+  border-radius: var(--r-pill);
+  background: var(--bg);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.mia-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  padding: 0 1rem;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--text2);
+  font-family: var(--font-ui);
+  font-size: var(--fs-ui);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--dur-micro) ease, color var(--dur-micro) ease;
+}
+.mia-seg-btn[data-ativo='true'] {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--elev-ctrl);
+}
+.mia-seg-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.mia-corpo {
+  display: grid;
+  gap: 0.625rem;
+}
+
+.mia-texto {
+  width: 100%;
+  min-height: 4.5rem;
+  padding: 0.75rem 0.875rem;
+  border: 0;
+  border-radius: var(--r-md);
+  background: var(--bg);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 1rem;
+  line-height: 1.5;
+  resize: vertical;
+  caret-color: var(--primary);
+}
+.mia-texto::placeholder { color: var(--text2); opacity: 0.8; }
+.mia-texto:focus {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--border-strong), var(--bevel-luz);
+}
+.mia-texto-voz { min-height: 3.25rem; }
+
+.mia-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.375rem;
+  row-gap: 0.875rem;
+}
+.mia-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0 0.875rem;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--tint-soft);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--text2);
+  font-size: var(--fs-meta);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--dur-micro) ease, color var(--dur-micro) ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .mia-chip:hover {
+    background: var(--tint-hover);
+    color: var(--text);
+  }
+}
+
+.mia-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0 1.25rem;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--primary);
+  color: var(--on-primary);
+  font-size: var(--fs-ui);
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform var(--dur-tap) var(--ease-press), opacity var(--dur-micro) ease;
+}
+.mia-cta:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.mia-cta:not(:disabled):active { transform: scale(0.98); }
+
+/* Palco de voz: o shader reativo mora aqui (spec 0037, prancha 05 —
+   reserva medida de 342x156 em 390px; encolhe com a viewport). */
+.mia-voz-palco {
+  width: 100%;
+  max-width: 21.375rem;
+  margin-inline: auto;
+  aspect-ratio: 342 / 156;
+  border-radius: var(--r-md);
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px var(--border);
+  background: var(--bg);
+}
+.mia-voz-erro {
+  margin: 0;
+  color: var(--error);
+  font-size: var(--fs-meta);
+  line-height: 1.45;
+}
+
+.mia-voz-acoes {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.mia-voz-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4375rem;
+  min-height: 2.75rem;
+  padding: 0 1rem;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--tint-soft);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--text);
+  font-size: var(--fs-ui);
+  font-weight: 600;
+  cursor: pointer;
+}
+.mia-voz-btn svg { width: 1rem; height: 1rem; }
+.mia-voz-btn[data-ouvindo='true'] {
+  background: var(--error);
+  color: var(--on-primary, #fff);
+  box-shadow: none;
+}
+.mia-cta-voz {
+  flex: 1 1 auto;
+  width: auto;
+}
+
+.mia-rodape {
+  display: flex;
+  justify-content: center;
+  padding-top: 0.125rem;
+}
+.mia-link-direto {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0 0.5rem;
+  color: var(--text2);
+  font-size: var(--fs-meta);
+  font-weight: 600;
+  text-decoration: none;
+}
+.mia-link-direto:hover { color: var(--text); }
+
+/* Desktop: o bottom sheet vira cartão centralizado de largura contida —
+   mesma família da paleta de busca. */
+@media (min-width: 60rem) {
+  .mia-veu {
+    align-items: center;
+    padding: 1rem;
+  }
+  .mia {
+    max-width: 30rem;
+    border-radius: var(--r-lg);
+    padding: 1.25rem;
+  }
+  .mia-fechar { margin: -0.5rem; }
+}
+
+/* O canvas preenche o palco reservado */
+.vas {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+.vas-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.vas-fallback {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mia-veu,
+  .mia {
+    transition: none;
+  }
+}

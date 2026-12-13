@@ -1222,6 +1222,85 @@ s { text-decoration-thickness: 1px; }
   cursor: pointer;
 }
 .rail-op-btn svg { width: 1rem; height: 1rem; flex: none; }
+.rail-op-btn .rail-op-cont {
+  margin-left: auto;
+}
+.rail-op-cont {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.25rem;
+  min-height: 1.25rem;
+  padding: 0 0.375rem;
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--cord) 22%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cord) 42%, transparent);
+  color: var(--on-rail);
+  font-size: var(--fs-micro);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Seletor de tema exclusivo do rail (spec 0037): mesma anatomia da pill
+   dupla que vivia no topo, mas na matéria escura do monólito lateral. */
+.rail-tema {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 0.1875rem;
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--on-rail) 7%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-rail) 14%, transparent);
+  isolation: isolate;
+}
+.rail-tema-pill {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc(50% - 3px);
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--on-rail) 16%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-rail) 18%, transparent);
+  transform: translate3d(0%, 0, 0);
+  transition: transform 240ms var(--ease-out);
+  pointer-events: none;
+  z-index: 0;
+}
+.rail-tema[data-tema-ativo='dark'] .rail-tema-pill {
+  transform: translate3d(100%, 0, 0);
+}
+.rail-tema button {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  min-height: 2.75rem;
+  padding: 0 0.5rem;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--rail-soft);
+  font-size: var(--fs-meta);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 180ms ease;
+}
+.rail-tema button[aria-pressed='true'] {
+  color: var(--on-rail);
+}
+.rail-tema button svg { width: 0.9375rem; height: 0.9375rem; flex: none; }
+@media (hover: hover) and (pointer: fine) {
+  .rail-tema button[aria-pressed='false']:hover {
+    color: var(--on-rail);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rail-tema-pill { transition: none; }
+}
 
 /* ---------- main / palco de rota (mobile-first) ---------- */
 main {

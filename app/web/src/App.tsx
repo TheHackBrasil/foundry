@@ -15,12 +15,17 @@ import {
   IconeAssistente,
   IconeChevron,
   IconeFechar,
+  IconeLua,
   IconeMais,
   IconeMandato,
   IconeMesa,
   IconePedidos,
+  IconeRevisao,
+  IconeSol,
 } from './components/icones.tsx';
 import { Marca } from './components/Marca.tsx';
+import { NavInferior, type AbaNavInferior } from './components/NavInferior.tsx';
+import { ModalIA } from './components/ModalIA.tsx';
 import { PainelPedido } from './components/PainelPedido.tsx';
 import { PedidoLista } from './components/PedidoLista.tsx';
 import { IconeOperacao } from './operacao/icones.tsx';
@@ -149,6 +154,11 @@ export function App() {
   const [auditoriaAberto, setAuditoriaAberto] = useState(false);
   const [envioAberto, setEnvioAberto] = useState(false);
   const [comandoInicialIA, setComandoInicialIA] = useState<string | null>(null);
+  // Pill inferior mobile (spec 0037): modal de IA próprio + sinais de
+  // recolhimento na rota #/ia (composer focado ou escuta de voz ativa).
+  const [modalIAAberto, setModalIAAberto] = useState(false);
+  const [iaVozAtiva, setIaVozAtiva] = useState(false);
+  const [iaComposerFocado, setIaComposerFocado] = useState(false);
   const [focoPendenteTorre, setFocoPendenteTorre] = useState<AlvoFocoGenUI | null>(null);
   const [escritaDesabilitada, setEscritaDesabilitada] = useState(false);
   const [avisoLimite429, setAvisoLimite429] = useState<string | null>(null);
@@ -283,6 +293,29 @@ export function App() {
       acionadorAnterior?.focus({ preventScroll: true });
     };
   }, [envioAberto]);
+
+  // Recolhimento da pill na rota #/ia: foco dentro do composer (teclado
+  // virtual sobe e disputa a base da tela) ou escuta de voz ativa. O sinal
+  // de voz vem da página via evento de janela — a página é lazy e fica
+  // atrás de RotaSobDemanda, então evento DOM evita prop drilling frágil.
+  useEffect(() => {
+    const aoFocar = (e: FocusEvent) => {
+      const alvo = e.target as HTMLElement | null;
+      setIaComposerFocado(Boolean(alvo?.closest?.('.ia-composer-shell, .ia-composer-dock')));
+    };
+    const aoVoz = (e: Event) => {
+      const detalhe = (e as CustomEvent<{ ouvindo?: boolean }>).detail;
+      setIaVozAtiva(Boolean(detalhe?.ouvindo));
+    };
+    document.addEventListener('focusin', aoFocar);
+    document.addEventListener('focusout', aoFocar);
+    window.addEventListener('forseti:ia-voz', aoVoz);
+    return () => {
+      document.removeEventListener('focusin', aoFocar);
+      document.removeEventListener('focusout', aoFocar);
+      window.removeEventListener('forseti:ia-voz', aoVoz);
+    };
+  }, []);
 
   const selecionarAposEnvio = useCallback(
     (pedidoId: string) => {
@@ -446,6 +479,22 @@ export function App() {
 
   const drawerModalAberto =
     revisaoAberto || agendaEstado.aberto || auditoriaAberto || envioAberto;
+
+  // Aba ativa da pill inferior segue a tarefa resolvida do hash; rotas fora
+  // dos 4 destinos (mandatos, parceiros, laboratório, admin) não acendem
+  // nada — a pill segue neutra, como manda a regra do label só-ativo.
+  const abaNavInferior: AbaNavInferior =
+    tarefaAtual === 'visao'
+      ? 'inicio'
+      : tarefaAtual === 'casos'
+        ? 'casos'
+        : tarefaAtual === 'pedidos'
+          ? 'pedidos'
+          : tarefaAtual === 'assistente'
+            ? 'ia'
+            : null;
+  const navInferiorRecolhida =
+    tarefaAtual === 'assistente' && (iaVozAtiva || iaComposerFocado);
   const hrefTorre = '#/';
   const hrefIA = torre.selecionado ? `#/ia/${encodeURIComponent(torre.selecionado)}` : '#/ia';
 
@@ -651,9 +700,40 @@ export function App() {
             </button>
 
             <div className="rail-mobile-ops">
+              <button
+                type="button"
+                className="rail-op-btn"
+                onClick={() => abrirRevisao()}
+                aria-label={
+                  torre.revisaoPendentes > 0
+                    ? `Fila de revisão, ${torre.revisaoPendentes} ${torre.revisaoPendentes === 1 ? 'pendente' : 'pendentes'}`
+                    : 'Fila de revisão'
+                }
+              >
+                <IconeRevisao />
+                <span>Fila de Revisão</span>
+                {torre.revisaoPendentes > 0 && (
+                  <span className="rail-op-cont num">{torre.revisaoPendentes}</span>
+                )}
+              </button>
               <button type="button" className="rail-op-btn" onClick={() => abrirAgenda()}>
                 <IconeAgenda />
                 <span>Agenda de contatos</span>
+              </button>
+            </div>
+
+            {/* Seletor de tema exclusivo do rail (spec 0037): saiu do topo
+                em todas as larguras — mobile e desktop trocam Claro/Escuro
+                aqui, no rodapé do monólito. */}
+            <div className="rail-tema" role="group" aria-label="Tema" data-tema-ativo={tema}>
+              <span className="rail-tema-pill" aria-hidden="true" />
+              <button type="button" aria-label="Usar tema claro" aria-pressed={tema === 'light'} onClick={() => trocarTema('light')}>
+                <IconeSol />
+                <span>Claro</span>
+              </button>
+              <button type="button" aria-label="Usar tema escuro" aria-pressed={tema === 'dark'} onClick={() => trocarTema('dark')}>
+                <IconeLua />
+                <span>Escuro</span>
               </button>
             </div>
           </div>
@@ -673,11 +753,7 @@ export function App() {
             aoAbrirRevisao={abrirRevisao}
             aoAbrirAgenda={() => abrirAgenda()}
             aoAbrirAssistente={abrirAssistente}
-            aoAbrirMenuMobile={() => setMenuMobileAberto((a) => !a)}
-            menuMobileAberto={menuMobileAberto}
-            menuBtnRef={menuBtnRef}
             tema={tema}
-            aoTema={trocarTema}
           />
 
           <AvisoEstadoDemo
@@ -775,8 +851,26 @@ export function App() {
               )}
             </div>
           </main>
+
+          <NavInferior
+            abaAtiva={abaNavInferior}
+            revisaoPendentes={torre.revisaoPendentes}
+            aoAbrirMenu={() => setMenuMobileAberto((a) => !a)}
+            aoAbrirModalIA={() => setModalIAAberto(true)}
+            recolhida={navInferiorRecolhida}
+            menuAberto={menuMobileAberto}
+            menuBtnRef={menuBtnRef}
+          />
         </div>
       </div>
+
+      <ModalIA
+        aberto={modalIAAberto}
+        aoFechar={() => setModalIAAberto(false)}
+        pedidos={listaPedidos}
+        pedidoId={torre.selecionado}
+        aoAbrirAssistente={abrirAssistente}
+      />
 
       {presencaEnvio.montado && (
         <div

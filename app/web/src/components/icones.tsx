@@ -213,6 +213,17 @@ export function IconeAssistente() {
   );
 }
 
+// Prisma Mineral (proposta v2, prancha 02, variante 1): octaedro simetrico
+// com faceta de refracao interna — a cara da IA na pill inferior, neutra.
+export function IconePrismaIA() {
+  return (
+    <svg {...base}>
+      <path {...traco} d="M8 2.25 12.5 8 8 13.75 3.5 8Z" />
+      <path {...traco} d="M3.5 8h9M8 2.25 9.9 8 8 13.75" />
+    </svg>
+  );
+}
+
 export function IconeSol() {
   return (
     <svg {...micro}>

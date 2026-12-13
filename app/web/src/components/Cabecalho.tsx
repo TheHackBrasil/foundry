@@ -1,4 +1,3 @@
-import type { RefObject } from 'react';
 import type { Contato } from '../../../shared/model.ts';
 import type { PedidoResumo } from '../api.ts';
 import type { Tema } from '../tema.ts';
@@ -6,12 +5,7 @@ import type { RotaTorre } from '../useTorre.ts';
 import { BuscaUniversal } from './BuscaUniversal.tsx';
 import {
   IconeAgenda,
-  IconeAssistente,
-  IconeLua,
-  IconeMenu,
   IconeRevisao,
-  IconeSol,
-  IconeTorre,
 } from './icones.tsx';
 import { Marca } from './Marca.tsx';
 
@@ -24,13 +18,13 @@ interface Props {
   aoAbrirRevisao: () => void;
   aoAbrirAgenda: () => void;
   aoAbrirAssistente: (comando?: string) => void;
-  aoAbrirMenuMobile: () => void;
-  menuMobileAberto: boolean;
-  menuBtnRef?: RefObject<HTMLButtonElement | null>;
   tema: Tema;
-  aoTema: (tema: Tema) => void;
 }
 
+// Barra superior (spec 0037): no mobile ficou só a marca e a busca — menu,
+// revisão e atalho de rota migraram para a pill inferior e o drawer; no
+// desktop os controles clássicos seguem, exceto o tema, que agora vive
+// exclusivamente no rodapé do rail lateral.
 export function Cabecalho({
   rota,
   pedidoId,
@@ -40,38 +34,13 @@ export function Cabecalho({
   aoAbrirRevisao,
   aoAbrirAgenda,
   aoAbrirAssistente,
-  aoAbrirMenuMobile,
-  menuMobileAberto,
-  menuBtnRef,
   tema,
-  aoTema,
 }: Props) {
-  const hrefAlterno =
-    rota === 'torre'
-      ? pedidoId
-        ? `#/ia/${encodeURIComponent(pedidoId)}`
-        : '#/ia'
-      : pedidoId
-        ? `#/pedido/${encodeURIComponent(pedidoId)}`
-        : '#/';
-
   const hrefTorre = pedidoId ? `#/pedido/${encodeURIComponent(pedidoId)}` : '#/';
 
   return (
     <header className="topo">
       <div className="topo-esq">
-        <button
-          ref={menuBtnRef}
-          type="button"
-          className="topo-menu-btn topo-so-mobile"
-          aria-label="Abrir navegação e pedidos"
-          aria-expanded={menuMobileAberto}
-          aria-controls="painel-lateral"
-          onClick={aoAbrirMenuMobile}
-        >
-          <IconeMenu />
-        </button>
-
         <a href={hrefTorre} className="topo-marca-mobile topo-so-mobile" aria-label="Forseti · Visão geral">
           <Marca tema={tema} />
           <span className="topo-nome-mobile">Forseti</span>
@@ -112,50 +81,9 @@ export function Cabecalho({
         />
       </div>
 
-      <div className="topo-acoes">
-        <button
-          type="button"
-          className="topo-btn topo-so-mobile topo-btn-compacto"
-          onClick={aoAbrirRevisao}
-          aria-label={
-            revisaoPendentes > 0
-              ? `Fila de revisão, ${revisaoPendentes} ${revisaoPendentes === 1 ? 'pendente' : 'pendentes'}`
-              : 'Fila de revisão'
-          }
-        >
-          <IconeRevisao />
-          {revisaoPendentes > 0 && <span className="topo-cont num">{revisaoPendentes}</span>}
-        </button>
-
-        <a
-          href={hrefAlterno}
-          className="topo-btn topo-so-mobile topo-atalho-rota"
-          aria-label={rota === 'torre' ? 'Abrir Assistente IA' : 'Voltar para Torre'}
-        >
-          {rota === 'torre' ? (
-            <>
-              <IconeAssistente />
-              <span>IA</span>
-            </>
-          ) : (
-            <>
-              <IconeTorre />
-              <span>Torre</span>
-            </>
-          )}
-        </a>
-
-        <div className="tema" role="group" aria-label="Tema" data-tema-ativo={tema}>
-          <span className="tema-pill" aria-hidden="true" />
-          <button type="button" aria-label="Usar tema claro" aria-pressed={tema === 'light'} onClick={() => aoTema('light')}>
-            <IconeSol />
-            <span>Claro</span>
-          </button>
-          <button type="button" aria-label="Usar tema escuro" aria-pressed={tema === 'dark'} onClick={() => aoTema('dark')}>
-            <IconeLua />
-            <span>Escuro</span>
-          </button>
-        </div>
+      <div className="topo-acoes topo-so-desktop">
+        {/* Espaço reservado: os controles desktop futuros entram aqui; o
+            seletor de tema não volta — vive no rodapé do rail (spec 0037). */}
       </div>
     </header>
   );
