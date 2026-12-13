@@ -1037,6 +1037,11 @@ const OPS_BASE_CSS = `@layer forseti-ops {
     flex-wrap: wrap;
     gap: 0.3125rem;
   }
+  /* Toque: o row-gap cobre a hit-area estendida pela margem negativa dos chips. */
+  @media (pointer: coarse) {
+    .sim-vivo-atalhos,
+    .palco-followups { row-gap: 0.875rem; }
+  }
   .sim-vivo-rodape {
     display: flex;
     align-items: center;

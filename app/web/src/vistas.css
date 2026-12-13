@@ -216,6 +216,10 @@
 /* vistas salvas em linhas de menu: o chip de aplicar cresce, pin e excluir
    ficam à direita; ações da seção ocupam a largura e leem como itens. */
 .vistas-menu-lista { display: flex; flex-direction: column; gap: 0.25rem; }
+
+@media (pointer: coarse) {
+  .vistas-menu-lista { gap: 0.875rem; }
+}
 .vistas-menu-lista .torre-vista-salva { display: flex; align-items: center; gap: 0.25rem; }
 .vistas-menu-lista .torre-vista-salva > .chip {
   flex: 1;

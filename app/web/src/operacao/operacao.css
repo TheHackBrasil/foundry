@@ -178,7 +178,7 @@
   margin: 0.5rem 0 0.75rem;
   background: var(--hairline);
   border: 1px solid var(--hairline);
-  border-radius: var(--r-md);
+  border-radius: var(--r-inner);
   overflow: hidden;
 }
 
@@ -1553,7 +1553,7 @@
   .op-dupla > div {
     background: color-mix(in srgb, var(--change-bg) 34%, var(--bg));
     border: 1px solid color-mix(in srgb, var(--change) 24%, var(--hairline));
-    border-radius: var(--r-md);
+    border-radius: var(--r-inner);
     padding: 0.75rem 0.875rem;
   }
   .op-dupla > div + div {

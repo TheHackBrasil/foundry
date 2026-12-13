@@ -2817,6 +2817,10 @@ main[data-rota='assistente'] {
   gap: 0.5rem;
 }
 
+@media (pointer: coarse) {
+  .ia-turno-followup-mandato { row-gap: 0.875rem; }
+}
+
 .ia-mandato-card {
   position: relative;
   display: grid;

@@ -1662,6 +1662,10 @@
   gap: var(--sp-2);
 }
 
+@media (pointer: coarse) {
+  .mesa-ingestao-acoes { row-gap: 0.875rem; }
+}
+
 .mesa-exemplo-btn {
   position: relative;
   isolation: isolate;
@@ -1755,7 +1759,10 @@
     border-radius: var(--r-lg);
     background: color-mix(in srgb, var(--surface) 78%, var(--bg));
   }
-  .mesa-apoio-consolidado > summary {
+    /* Cartao dentro de cartao: o raio filho acompanha o concêntrico do pai. */
+  .mesa-apoio-consolidado .primeiro-uso,
+  .mesa-apoio-consolidado .demo-interativa { border-radius: var(--r-inner); }
+.mesa-apoio-consolidado > summary {
     flex-direction: row;
     align-items: baseline;
     justify-content: space-between;

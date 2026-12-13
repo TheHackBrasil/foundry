@@ -3828,6 +3828,16 @@ main[data-rota='assistente'] {
   padding: 0;
 }
 .voz-ativo, .voz-ativo-parar { min-height: 2.75rem; height: auto; }
+
+/* Em telas de toque, o row-gap destes contêineres precisa cobrir a hit-area
+   de 44px que os controles estendem além da pílula visual via margem negativa:
+   sem isso, linhas quebradas de chips/origens se sobrepõem ao toque. */
+@media (pointer: coarse) {
+  .origens-lista { row-gap: 1rem; }
+  .mx-trilhos,
+  .selo-cadeia-info,
+  .selo-cadeia-acoes { row-gap: 0.875rem; }
+}
 .tarefas-grupo-cab,
 .tarefas-grupo-titulo > button { min-height: 2.75rem; }
 .pilula-warn, .pilula-ok, .pilula-info, .pilula-mudou, .pilula-erro {
