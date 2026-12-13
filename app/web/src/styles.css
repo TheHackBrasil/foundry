@@ -432,7 +432,10 @@ s { text-decoration-thickness: 1px; }
   display: flex;
   flex: none;
   align-items: center;
-  justify-content: center;
+  /* Mobile (spec 0037): o gatilho mínimo de busca senta junto à marca, na
+     zona esquerda — o centro vazio é desperdício de polegar. A partir de
+     35rem a barra vira flex de três colunas e recentraliza sozinha. */
+  justify-content: flex-start;
   min-width: 0;
 }
 
@@ -3865,6 +3868,7 @@ main[data-rota='assistente'] {
   .topo { display: flex; justify-content: space-between; gap: 0.5rem 0.875rem; }
   .topo-esq, .topo-acoes { flex: 1 1 0; }
   .topo-acoes { gap: 0.5rem; }
+  .topo-centro { justify-content: center; }
 }
 
 /* >= 640px (40rem): tabelas, matriz e simulador voltam a leitura tabular horizontal. */
