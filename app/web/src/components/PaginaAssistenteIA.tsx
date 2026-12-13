@@ -1118,11 +1118,12 @@ export function PaginaAssistenteIA({
             {temConversa && (
               <button
                 type="button"
-                className="ia-btn-topo"
+                className="ia-btn-topo ia-btn-nova"
+                aria-label="Nova conversa"
                 onClick={iniciarNovaConversa}
               >
                 <IconeMais />
-                <span>Nova conversa</span>
+                <span className="ia-btn-topo-rotulo">Nova conversa</span>
               </button>
             )}
 
@@ -1522,7 +1523,7 @@ export function PaginaAssistenteIA({
                         ? 'Finalizando transcrição…'
                         : voz.ouvindo
                           ? 'Ouvindo em português… fale seu comando'
-                          : 'Pergunte sobre divergências, simule outra data ou acione um setor…'
+                          : 'Pergunte ou simule um cenário…'
                   }
                   disabled={algumTurnoStreaming}
                   aria-invalid={erroInput ? 'true' : undefined}
