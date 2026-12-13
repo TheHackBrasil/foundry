@@ -1829,6 +1829,15 @@ main[data-rota='assistente'] {
   isolation: isolate;
 }
 
+/* Pill inferior mobile (spec 0037): em repouso ela flutua sobre a base da
+   viewport; o respiro extra mantém o composer inteiro acima dela. Quando a
+   pill recolhe (foco/escuta) o teclado já ocupa essa faixa. */
+@media (max-width: 59.99rem) {
+  .ia-composer-dock {
+    padding-bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
+  }
+}
+
 .ia-composer-dock::before {
   content: '';
   position: absolute;

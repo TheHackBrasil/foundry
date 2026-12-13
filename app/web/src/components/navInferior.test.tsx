@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { NavInferior } from './NavInferior.tsx';
 
 const base = {
+  abaAtiva: null,
   revisaoPendentes: 0,
   aoAbrirMenu: () => {},
   aoAbrirModalIA: () => {},

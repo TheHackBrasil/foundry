@@ -519,109 +519,25 @@ s { text-decoration-thickness: 1px; }
   color: var(--change);
 }
 
-.topo-menu-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 2.75rem;
-  height: 2.75rem;
-  margin-inline-start: -0.375rem;
-  border: 0;
-  border-radius: var(--r-sm);
-  background: transparent;
-  color: var(--text);
-  cursor: pointer;
-}
-.topo-menu-btn svg { width: 1.125rem; height: 1.125rem; }
-
 .topo-marca-mobile {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  width: 2.75rem;
+  justify-content: flex-start;
   min-height: 2.75rem;
-  gap: 0;
+  gap: 0.4375rem;
+  padding-inline-end: 0.25rem;
   text-decoration: none;
   color: var(--text);
 }
 .topo-marca-mobile img { height: 1.375rem; width: auto; flex: none; }
 .topo-nome-mobile {
-  display: none;
+  display: inline;
   font: 600 var(--fs-ui)/1 var(--font-title);
   letter-spacing: 0.04em;
 }
 
 .topo-so-mobile { display: inline-flex; }
 .topo-so-desktop { display: none; }
-.topo-btn-compacto { min-width: 2.75rem; min-height: 2.75rem; padding: 0 0.5rem; }
-/* Em 320-479px o atalho de IA sai da barra superior para evitar colisao; segue no topo do menu lateral. */
-.topo-atalho-rota {
-  display: none;
-  min-width: 2.75rem;
-  min-height: 2.75rem;
-  padding: 0 0.75rem;
-  background: var(--tint-soft);
-  box-shadow: inset 0 0 0 1px var(--border);
-}
-
-/* Interruptor de tema (mobile-first: 1 botao alternador 44x44 abaixo de 30rem; pilula dupla a partir de 30rem). */
-.tema {
-  position: relative;
-  display: inline-grid;
-  grid-template-columns: 1fr;
-  padding: 0;
-  background: var(--bg);
-  box-shadow: inset 0 0 0 1px var(--border);
-  border-radius: var(--r-pill);
-  isolation: isolate;
-}
-.tema-pill {
-  display: none;
-  position: absolute;
-  top: 3px;
-  bottom: 3px;
-  left: 3px;
-  width: calc(50% - 3px);
-  border-radius: var(--r-pill);
-  background: var(--primary);
-  box-shadow: 0 1px 3px rgba(9, 23, 21, 0.22);
-  transform: translate3d(0%, 0, 0);
-  transition: transform 240ms var(--ease-out);
-  pointer-events: none;
-  z-index: 0;
-}
-.tema[data-tema-ativo='dark'] .tema-pill {
-  transform: translate3d(100%, 0, 0);
-}
-.tema button {
-  position: relative;
-  z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.3125rem;
-  min-width: 2.75rem;
-  min-height: 2.75rem;
-  padding: 0 0.5rem;
-  background: transparent;
-  color: var(--text);
-  border: 0;
-  border-radius: var(--r-pill);
-  font-size: var(--fs-meta);
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: color 180ms ease;
-}
-.tema button span { display: none; }
-.tema button[aria-pressed='true'] { display: none; }
-.tema button svg { width: 1rem; height: 1rem; flex: none; }
-@media (hover: hover) and (pointer: fine) {
-  .tema button[aria-pressed='false']:hover {
-    color: var(--text);
-  }
-}
-
 /* ---------- monólito lateral (mobile-first: gaveta deslizante -> sticky em >= 60rem) ---------- */
 .lateral-backdrop {
   display: block;
@@ -3937,18 +3853,11 @@ main[data-rota='assistente'] {
   .mx-b .cel:nth-child(even) { border-inline-end: 1px solid var(--hairline); }
 }
 
-/* >= 480px (30rem): barra superior ganha nome da marca, atalho de rota e toggle de tema duplo. */
+/* >= 480px (30rem): barra superior ganha respiro lateral maior. */
 @media (min-width: 30rem) {
   .topo { padding-inline: 0.875rem; column-gap: 0.5rem; }
   .topo-esq { gap: 0.5rem; }
   .topo-acoes { gap: 0.375rem; }
-  .topo-marca-mobile { width: auto; justify-content: flex-start; gap: 0.4375rem; }
-  .topo-nome-mobile { display: inline; }
-  .topo-atalho-rota { display: inline-flex; }
-  .tema { grid-template-columns: 1fr 1fr; padding: 3px; }
-  .tema-pill { display: block; }
-  .tema button { color: var(--text2); padding: 0 0.625rem; }
-  .tema button[aria-pressed='true'] { display: inline-flex; color: var(--on-primary); }
 }
 
 /* >= 560px (35rem): barra superior assume tres colunas elasticas com busca central. */
@@ -4003,8 +3912,6 @@ main[data-rota='assistente'] {
   .versoes li { grid-template-columns: 0.5rem 6.5rem 1fr; gap: 0.75rem; }
   .versoes li > span:last-child { grid-column: auto; }
 
-  .tema button span { display: inline; }
-  .tema button svg { width: 0.875rem; height: 0.875rem; }
 }
 
 /* >= 760px (47.5rem): mapa causal volta a 3 colunas com corredor SVG. */
@@ -4124,7 +4031,6 @@ main[data-rota='assistente'] {
   .botao-fechar { width: 2.25rem; height: 2.25rem; }
   .btn-copiar { min-height: var(--ctl-sm); min-width: var(--ctl-sm); margin-block: 0; padding: 0 0.25rem; }
   .cmd-input { min-height: 2.5rem; font-size: var(--fs-ui); }
-  .topo .tema button { min-height: var(--ctl-sm); min-width: auto; padding: 0 0.6875rem; }
   .tarefas-grupo-cab,
   .tarefas-grupo-titulo > button { min-height: auto; }
 }
@@ -4175,7 +4081,6 @@ main[data-rota='assistente'] {
   .abas-indicador,
   .rail-nav-indicador,
   .rail-filtro-thumb,
-  .tema-pill,
   .domino-regra-ancorada,
   .versoes-sumario-titulo::before,
   .envio-detalhes-sumario::before,
@@ -4261,7 +4166,6 @@ main[data-rota='assistente'] {
   .cmd-btn-voz,
   .voz-ativo-parar,
   .cmd-btn-enviar,
-  .tema button,
   .aba,
   .aba-n,
   .lista-itens a,
@@ -4327,7 +4231,6 @@ main[data-rota='assistente'] {
   .origem-btn,
   .domino-regra-pill,
   .chip,
-  .tema,
   .rail-filtro button,
   .envio-kit-btn,
   .envio-exemplos a {
