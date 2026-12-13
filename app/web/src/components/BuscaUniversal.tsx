@@ -228,6 +228,7 @@ export function BuscaUniversal({
   const listaId = `${baseId}-lista`;
   const gatilhoRef = useRef<HTMLButtonElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const veuRef = useRef<HTMLDivElement>(null);
   const listaRef = useRef<HTMLDivElement>(null);
   const focoAnteriorRef = useRef<HTMLElement | null>(null);
 
@@ -243,6 +244,28 @@ export function BuscaUniversal({
     const timer = window.setTimeout(() => setConsultaAtiva(consulta), DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
   }, [consulta]);
+
+  // Bottom sheet mobile (spec 0037): o teclado virtual cobre overlays
+  // fixed no viewport de layout; o visualViewport denuncia a altura real
+  // e a folha sobe junto, mantendo input e primeiro resultado visíveis.
+  useEffect(() => {
+    if (!aberto) return;
+    const vv = window.visualViewport;
+    const veu = veuRef.current;
+    if (!vv || !veu) return;
+    const aplicar = () => {
+      const coberto = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+      veu.style.setProperty('--vv-offset', `${Math.round(coberto)}px`);
+    };
+    aplicar();
+    vv.addEventListener('resize', aplicar);
+    vv.addEventListener('scroll', aplicar);
+    return () => {
+      vv.removeEventListener('resize', aplicar);
+      vv.removeEventListener('scroll', aplicar);
+      veu.style.removeProperty('--vv-offset');
+    };
+  }, [aberto, presenca.montado]);
 
   // Inventario navegavel: mesmos itens do indice lateral — pedidos e
   // parceiros direto dos dados carregados, documentos das projecoes ja em
@@ -506,6 +529,7 @@ export function BuscaUniversal({
 
   const paleta = presenca.montado ? (
     <div
+      ref={veuRef}
       className="paleta-veu"
       data-fase={presenca.fase}
       onPointerDown={(e) => {

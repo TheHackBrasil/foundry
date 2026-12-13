@@ -116,13 +116,15 @@
   inset: 0;
   z-index: 70;
   display: flex;
-  align-items: flex-start;
+  align-items: flex-end;
   justify-content: center;
+  /* Bottom sheet mobile (spec 0037): a folha desce para a zona do polegar
+     e sobe junto do teclado virtual via --vv-offset (BuscaUniversal). */
   padding:
-    max(3.5rem, calc(env(safe-area-inset-top, 0px) + 0.75rem))
-    max(0.75rem, env(safe-area-inset-right, 0px))
-    max(0.75rem, env(safe-area-inset-bottom, 0px))
-    max(0.75rem, env(safe-area-inset-left, 0px));
+    2.5rem
+    max(0.5rem, env(safe-area-inset-right, 0px))
+    calc(max(0.5rem, env(safe-area-inset-bottom, 0px)) + var(--vv-offset, 0px))
+    max(0.5rem, env(safe-area-inset-left, 0px));
   background: color-mix(in srgb, #091715 52%, transparent);
   opacity: 0;
   transition: opacity 150ms var(--ease-out);
@@ -134,30 +136,30 @@
 }
 
 .paleta {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  display: flex;
+  flex-direction: column;
   width: min(42rem, 100%);
-  max-height: calc(100dvh - 4.5rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  max-height: calc(100dvh - 3rem - env(safe-area-inset-top, 0px) - var(--vv-offset, 0px));
   background: var(--surface);
-  border-radius: var(--r-lg);
+  border-radius: var(--r-lg) var(--r-lg) 0 0;
   /* shadow-float ja carrega o anel de 1px da casa — declarar border aqui
      seria elevacao em dobro (mesmo padrao do .modal-envio). */
   box-shadow: var(--shadow-float);
   overflow: hidden;
   overscroll-behavior: contain;
   opacity: 0;
-  transform: translate3d(0, -10px, 0) scale(0.98);
+  transform: translate3d(0, 14px, 0);
 }
 .paleta[data-fase='aberto'] {
   opacity: 1;
-  transform: translate3d(0, 0, 0) scale(1);
+  transform: translate3d(0, 0, 0);
   transition:
     opacity 160ms var(--ease-out),
     transform 160ms var(--ease-enter);
 }
 .paleta[data-fase='saindo'] {
   opacity: 0;
-  transform: translate3d(0, -6px, 0) scale(0.985);
+  transform: translate3d(0, 10px, 0);
   transition:
     opacity 100ms var(--ease-exit),
     transform 100ms var(--ease-exit);
@@ -170,7 +172,8 @@
   align-items: center;
   gap: 0.75rem;
   padding: 0.5rem 1rem;
-  border-bottom: 1px solid var(--hairline);
+  order: 2;
+  border-top: 1px solid var(--hairline);
 }
 .paleta-entrada > svg {
   flex: none;
@@ -232,6 +235,9 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   min-height: 0;
+  order: 1;
+  flex: 1 1 auto;
+  overflow: hidden;
 }
 .paleta-lista {
   min-height: 0;
@@ -363,6 +369,7 @@
   display: flex;
   align-items: center;
   gap: 1rem;
+  order: 3;
   padding: 0.5rem 1rem;
   border-top: 1px solid var(--hairline);
   color: var(--text2);
@@ -405,11 +412,8 @@
   }
   .busca-gatilho > svg { width: 0.875rem; height: 0.875rem; }
   .busca-gatilho-texto { display: block; }
-  .paleta-veu {
-    padding: min(10vh, 5rem) 1rem 1rem;
-  }
   .paleta {
-    max-height: min(30rem, calc(100dvh - 6rem));
+    max-height: min(32rem, calc(100dvh - 4rem - var(--vv-offset, 0px)));
   }
   .paleta-dica,
   .paleta-esc { display: inline-flex; }
@@ -424,9 +428,21 @@
   .busca-gatilho > svg { width: 0.8125rem; height: 0.8125rem; }
   .busca-atalhos { display: inline-flex; }
   .paleta-veu {
+    align-items: flex-start;
     padding: min(16vh, 9rem) 1rem 1rem;
   }
-  .paleta-entrada { padding: 0.8125rem 1rem; }
+  .paleta {
+    border-radius: var(--r-lg);
+    max-height: calc(100dvh - 4.5rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  }
+  /* No desktop o input volta ao topo: ordem visual clássica de palette. */
+  .paleta-entrada {
+    order: 0;
+    padding: 0.8125rem 1rem;
+    border-top: 0;
+    border-bottom: 1px solid var(--hairline);
+  }
+  .paleta-corpo { order: 1; }
 }
 
 @media (min-width: 60rem) and (pointer: fine) {
