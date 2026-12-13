@@ -4,10 +4,20 @@
    60fps estritamente em compositor (transform / opacity / clip-path / stroke-dashoffset). */
 
 :root {
+  --sp-1: 0.25rem;
+  --sp-2: 0.5rem;
+  --sp-3: 0.75rem;
+  --sp-4: 1rem;
+  --sp-6: 1.5rem;
+  --sp-8: 2rem;
+
   --r-sm: 10px;
   --r-md: 14px;
   --r-lg: 18px;
   --r-pill: 999px;
+  --r-outer: var(--r-lg);
+  --pad-outer: var(--sp-4);
+  --r-inner: max(4px, calc(var(--r-outer) - var(--pad-outer)));
   --topo-h: 54px;
   --rail-w: 236px;
 
@@ -1215,7 +1225,7 @@ s { text-decoration-thickness: 1px; }
 
 /* ---------- main / palco de rota (mobile-first) ---------- */
 main {
-  padding: 1rem 1rem calc(4.75rem + env(safe-area-inset-bottom, 0px));
+  padding: 0.75rem 0.75rem calc(4.75rem + env(safe-area-inset-bottom, 0px));
   display: block;
   min-width: 0;
   /* S9: teto confortável de 1536px na coluna; o excedente do viewport vira
@@ -3644,23 +3654,107 @@ main[data-rota='assistente'] {
 .versoes li > span:last-child { grid-column: 2; }
 .cols { grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
 
-/* Alvos de toque >= 44px na base mobile (e preservados em ponteiro grosso). */
+/* Raio concêntrico e remoção de bordas/raios duplicados em sub-blocos */
+.drawer-panel .drawer-card {
+  border-radius: var(--r-lg);
+  padding: var(--sp-3);
+}
+.drawer-card .drawer-hash {
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  padding: var(--sp-1) 0;
+}
+.drawer-card .drawer-input,
+.drawer-card .drawer-select,
+.drawer-card .drawer-pre {
+  border-radius: max(4px, calc(var(--r-lg) - var(--sp-3)));
+}
+.sim-vivo-grade .sim-vivo-campo {
+  padding: var(--sp-2) 0;
+  border: 0;
+  border-top: 1px solid var(--hairline);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.sim-vivo-grade .sim-vivo-campo:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.sim-vivo-grade .sim-vivo-input {
+  border-radius: var(--r-inner);
+}
+
+/* Alvos de toque >= 44px na base mobile: controles terciários mantêm hit-area
+   de 44px no getBoundingClientRect sem inflar a pílula ou a linha visual. */
 .botao,
 .botao-sutil,
-.chip,
 .aba,
 .cmd-btn-voz,
 .cmd-btn-enviar,
-.selo-btn,
-.mx-trilho-btn,
-.origem-btn,
 .envio-exemplos a,
 .envio-detalhes-sumario {
   min-height: 2.75rem;
 }
+.chip,
+.selo-btn,
+.mx-trilho-btn {
+  position: relative;
+  isolation: isolate;
+  min-height: 2.75rem;
+  padding-block: 0.4375rem;
+  margin-block: -0.4375rem;
+  background: transparent;
+  box-shadow: none;
+}
 .chip { min-width: 2.75rem; }
+.chip::after,
+.selo-btn::after,
+.mx-trilho-btn::after {
+  content: '';
+  position: absolute;
+  inset: 0.4375rem 0;
+  border-radius: inherit;
+  z-index: -1;
+  pointer-events: none;
+  transition: background-color var(--dur-micro) ease, box-shadow var(--dur-micro) ease;
+}
+.chip::after {
+  background: var(--tint-soft);
+  box-shadow: inset 0 0 0 1px var(--control-border);
+}
+.chip[data-ativa='true']::after {
+  background: var(--tint-hover);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.selo-btn::after {
+  background: var(--surface);
+  box-shadow: var(--bevel-luz), inset 0 0 0 1px var(--border);
+}
+.selo-btn-destaque::after {
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.mx-trilho-btn::after {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--control-border);
+}
+.mx-trilho-btn[aria-pressed='true']::after {
+  background: var(--tint-hover);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.origem-btn {
+  min-height: 2.75rem;
+  padding-block: 0.5rem;
+  margin-block: -0.5rem;
+}
 .botao-fechar { width: 2.75rem; height: 2.75rem; }
-.btn-copiar { min-height: 2.75rem; min-width: 2.75rem; }
+.btn-copiar {
+  min-height: 2.75rem;
+  min-width: 2.75rem;
+  margin-block: -0.5rem;
+  padding: 0;
+}
 .voz-ativo, .voz-ativo-parar { min-height: 2.75rem; height: auto; }
 .tarefas-grupo-cab,
 .tarefas-grupo-titulo > button { min-height: 2.75rem; }
@@ -3793,6 +3887,14 @@ main[data-rota='assistente'] {
   .chave-linha { display: inline-flex; }
   .rota-fluxo { grid-template-columns: auto minmax(6.5rem, 1fr) auto; gap: 0.875rem; }
   .rota-docs { padding-inline-start: 0.875rem; border-inline-start: 1px solid var(--border); padding-top: 0; border-top: 0; width: auto; }
+  .sim-vivo-grade .sim-vivo-campo {
+    padding: 0.75rem;
+    border: 0;
+    border-radius: var(--r-inner);
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1px var(--hairline);
+  }
+  .sim-vivo-grade .sim-vivo-campo:first-child { padding-top: 0.75rem; }
 }
 
 /* Desktop com ponteiro fino (>= 60rem): compacta controles para a regua de escritorio. */
@@ -3814,6 +3916,44 @@ main[data-rota='assistente'] {
     min-height: var(--ctl-md);
   }
   .chip,
+  .selo-btn,
+  .mx-trilho-btn {
+    padding-block: 0;
+    margin-block: 0;
+  }
+  .chip::after,
+  .selo-btn::after,
+  .mx-trilho-btn::after {
+    content: none;
+  }
+  .chip {
+    background: var(--tint-soft);
+    box-shadow: inset 0 0 0 1px var(--control-border);
+  }
+  .chip[data-ativa='true'] {
+    background: var(--tint-hover);
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+  }
+  .selo-btn {
+    background: var(--surface);
+    box-shadow: var(--bevel-luz), inset 0 0 0 1px var(--border);
+  }
+  .selo-btn-destaque {
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+  }
+  .mx-trilho-btn {
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1px var(--control-border);
+  }
+  .mx-trilho-btn[aria-pressed='true'] {
+    background: var(--tint-hover);
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+  }
+  .origem-btn {
+    padding-block: 0.125rem;
+    margin-block: 0;
+  }
+  .chip,
   .mx-trilho-btn,
   .envio-exemplos a,
   .envio-detalhes-sumario {
@@ -3821,7 +3961,7 @@ main[data-rota='assistente'] {
     min-width: auto;
   }
   .botao-fechar { width: 2.25rem; height: 2.25rem; }
-  .btn-copiar { min-height: var(--ctl-sm); min-width: var(--ctl-sm); }
+  .btn-copiar { min-height: var(--ctl-sm); min-width: var(--ctl-sm); margin-block: 0; padding: 0 0.25rem; }
   .cmd-input { min-height: 2.5rem; font-size: var(--fs-ui); }
   .topo .tema button { min-height: var(--ctl-sm); min-width: auto; padding: 0 0.6875rem; }
   .tarefas-grupo-cab,
@@ -3973,6 +4113,9 @@ main[data-rota='assistente'] {
   .mx-b,
   .mx-corpo,
   .mx-trilho-btn,
+  .mx-trilho-btn::after,
+  .chip::after,
+  .selo-btn::after,
   .origem-btn,
   .domino-no,
   .kpi-hero-item,
@@ -4017,6 +4160,9 @@ main[data-rota='assistente'] {
   .cmd-btn-enviar,
   .cmd-turno-btn,
   .mx-trilho-btn,
+  .mx-trilho-btn::after,
+  .chip::after,
+  .selo-btn::after,
   .origem-btn,
   .domino-regra-pill,
   .chip,
@@ -4025,6 +4171,11 @@ main[data-rota='assistente'] {
   .envio-kit-btn,
   .envio-exemplos a {
     border: 1px solid ButtonBorder;
+  }
+  .chip::after,
+  .selo-btn::after,
+  .mx-trilho-btn::after {
+    display: none;
   }
   .tarefa + .tarefa { border-top: 1px solid CanvasText; }
   .confianca-barra, .mx-medidor-desvio { background: Highlight; }

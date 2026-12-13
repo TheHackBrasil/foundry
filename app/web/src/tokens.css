@@ -41,7 +41,7 @@
   --fs-ui: 0.9375rem;    /* 15px: corpo e controles de ação */
   --fs-card-t: 1.125rem; /* 18px: título único de card e valor de célula */
   --fs-display: 1.5rem;  /* 24px: valor de KPI, título de modal/seção */
-  --fs-h1: 2.25rem;      /* 36px: título do pedido */
+  --fs-h1: 1.5rem;       /* 24px mobile; 36px em >= 48rem */
 
   /* Alturas de controle travadas (S2): compacto 28px, ação 36px. */
   --ctl-sm: 1.75rem;
@@ -74,4 +74,10 @@
   --error: #ffa098;
   --error-bg: #4e201e;
   color-scheme: dark;
+}
+
+@media (min-width: 48rem) {
+  :root {
+    --fs-h1: 2.25rem;
+  }
 }
