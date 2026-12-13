@@ -363,13 +363,14 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
   // Deep link de caso no mobile: o detalhe é a tela principal — foco e
   // scroll vão para o título do caso ao abrir (spec 0020, RF3).
   const detalheTituloRef = useRef<HTMLHeadingElement>(null);
+  const menuCasoRef = useRef<HTMLDetailsElement>(null);
   const focoFeitoRef = useRef<string | null>(null);
   useEffect(() => {
     if (!casoIdRota || detalhe.estado !== 'ok') return;
     if (window.matchMedia('(min-width: 861px)').matches) return;
     if (focoFeitoRef.current === casoIdRota) return;
     focoFeitoRef.current = casoIdRota;
-    detalheTituloRef.current?.focus();
+    detalheTituloRef.current?.focus({ preventScroll: true });
   }, [casoIdRota, detalhe.estado]);
 
   // Subalvo de plano: rola até o painel do plano (ou da lista) depois que
@@ -579,14 +580,11 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
   const escaladasParaVoce = resumoOp.estado === 'ok' ? resumoOp.dados.escaladas.length : 0;
 
   return (
-    <section className="op" aria-labelledby="op-titulo">
+    <section className="op" aria-labelledby="op-titulo" data-tem-caso={sel ? 'true' : undefined}>
       <header className="op-cab">
         <div className="op-cab-texto">
           <h1 id="op-titulo">Casos</h1>
-          <p className="meta">
-            Divergências e pendências que pedem ação, com o próximo passo de cada uma.
-            Exemplos públicos e dados sintéticos são somente leitura.
-          </p>
+          <p className="meta">Divergências e pendências da operação.</p>
         </div>
         <div className="op-cab-acoes">
           {permissaoNotif === 'padrao' && (
@@ -653,7 +651,7 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
       <details className="op-metricas-recolhivel">
         <summary>
           <span>Métricas da operação</span>
-          <span className="meta mesa-sec-nota">gerencial, medida dos eventos — não pede ação</span>
+          <span className="meta mesa-sec-nota">resumo de eventos</span>
         </summary>
         <dl className="op-metricas" aria-label="Métricas da operação">
           {metricas.estado === 'ok' ? (
@@ -697,7 +695,7 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
               {(
                 [
                   ['sessao', 'Operação real'],
-                  ['exemplos', 'Exemplos e demo'],
+                  ['exemplos', 'Exemplos'],
                 ] as const
               ).map(([valor, rotulo]) => (
                 <button
@@ -734,7 +732,7 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
                 Resolvidos
               </label>
             </div>
-            {origemAtual === 'exemplos' && <p className="meta op-fila-nota">Exemplos públicos e dados sintéticos da demonstração: só leitura.</p>}
+            {origemAtual === 'exemplos' && <p className="meta op-fila-nota">Exemplos somente leitura.</p>}
           </div>
           {casos.estado === 'carregando' && (
             <SkeletonFila itens={5} rotulo="Carregando fila de casos…" />
@@ -887,6 +885,53 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
             <h2 id="op-detalhe-t" className="op-col-t" tabIndex={-1} ref={detalheTituloRef}>
               Caso em detalhe
             </h2>
+            {detalhe.estado === 'ok' && casoAtual && (
+              <details className="op-caso-menu" ref={menuCasoRef}>
+                <summary className="botao-sutil op-caso-menu-gatilho" aria-label="Ações do caso">
+                  Ações
+                </summary>
+                <div className="op-caso-menu-painel" role="menu">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="op-caso-menu-item"
+                    onClick={() => {
+                      if (menuCasoRef.current) menuCasoRef.current.open = false;
+                      aoAbrirNaTorre(casoAtual.pedidoId);
+                    }}
+                  >
+                    Abrir visão do pedido
+                  </button>
+                  {aoAbrirAssistente && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="op-caso-menu-item"
+                      onClick={() => {
+                        if (menuCasoRef.current) menuCasoRef.current.open = false;
+                        aoAbrirAssistente(
+                          `Estou no caso ${casoAtual.id} do pedido ${casoAtual.pedidoId}: ${tituloCaso(casoAtual)}. O que está acontecendo e qual o próximo passo?`,
+                          casoAtual.pedidoId,
+                        );
+                      }}
+                    >
+                      Perguntar ao assistente
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="op-caso-menu-item"
+                    onClick={() => {
+                      if (menuCasoRef.current) menuCasoRef.current.open = false;
+                      abrirDossie(casoAtual.id);
+                    }}
+                  >
+                    Ver dossiê
+                  </button>
+                </div>
+              </details>
+            )}
           </div>
           {detalhe.estado === 'carregando' && (
             <SkeletonCard linhas={5} rotulo="Carregando detalhes do caso…" />
@@ -904,9 +949,13 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
             </div>
           )}
           {detalhe.estado === 'ok' && casoAtual && (
-            <article className="op-card slab-mineral" aria-label={`Caso ${casoAtual.id}`}>
+            <article
+              className="op-card slab-mineral"
+              aria-label={`Caso ${casoAtual.id}`}
+              data-somente-leitura={!ehDadoRealDaSessao(casoAtual) ? 'true' : undefined}
+            >
               <p className="op-caso-meta-linha meta">
-                {rotuloStatusCaso(casoAtual.status)} · {casoAtual.origem === 'pendencia' ? 'pendência' : 'divergência'} · {rotuloProveniencia(casoAtual)}{!ehDadoRealDaSessao(casoAtual) ? ', somente leitura' : ''}
+                {rotuloStatusCaso(casoAtual.status)} · {casoAtual.origem === 'pendencia' ? 'pendência' : 'divergência'} · {rotuloProveniencia(casoAtual)}{!ehDadoRealDaSessao(casoAtual) ? ' · somente leitura' : ''}
               </p>
 
               <h3 className="op-card-titulo">{tituloCaso(casoAtual)}</h3>
@@ -1026,7 +1075,7 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
                 </div>
               )}
 
-              {passo && (
+              {passo && (ehDadoRealDaSessao(casoAtual) || passo.acao !== 'nenhuma') && (
                 <section className="op-passo" data-tom={passo.tom} aria-labelledby="op-passo-t">
                   <span className="meta">Próximo passo</span>
                   <h4 id="op-passo-t" className="op-passo-t">
@@ -1061,13 +1110,13 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
                 }}
               />
 
-              <section className="op-operador" aria-labelledby="op-operador-t">
-                <h3 id="op-operador-t" className="op-aprovacao-t">
-                  Operador
-                </h3>
-                {canaisFaixa && <FaixaCanais canais={canaisFaixa} derivada={canaisServidor === null} />}
-                <p className="meta">Os planos de WhatsApp e ligação aparecem aqui para a sua decisão, e tudo o que ele fez fica na linha do tempo.</p>
-                {planos.estado === 'carregando' && (
+              {(ehDadoRealDaSessao(casoAtual) || planosOrdenados.length > 0 || itensLinha.length > 0) && (
+                <section className="op-operador" aria-labelledby="op-operador-t">
+                  <h3 id="op-operador-t" className="op-aprovacao-t">
+                    Operador
+                  </h3>
+                  {canaisFaixa && <FaixaCanais canais={canaisFaixa} derivada={canaisServidor === null} />}
+                  {planos.estado === 'carregando' && (
                   <SkeletonLinhas linhas={3} rotulo="Carregando planos de contato…" />
                 )}
                 {planos.estado === 'erro' && <p className="meta">{planos.mensagem}</p>}
@@ -1139,6 +1188,7 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
 
                 <LinhaTempoCaso casoId={casoAtual.id} carga={linha} />
               </section>
+              )}
 
               <DecisoesCaso
                 casoId={casoAtual.id}
@@ -1211,7 +1261,7 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
                 <details className="op-custo-recolhivel">
                   <summary>
                     <span>Simulação de custo do atraso</span>
-                    <span className="meta mesa-sec-nota">estimativa para dimensionar, não é medição</span>
+                    <span className="meta mesa-sec-nota">estimativa de atraso</span>
                   </summary>
                   <div className="op-custo">
                     <span className="meta">
@@ -1243,14 +1293,6 @@ export function PaginaOperacao({ aoAnunciar, aoAbrirNaTorre, aoAbrirRevisao, aoA
               )}
 
 
-
-              {!ehDadoRealDaSessao(casoAtual) && (
-                <p className="meta">
-                  {casoAtual.proveniencia === 'demonstracao'
-                    ? 'Este caso é sintético e pertence à demonstração. Ele fica fora da operação real e das métricas reais.'
-                    : 'Casos de exemplo são somente leitura. Para testar as ações, envie um documento na sua sessão: a divergência ou pendência dele abre um caso real aqui na fila.'}
-                </p>
-              )}
 
               {ehDadoRealDaSessao(casoAtual) && (
               <details className="op-outras" ref={outrasRef}>

@@ -228,7 +228,7 @@ export function EnvioArquivos({
         <span className="envio-zona-conteudo">
           <IconeEnvio />
           <span className="envio-zona-texto">
-            <strong>{enviando ? 'Enviando documentos…' : 'Solte arquivos ou escolha no computador'}</strong>
+            <strong>{enviando ? 'Enviando documentos…' : 'Escolher ou soltar arquivos'}</strong>
             <span id={ajuda} className="envio-zona-sub">
               NF-e, CT-e, CC-e, CSV, XLSX, PDF ou .eml
             </span>
