@@ -667,6 +667,29 @@
         "app/web/src/components/EnvioArquivos.tsx",
         "speckit/frentes.json"
       ]
+    },
+    "fix-mobile-entrada": {
+      "brief": "specs/0036-mobile-first/brief-mobile-first.md",
+      "paths": [
+        "app/web/src/components/EntradaInsights.tsx",
+        "app/web/src/components/PaginaMandatos.tsx",
+        "app/web/src/components/PaginaMandatos.test.tsx",
+        "app/web/src/components/pagina-mandatos.css",
+        "app/web/src/insights.css",
+        "app/web/src/styles.css",
+        "app/web/src/tokens.css"
+      ]
+    },
+    "fix-mobile-pedido": {
+      "brief": "specs/0036-mobile-first/brief-mobile-first.md",
+      "paths": [
+        "app/web/src/components/GrafoDomino.tsx",
+        "app/web/src/components/PainelPedido.tsx",
+        "app/web/src/components/Skeleton.tsx",
+        "app/web/src/components/torre/TorreGrid.tsx",
+        "app/web/src/styles.css",
+        "app/web/src/torre-v2.css"
+      ]
     }
   }
 }
