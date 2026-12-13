@@ -3615,6 +3615,78 @@ main[data-rota='assistente'] {
 .drawer-panel { border-radius: 0; }
 .rota-docs { padding-inline-start: 0; border-inline-start: 0; padding-top: 0.625rem; border-top: 1px solid var(--border); width: 100%; }
 .domino-centro { display: none; }
+.domino-mobile { display: grid; gap: 0.625rem; min-width: 0; }
+.domino-mob-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+.domino-mob-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2.75rem;
+  padding: 0.375rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--fs-meta);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--dur-micro) ease, border-color var(--dur-micro) ease;
+}
+.domino-mob-tab[aria-selected='true'] {
+  border-color: var(--change);
+  background: color-mix(in srgb, var(--change-bg) 52%, var(--surface));
+}
+.domino-mob-ponto {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--r-pill);
+  background: var(--change);
+  flex: none;
+}
+.domino-mob-tab-delta { color: var(--change); font-weight: 700; }
+.domino-mob-painel { display: grid; gap: 0.5rem; min-width: 0; }
+.domino-mob-causa {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.625rem;
+  padding: 0.375rem 0;
+  border-bottom: 1px solid var(--hairline);
+}
+.domino-mob-comp { font-size: var(--fs-ui); font-weight: 700; color: var(--text); }
+.domino-mob-fontes { font-size: var(--fs-meta); color: var(--text2); font-weight: 600; }
+.domino-mob-regra { font-size: var(--fs-meta); font-weight: 700; color: var(--change); }
+.domino-mob-setores { display: grid; margin: 0; padding: 0; list-style: none; }
+.domino-mob-setores > li + li { border-top: 1px solid var(--hairline); }
+.domino-mob-setor {
+  width: 100%;
+  min-height: 2.75rem;
+  display: grid;
+  gap: 0.125rem;
+  padding: 0.5625rem 0.25rem;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  text-align: start;
+  cursor: pointer;
+}
+.domino-mob-setor[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--change-bg) 42%, var(--surface));
+  padding-inline: 0.5rem;
+}
+.domino-mob-setor-topo {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: var(--fs-ui);
+}
+.domino-mob-setor-acao { font-size: var(--fs-meta); color: var(--text2); line-height: 1.35; }
 
 .sec-cab { flex-wrap: wrap; }
 .selo-cadeia { width: 100%; justify-content: space-between; }
