@@ -52,6 +52,18 @@ describe('paleta modal desktop >= 60rem (sem regressão)', () => {
   });
 });
 
+describe('fechar explícito da bottom sheet (D5)', () => {
+  it('botão de 44px junto ao input, escondido no desktop', () => {
+    expect(css).toContain('.paleta-fechar');
+    const b = bloco('.paleta-fechar {');
+    expect(b).toContain('width: 2.75rem');
+    expect(b).toContain('height: 2.75rem');
+    expect(css).toContain('.paleta-fechar { display: none; }');
+    const src2 = readFileSync(new URL('./BuscaUniversal.tsx', import.meta.url), 'utf8');
+    expect(src2).toContain('aria-label="Fechar busca"');
+  });
+});
+
 describe('acompanhamento do teclado virtual', () => {
   it('BuscaUniversal escuta visualViewport e escreve --vv-offset no véu', () => {
     const src = readFileSync(new URL('./BuscaUniversal.tsx', import.meta.url), 'utf8');

@@ -213,6 +213,25 @@
   cursor: pointer;
 }
 
+/* Fechar explícito da bottom sheet (remediação D5): alvo de 44px na zona
+   do polegar, só no mobile — no desktop o Esc e o clique no véu bastam. */
+.paleta-fechar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 2.75rem;
+  height: 2.75rem;
+  margin-block: -0.5rem;
+  margin-inline-end: -0.625rem;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text2);
+  cursor: pointer;
+}
+.paleta-fechar svg { width: 1rem; height: 1rem; }
+
 .paleta-esc {
   flex: none;
   display: none;
@@ -443,6 +462,7 @@
     border-bottom: 1px solid var(--hairline);
   }
   .paleta-corpo { order: 1; }
+  .paleta-fechar { display: none; }
 }
 
 @media (min-width: 60rem) and (pointer: fine) {

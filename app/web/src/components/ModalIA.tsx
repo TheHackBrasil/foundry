@@ -8,6 +8,7 @@ import type { PedidoResumo } from '../api.ts';
 import { useVoz } from '../useVoz.ts';
 import { usePresencaAnimada } from '../usePresencaAnimada.ts';
 import { useFocoInicialDialogo } from '../useFocoInicialDialogo.ts';
+import { focoElementos } from '../focoDialogo.ts';
 import '../modal-ia.css';
 import { IconeFechar, IconeMic, IconeParar, IconePrismaIA } from './icones.tsx';
 import { VisualizadorAudioShader } from './VisualizadorAudioShader.tsx';
@@ -63,30 +64,49 @@ export function ModalIA({ aberto, aoFechar, pedidos, pedidoId, aoAbrirAssistente
     },
   });
 
-  // Fechar com Escape e trancar rolagem do fundo enquanto aberto.
+  // Escape fecha, Tab cicla dentro do painel (mesma armadilha dos drawers
+  // da casa) e o foco volta a quem abriu — o shell inteiro fica inerte
+  // enquanto o modal está aberto (composição em App.tsx).
   useEffect(() => {
     if (!aberto) return;
+    const acionadorAnterior =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const aoTecla = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
         aoFechar();
+        return;
+      }
+      if (e.key === 'Tab' && painelRef.current) {
+        const focaveis = focoElementos(painelRef.current);
+        if (focaveis.length === 0) return;
+        const primeiro = focaveis[0];
+        const ultimo = focaveis.at(-1);
+        if (e.shiftKey && document.activeElement === primeiro) {
+          e.preventDefault();
+          ultimo?.focus();
+        } else if (!e.shiftKey && document.activeElement === ultimo) {
+          e.preventDefault();
+          primeiro?.focus();
+        }
       }
     };
     document.addEventListener('keydown', aoTecla);
     return () => {
       document.removeEventListener('keydown', aoTecla);
       document.body.style.overflow = prevOverflow;
+      acionadorAnterior?.focus({ preventScroll: true });
     };
   }, [aberto, aoFechar]);
 
   // Trocar de aba ou fechar interrompe a escuta — o canal de microfone
-  // nunca fica aberto com o modal fora da tela.
+  // nunca fica aberto fora da aba Falar nem com o modal fora da tela.
   useEffect(() => {
-    if (!aberto && voz.ouvindo) voz.cancelar();
+    if ((!aberto || modo !== 'falar') && voz.ouvindo) voz.cancelar();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [aberto]);
+  }, [aberto, modo]);
 
   const pedidoAtual = pedidoId ? pedidos.find((p) => p.pedidoId === pedidoId) : undefined;
   const rotuloContexto = pedidoAtual

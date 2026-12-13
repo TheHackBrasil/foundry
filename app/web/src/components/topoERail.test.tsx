@@ -67,6 +67,17 @@ describe('SeletorTemaRail (tema exclusivo do rail)', () => {
   });
 });
 
+describe('ícone Prisma Mineral unificado (D6)', () => {
+  it('rail e paleta usam IconePrismaIA, não o sparkle antigo', () => {
+    const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
+    expect(app).toContain('IconePrismaIA');
+    expect(app).not.toContain('IconeAssistente');
+    const busca = readFileSync(new URL('./BuscaUniversal.tsx', import.meta.url), 'utf8');
+    expect(busca).toContain('assistente: IconePrismaIA');
+    expect(busca).not.toContain('IconeAssistente');
+  });
+});
+
 describe('RailOperacaoMobile (revisão no drawer)', () => {
   it('Fila de Revisão aparece acima de Agenda com badge tabular', () => {
     const html = renderToStaticMarkup(

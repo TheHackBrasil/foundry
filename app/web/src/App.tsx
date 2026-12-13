@@ -12,13 +12,13 @@ import { TourGuiado } from './components/TourGuiado.tsx';
 import { EnvioArquivos } from './components/EnvioArquivos.tsx';
 import {
   IconeAgenda,
-  IconeAssistente,
   IconeChevron,
   IconeFechar,
   IconeMais,
   IconeMandato,
   IconeMesa,
   IconePedidos,
+  IconePrismaIA,
 } from './components/icones.tsx';
 import { Marca } from './components/Marca.tsx';
 import { NavInferior, type AbaNavInferior } from './components/NavInferior.tsx';
@@ -298,20 +298,29 @@ export function App() {
   // de voz vem da página via evento de janela — a página é lazy e fica
   // atrás de RotaSobDemanda, então evento DOM evita prop drilling frágil.
   useEffect(() => {
-    const aoFocar = (e: FocusEvent) => {
-      const alvo = e.target as HTMLElement | null;
-      setIaComposerFocado(Boolean(alvo?.closest?.('.ia-composer-shell, .ia-composer-dock')));
+    // Mede o foco real (activeElement), nunca o e.target: no focusout o
+    // target é o elemento PERDENDO foco — sempre dentro do composer — e a
+    // pill ficava recolhida para sempre ao tocar uma área neutra (B2).
+    const medirFocoReal = () => {
+      const ativo = document.activeElement as HTMLElement | null;
+      setIaComposerFocado(Boolean(ativo?.closest?.('.ia-composer-shell, .ia-composer-dock')));
+    };
+    const aoFocar = () => medirFocoReal();
+    const aoDesfocar = () => {
+      // O focusout dispara antes do novo foco assentar; no próximo tick o
+      // activeElement já é o destino real (ou body, num toque neutro).
+      window.setTimeout(medirFocoReal, 0);
     };
     const aoVoz = (e: Event) => {
       const detalhe = (e as CustomEvent<{ ouvindo?: boolean }>).detail;
       setIaVozAtiva(Boolean(detalhe?.ouvindo));
     };
     document.addEventListener('focusin', aoFocar);
-    document.addEventListener('focusout', aoFocar);
+    document.addEventListener('focusout', aoDesfocar);
     window.addEventListener('forseti:ia-voz', aoVoz);
     return () => {
       document.removeEventListener('focusin', aoFocar);
-      document.removeEventListener('focusout', aoFocar);
+      document.removeEventListener('focusout', aoDesfocar);
       window.removeEventListener('forseti:ia-voz', aoVoz);
     };
   }, []);
@@ -477,7 +486,7 @@ export function App() {
   ]);
 
   const drawerModalAberto =
-    revisaoAberto || agendaEstado.aberto || auditoriaAberto || envioAberto;
+    revisaoAberto || agendaEstado.aberto || auditoriaAberto || envioAberto || modalIAAberto;
 
   // Aba ativa da pill inferior segue a tarefa resolvida do hash; rotas fora
   // dos 4 destinos (mandatos, parceiros, laboratório, admin) não acendem
@@ -570,7 +579,7 @@ export function App() {
                   onFocus={() => void carregarAssistenteIA()}
                   onClick={fecharMenuMobile}
                 >
-                  <IconeAssistente />
+                  <IconePrismaIA />
                   <span>Assistente IA</span>
                 </a>
               </div>

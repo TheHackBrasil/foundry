@@ -98,7 +98,6 @@ import {
 import { despacharComandoAssistente } from './assistente/intencaoMandato.ts';
 import { PalcoGenUI } from './PalcoGenUI.tsx';
 import { SuperficieMineralIA, type EstadoSuperficieIA } from './SuperficieMineralIA.tsx';
-import { VisualizadorVoz } from './VisualizadorVoz.tsx';
 import { VisualizadorAudioShader, type VisualizadorAudioHandle } from './VisualizadorAudioShader.tsx';
 
 function iconeDaPartida(tipo: TipoPartida) {
@@ -1111,6 +1110,7 @@ export function PaginaAssistenteIA({
   return (
     <div
       className="ia-estudio"
+      data-palco-voz={visualizadorPalcoAtivo ? 'true' : 'false'}
       data-modo={emSantuario ? 'santuario' : 'conversa'}
       data-evidencia={painelEvidenciaAberto && !evidenciaComoGaveta ? 'ancorada' : 'oculta'}
     >
@@ -1590,13 +1590,6 @@ export function PaginaAssistenteIA({
                   {voz.ouvindo ? (
                     <div className="voz-ativo">
                       <span className="so-leitor">{textoLeitorVoz}</span>
-                      <VisualizadorVoz
-                        analyserRef={voz.analyserRef}
-                        energiaRef={voz.energiaRef}
-                        ativo={voz.ouvindo}
-                        fase={voz.fase}
-                        movimentoReduzido={voz.movimentoReduzido}
-                      />
                       <span className="voz-tempo mono num">{textoTempoVoz}</span>
                       <button
                         ref={pararBtnRef}

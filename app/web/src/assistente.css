@@ -625,6 +625,13 @@ main[data-rota='assistente'] {
   padding: 0.75rem 0.75rem calc(7rem + env(safe-area-inset-bottom, 0px));
 }
 
+/* Com o palco do visualizador montado (voz ou stream) o dock cresce
+   ~7.75rem; a conversa ganha o mesmo respiro para o último cartão nunca
+   ficar escondido atrás dele (remediação D1). */
+.ia-estudio[data-palco-voz='true'] .ia-conversa {
+  padding-bottom: calc(14.75rem + env(safe-area-inset-bottom, 0px));
+}
+
 .ia-estudio[data-modo='santuario'] .ia-conversa {
   justify-content: flex-start;
   align-items: center;
@@ -1824,17 +1831,19 @@ main[data-rota='assistente'] {
   position: sticky;
   bottom: 0;
   z-index: 6;
-  padding: 0.75rem 0.75rem calc(0.875rem + env(safe-area-inset-bottom, 0px));
+  /* Mobile-first (spec 0036/0037): a pill inferior flutua sobre a base da
+     viewport em repouso; 5.25rem de respiro garantem gap visível de 12px
+     entre composer e pill (4.5rem cobriam só a altura dela). Quando a pill
+     recolhe (foco/escuta) o teclado já ocupa essa faixa. */
+  padding: 0.75rem 0.75rem calc(5.25rem + env(safe-area-inset-bottom, 0px));
   background: transparent;
   isolation: isolate;
 }
 
-/* Pill inferior mobile (spec 0037): em repouso ela flutua sobre a base da
-   viewport; o respiro extra mantém o composer inteiro acima dela. Quando a
-   pill recolhe (foco/escuta) o teclado já ocupa essa faixa. */
-@media (max-width: 59.99rem) {
+/* Desktop (>= 60rem): sem pill inferior, o dock volta ao respiro original. */
+@media (min-width: 60rem) {
   .ia-composer-dock {
-    padding-bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(0.875rem + env(safe-area-inset-bottom, 0px));
   }
 }
 
@@ -1865,7 +1874,7 @@ main[data-rota='assistente'] {
 .ia-voz-palco {
   width: 100%;
   max-width: 21.25rem;
-  margin-inline: auto;
+  margin: 0 auto 0.625rem;
   aspect-ratio: 340 / 112;
   border-radius: var(--r-md);
   overflow: hidden;

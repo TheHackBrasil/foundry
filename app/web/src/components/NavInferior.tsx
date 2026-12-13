@@ -56,6 +56,7 @@ export function NavInferior({
               className="navi-slot"
               data-ativo={ativo ? 'true' : 'false'}
               aria-current={ativo ? 'page' : undefined}
+              aria-label={rotulo}
             >
               <Icone />
               {ativo && <span className="navi-label">{rotulo}</span>}

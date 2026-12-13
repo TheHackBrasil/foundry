@@ -34,6 +34,17 @@ describe('NavInferior (pill mobile)', () => {
     expect(html).toContain('navi-label">Pedidos</span>');
   });
 
+  it('todo item da pill tem nome acessível mesmo inativo (B1, WCAG 4.1.2)', () => {
+    const html = renderToStaticMarkup(createElement(NavInferior, { ...base, abaAtiva: null }));
+    // Inativos: ícone é decorativo e o único texto é fantasma aria-hidden,
+    // então o nome vem do aria-label do próprio link/botão.
+    expect(html).toContain('aria-label="Início"');
+    expect(html).toContain('aria-label="Casos"');
+    expect(html).toContain('aria-label="Pedidos"');
+    expect(html).toContain('aria-label="Assistente IA"');
+    expect(html).toContain('aria-label="Abrir menu"');
+  });
+
   it('sem aba ativa nenhum slot acende (rotas fora dos 4 destinos)', () => {
     const html = renderToStaticMarkup(createElement(NavInferior, { ...base, abaAtiva: null }));
     expect(html).not.toContain('aria-current="page"');
@@ -77,6 +88,10 @@ describe('NavInferior (pill mobile)', () => {
 
   it('CSS garante slots fixos, alvo >=44px e pill só no mobile', () => {
     const css = readFileSync(new URL('../nav-inferior.css', import.meta.url), 'utf8');
+    // Base mobile-first estreita; degrau pleno de 60px entra por min-width
+    // (spec 0036: zero max-width no app/web).
+    expect(css).toContain('width: 3.25rem');
+    expect(css).toContain('@media (min-width: 22.5625rem)');
     expect(css).toContain('width: 3.75rem');
     expect(css).toContain('min-height: 3rem');
     expect(css).toContain('@media (min-width: 60rem)');
@@ -84,5 +99,15 @@ describe('NavInferior (pill mobile)', () => {
     // Liquid Glass com blur contido e fallback sem backdrop-filter
     expect(css).toContain('blur(16px)');
     expect(css).toContain('@supports not');
+    // Zero max-width: mobile-first estrito em todo o arquivo
+    expect(css).not.toContain('@media (max-' + 'width');
+  });
+
+  it('geometria de linhas fixas (D3) e label de 12px (D7)', () => {
+    const css = readFileSync(new URL('../nav-inferior.css', import.meta.url), 'utf8');
+    expect(css).toContain('grid-template-rows: 1.1875rem 0.75rem');
+    expect(css).toContain('font-size: 0.75rem');
+    // focus-visible acompanha a forma de pill nos slots
+    expect(css).toContain('.navi-slot:focus-visible');
   });
 });

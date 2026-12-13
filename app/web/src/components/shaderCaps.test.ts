@@ -77,6 +77,37 @@ describe('SuperficieMineralIA (otimização mobile)', () => {
   });
 });
 
+describe('integração do shader na rota da IA (remediação D1/D2)', () => {
+  it('barrinhas antigas fora do composer — o shader é o visualizador', () => {
+    const pagina = readFileSync(new URL('./PaginaAssistenteIA.tsx', import.meta.url), 'utf8');
+    expect(pagina).not.toContain('VisualizadorVoz');
+    expect(pagina).toContain("data-palco-voz");
+  });
+
+  it('respiro do composer garante gap com a pill (D2) mobile-first', () => {
+    const css = readFileSync(new URL('../assistente.css', import.meta.url), 'utf8');
+    const i = css.indexOf('.ia-composer-dock {');
+    const bloco = css.slice(i, css.indexOf('}', i));
+    // Base mobile já carrega o respiro de 5.25rem (4.5 da pill + 12px de gap)
+    expect(bloco).toContain('calc(5.25rem + env(safe-area-inset-bottom, 0px))');
+    // Desktop restaura o padding original por min-width, nunca max-width
+    expect(css).toContain('@media (min-width: 60rem)');
+    expect(css).not.toContain('@media (max-' + 'width');
+  });
+
+  it('conversa ganha respiro extra com o palco montado (D1)', () => {
+    const css = readFileSync(new URL('../assistente.css', import.meta.url), 'utf8');
+    expect(css).toContain(".ia-estudio[data-palco-voz='true'] .ia-conversa");
+  });
+
+  it('zero mídias max-width em todo o app/web (spec 0036)', () => {
+    for (const arquivo of ['../nav-inferior.css', '../assistente.css', '../busca.css', '../modal-ia.css', '../styles.css']) {
+      const conteudo = readFileSync(new URL(arquivo, import.meta.url), 'utf8');
+      expect(conteudo, `${arquivo} com max-width`).not.toContain('@media (max-' + 'width');
+    }
+  });
+});
+
 describe('CamadaShader (cap coarse)', () => {
   it('DPR cap 1.25 sob pointer coarse, 2 no desktop fine', () => {
     const src = readFileSync(new URL('../shaders/CamadaShader.tsx', import.meta.url), 'utf8');

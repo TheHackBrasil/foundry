@@ -5,7 +5,9 @@
 .mia-veu {
   position: fixed;
   inset: 0;
-  z-index: 70;
+  /* Acima da paleta de busca (z-70): o modal é um fluxo focado de tarefa;
+     se os dois coexistirem, a ordem de empilhamento é determinística. */
+  z-index: 75;
   display: flex;
   align-items: flex-end;
   justify-content: center;

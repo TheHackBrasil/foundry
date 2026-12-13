@@ -32,7 +32,8 @@ import type { PedidoResumo } from '../api.ts';
 import { usePresencaAnimada } from '../usePresencaAnimada.ts';
 import type { RotaTorre } from '../useTorre.ts';
 import {
-  IconeAssistente,
+  IconeFechar,
+  IconePrismaIA,
   IconeCaixa,
   IconeCaminhao,
   IconeFabrica,
@@ -84,7 +85,7 @@ const ICONES = {
   fiscal: IconeFiscal,
   financeiro: IconeFinanceiro,
   documento: IconeFiscal,
-  assistente: IconeAssistente,
+  assistente: IconePrismaIA,
 } as const;
 type IconeResultado = keyof typeof ICONES;
 
@@ -566,6 +567,14 @@ export function BuscaUniversal({
           <kbd className="paleta-esc" aria-hidden="true">
             esc
           </kbd>
+          <button
+            type="button"
+            className="paleta-fechar"
+            aria-label="Fechar busca"
+            onClick={fechar}
+          >
+            <IconeFechar />
+          </button>
         </div>
         {/* .paleta-corpo ja e uma grid de colunas: quando o preview rico do
             item 35 entrar, a segunda coluna nasce aqui sem refazer o painel. */}

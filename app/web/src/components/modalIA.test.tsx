@@ -80,4 +80,23 @@ describe('ModalIA: wiring do envio e estrutura (contrato de fonte)', () => {
     expect(src).toContain('Ir direto para a página da IA');
     expect(src).toContain('aoAbrirAssistente(undefined, pedidoId ?? undefined)');
   });
+
+  it('B3: armadilha de foco no padrão dos drawers + restauração ao fechar', () => {
+    expect(src).toContain('focoElementos(painelRef.current)');
+    expect(src).toContain("e.key === 'Tab'");
+    expect(src).toContain('acionadorAnterior?.focus({ preventScroll: true })');
+    // z resolvido: modal acima da paleta, sem empate 70x70
+    const css = readFileSync(new URL('../modal-ia.css', import.meta.url), 'utf8');
+    expect(css).toContain('z-index: 75');
+  });
+
+  it('B3: modal compõe a inert do shell no App', () => {
+    const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
+    expect(app).toContain('|| modalIAAberto;');
+  });
+
+  it('M2: sair da aba Falar interrompe a escuta, não só fechar o modal', () => {
+    expect(src).toContain("(!aberto || modo !== 'falar') && voz.ouvindo");
+    expect(src).toContain('[aberto, modo]');
+  });
 });
