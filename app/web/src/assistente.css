@@ -1855,12 +1855,15 @@ main[data-rota='assistente'] {
   }
 }
 
-/* Com o palco de voz montado a pill está recolhida — os 5.25rem de
-   respiro viram 84px de vazio sob o composer e o palco cobre a base do
-   último cartão mesmo sem scroll (remediação D1 definitiva). O dock desce
-   ao respiro normal: especificidade (0,3,0) vence as regras irmãs de
-   classe em qualquer largura, inclusive o shorthand de 48rem. */
-.ia-estudio[data-palco-voz='true'] .ia-composer-dock {
+/* Invariante real da pill: recolhida <=> voz ativa (microfone) ou
+   composer focado. Só na voz ativa a pill some com certeza — em streaming
+   digitado o input fica disabled, o foco cai e a pill VOLTA visível, então
+   o dock precisa manter o respiro de 5.25rem para o gap de 12px (D2).
+   Com voz ativa o respiro vira 84px de vazio e o palco cobre o cartão
+   (D1): o dock desce ao respiro normal. Especificidade (0,3,0) vence as
+   regras irmãs de classe em qualquer largura, inclusive o shorthand de
+   48rem. */
+.ia-estudio[data-voz-ativa='true'] .ia-composer-dock {
   padding-bottom: calc(0.875rem + env(safe-area-inset-bottom, 0px));
 }
 

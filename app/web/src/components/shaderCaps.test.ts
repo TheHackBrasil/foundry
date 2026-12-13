@@ -100,17 +100,21 @@ describe('integração do shader na rota da IA (remediação D1/D2)', () => {
     expect(css).toContain(".ia-estudio[data-palco-voz='true'] .ia-conversa");
   });
 
-  it('dock desce ao respiro normal com o palco montado (D1 definitivo)', () => {
+  it('dock desce ao respiro normal só com voz ativa, nunca pelo palco (M1/D1)', () => {
     const css = readFileSync(new URL('../assistente.css', import.meta.url), 'utf8');
-    // O padding de 5.25rem existe para a pill em repouso; com o palco de
-    // voz montado a pill está recolhida e o vazio vira overlap do cartão.
-    const i = css.indexOf(".ia-estudio[data-palco-voz='true'] .ia-composer-dock");
+    // Em streaming digitado o input fica disabled, a pill volta visível e
+    // o dock precisa do respiro de 5.25rem (D2). A redução vale só com o
+    // microfone aberto — condição data-voz-ativa, NUNCA data-palco-voz.
+    const i = css.indexOf(".ia-estudio[data-voz-ativa='true'] .ia-composer-dock");
     expect(i).toBeGreaterThan(-1);
     const bloco = css.slice(i, css.indexOf('}', i));
     expect(bloco).toContain('padding-bottom: calc(0.875rem + env(safe-area-inset-bottom, 0px))');
-    // Especificidade da regra com atributo vence as irmãs de classe —
-    // contrato estrutural: o seletor carrega data-palco-voz no ancestral.
-    expect(css).toContain(".ia-estudio[data-palco-voz='true'] .ia-composer-dock {");
+    expect(css).not.toContain(".ia-estudio[data-palco-voz='true'] .ia-composer-dock");
+  });
+
+  it('data-voz-ativa no estúdio deriva de voz.ouvindo', () => {
+    const src = readFileSync(new URL('./PaginaAssistenteIA.tsx', import.meta.url), 'utf8');
+    expect(src).toContain("data-voz-ativa={voz.ouvindo ? 'true' : 'false'}");
   });
 
   it('respiro do palco vence também no modo santuário (D1 final)', () => {

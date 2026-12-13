@@ -1111,6 +1111,7 @@ export function PaginaAssistenteIA({
     <div
       className="ia-estudio"
       data-palco-voz={visualizadorPalcoAtivo ? 'true' : 'false'}
+      data-voz-ativa={voz.ouvindo ? 'true' : 'false'}
       data-modo={emSantuario ? 'santuario' : 'conversa'}
       data-evidencia={painelEvidenciaAberto && !evidenciaComoGaveta ? 'ancorada' : 'oculta'}
     >
