@@ -153,11 +153,40 @@ export const GrafoDomino = memo(function GrafoDomino({
   const [visivel, setVisivel] = useState(true);
   // Nós começam visíveis desde o primeiro frame para nunca desaparecerem em scroll ou captura.
   const [revelado, setRevelado] = useState(true);
+  const [viewportEstreito, setViewportEstreito] = useState<boolean>(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? !window.matchMedia('(min-width: 47.5rem)').matches
+      : false,
+  );
+  const [larguraWrap, setLarguraWrap] = useState(0);
+  const [campoMobileSel, setCampoMobileSel] = useState<CampoVigiado | null>(null);
 
   const wrapRef = useRef<HTMLElement>(null);
   const centroRef = useRef<HTMLDivElement>(null);
   const esqRefs = useRef<Map<CampoVigiado, HTMLButtonElement>>(new Map());
   const dirRefs = useRef<Map<Parte, HTMLButtonElement>>(new Map());
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(min-width: 47.5rem)');
+    const atualizar = () => setViewportEstreito(!mq.matches);
+    atualizar();
+    mq.addEventListener('change', atualizar);
+    return () => mq.removeEventListener('change', atualizar);
+  }, []);
+
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver((entries) => {
+      const w = entries[0]?.contentRect.width ?? el.clientWidth;
+      if (w > 0) setLarguraWrap((prev) => (Math.abs(prev - w) >= 2 ? w : prev));
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [divergencias.length]);
+
+  const ehEstreito = viewportEstreito || (larguraWrap > 0 && larguraWrap < 580);
 
   // Dispara draw-in uma única vez ao entrar na viewport e pausa pulsos fora de tela.
   useEffect(() => {
@@ -307,6 +336,7 @@ export const GrafoDomino = memo(function GrafoDomino({
 
   // Mede o centro real de cada cartão para que as curvas SVG encostem nas bordas mesmo em zoom 200%.
   useLayoutEffect(() => {
+    if (ehEstreito) return;
     const centro = centroRef.current;
     if (!centro) return;
 
@@ -352,7 +382,7 @@ export const GrafoDomino = memo(function GrafoDomino({
     for (const btn of esqRefs.current.values()) ro.observe(btn);
     for (const btn of dirRefs.current.values()) ro.observe(btn);
     return () => ro.disconnect();
-  }, [assinaturaNos, nosDivergencia, setoresAtivos]);
+  }, [assinaturaNos, nosDivergencia, setoresAtivos, ehEstreito]);
 
   const posEfEsq = Math.min(posEsq, Math.max(0, nosDivergencia.length - 1));
   const posEfDir = Math.min(posDir, Math.max(0, setoresAtivos.length - 1));
@@ -507,6 +537,23 @@ export const GrafoDomino = memo(function GrafoDomino({
 
   const totalAcoes = setoresAtivos.reduce((acc, s) => acc + s.totalAcoes, 0);
 
+  const campoMobileAtivo =
+    isolamentoEfetivo ??
+    (camposFocoSet.size === 1 ? [...camposFocoSet][0] : null) ??
+    (campoMobileSel && nosDivergencia.some((n) => n.campo === campoMobileSel)
+      ? campoMobileSel
+      : null) ??
+    nosDivergencia[0]?.campo ??
+    null;
+  const noMobileAtivo =
+    nosDivergencia.find((n) => n.campo === campoMobileAtivo) ?? nosDivergencia[0];
+  const setoresImpactadosMobile = noMobileAtivo
+    ? setoresAtivos.filter((s) => s.camposOrigem.includes(noMobileAtivo.campo))
+    : [];
+  const setoresSemImpactoMobile = noMobileAtivo
+    ? nosSetor.filter((s) => !noMobileAtivo.partesImpactadas.has(s.parte))
+    : [];
+
   return (
     <section
       ref={wrapRef}
@@ -515,6 +562,7 @@ export const GrafoDomino = memo(function GrafoDomino({
       aria-label="Mapa causal de divergências para ações por setor"
       data-visivel={visivel ? 'true' : 'false'}
       data-revelado={revelado ? 'true' : 'false'}
+      data-estreito={ehEstreito ? 'true' : undefined}
     >
       {(titulo || ehSimulacao || temIsolamento) && (
         <div className="domino-cab">
@@ -545,16 +593,104 @@ export const GrafoDomino = memo(function GrafoDomino({
         </div>
       )}
 
-      <div className="domino-col-titulos" aria-hidden="true" data-adapt="trilho aux">
-        <span>Divergências ({nosDivergencia.length})</span>
-        <span className="domino-col-titulo-centro" data-adapt="corredor">Fluxo causal</span>
-        <span>
-          Setores ({setoresAtivos.length} · {totalAcoes}{' '}
-          {totalAcoes === 1 ? 'ação' : 'ações'})
-        </span>
-      </div>
+      {ehEstreito && noMobileAtivo ? (
+        <div className="domino-mobile">
+          <div
+            className="domino-mob-tabs"
+            role="tablist"
+            aria-label="Divergências detectadas"
+          >
+            {nosDivergencia.map((no) => {
+              const ativo = no.campo === noMobileAtivo.campo;
+              return (
+                <button
+                  key={no.campo}
+                  type="button"
+                  role="tab"
+                  className="domino-mob-tab"
+                  aria-selected={ativo}
+                  onClick={() => {
+                    setCampoMobileSel(no.campo);
+                    setCampoIsolado(no.campo);
+                    setParteIsolada(null);
+                    aoFocar?.({
+                      tipo: 'divergencia',
+                      campo: no.principal.campo,
+                      fonteA: no.principal.fonteA,
+                      fonteB: no.principal.fonteB,
+                    });
+                  }}
+                >
+                  <span className="domino-mob-ponto" aria-hidden="true" />
+                  <span className="domino-mob-tab-nome">{no.rotuloCurto}</span>
+                  {no.resumoDelta && (
+                    <span className="domino-mob-tab-delta mono num">{no.resumoDelta}</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
 
-      <div className="domino-palco" data-adapt="trilho">
+          <div
+            className="domino-mob-painel"
+            role="tabpanel"
+            aria-label={`Impactos de ${noMobileAtivo.rotuloCurto}`}
+          >
+            <div className="domino-mob-causa">
+              <span className="domino-mob-comp mono num">{noMobileAtivo.comparacao}</span>
+              <span className="domino-mob-fontes">{noMobileAtivo.fontesTexto}</span>
+              <span className="domino-mob-regra">→ {noMobileAtivo.regraCausal}</span>
+            </div>
+
+            {setoresImpactadosMobile.length > 0 ? (
+              <ul className="domino-mob-setores" aria-label="Setores impactados">
+                {setoresImpactadosMobile.map((setor) => {
+                  const ativo = parteIsoladaEfetiva === setor.parte;
+                  return (
+                    <li key={setor.parte}>
+                      <button
+                        type="button"
+                        className="domino-mob-setor"
+                        aria-pressed={ativo}
+                        onClick={() => clicarSetor(setor.parte)}
+                      >
+                        <span className="domino-mob-setor-topo">
+                          <strong>{rotuloParte(setor.parte)}</strong>
+                          <span className="domino-cont-acoes mono num">
+                            {setor.totalAcoes} {setor.totalAcoes === 1 ? 'ação' : 'ações'}
+                          </span>
+                        </span>
+                        {setor.primeiraAcao && (
+                          <span className="domino-mob-setor-acao">{setor.primeiraAcao}</span>
+                        )}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="domino-inativos meta">Nenhum setor com ação pendente para esta divergência.</p>
+            )}
+
+            {setoresSemImpactoMobile.length > 0 && (
+              <p className="domino-inativos meta">
+                Sem impacto direto: {setoresSemImpactoMobile.map((s) => rotuloParte(s.parte)).join(', ')}
+              </p>
+            )}
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="domino-col-titulos" aria-hidden="true" data-adapt="trilho aux">
+            <span>Divergências ({nosDivergencia.length})</span>
+            <span className="domino-col-titulo-centro" data-adapt="corredor">Fluxo causal</span>
+            <span>
+              Setores ({setoresAtivos.length} · {totalAcoes}{' '}
+              {totalAcoes === 1 ? 'ação' : 'ações'})
+            </span>
+          </div>
+
+          <div className="domino-palco" data-adapt="trilho">
         <div className="domino-col" role="group" aria-label="O que divergiu" data-adapt="lista essencial">
           {nosDivergencia.map((no, noIdx) => {
             const pressionado = isolamentoEfetivo === no.campo;
@@ -795,6 +931,8 @@ export const GrafoDomino = memo(function GrafoDomino({
           )}
         </div>
       </div>
+        </>
+      )}
     </section>
   );
 });

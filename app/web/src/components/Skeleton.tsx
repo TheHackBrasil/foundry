@@ -97,3 +97,39 @@ export function SkeletonCard({
     </div>
   );
 }
+
+export function SkeletonPedido({
+  rotulo = 'Carregando pedido…',
+  className = '',
+}: {
+  rotulo?: string;
+  className?: string;
+}) {
+  return (
+    <div
+      className={className ? `skel-pedido ${className}` : 'skel-pedido'}
+      role="status"
+      aria-busy="true"
+    >
+      <span className="so-leitor">{rotulo}</span>
+      <div className="skel-pedido-cab" aria-hidden="true">
+        <span className="skel skel-titulo" />
+        <span className="skel skel-linha media" />
+      </div>
+      <div className="skel-pedido-kpis" aria-hidden="true">
+        {Array.from({ length: 4 }, (_, i) => (
+          <div key={i} className="skel-pedido-kpi">
+            <span className="skel skel-linha curta" />
+            <span className="skel skel-linha media" />
+          </div>
+        ))}
+      </div>
+      <div className="skel-pedido-abas" aria-hidden="true">
+        <span className="skel skel-pill" />
+        <span className="skel skel-pill" />
+        <span className="skel skel-pill" />
+      </div>
+      <SkeletonCard linhas={4} rotulo="" className="skel-pedido-matriz" />
+    </div>
+  );
+}

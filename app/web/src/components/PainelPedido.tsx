@@ -65,6 +65,7 @@ import {
 } from './icones.tsx';
 import type { TrilhoFonte } from './MatrizFontes.tsx';
 import { PalcoGenUI } from './PalcoGenUI.tsx';
+import { SkeletonPedido } from './Skeleton.tsx';
 import { chaveNotificacao, chaveSinal } from './SinaisEAvisos.tsx';
 import { CardCadeia } from './torre/CardCadeia.tsx';
 import { CardDomino } from './torre/CardDomino.tsx';
@@ -982,6 +983,15 @@ function Conteudo({
               )}
             </h1>
             {daSessao && <span className="pilula-sutil">Sua sessão</span>}
+            <button
+              type="button"
+              className="painel-detalhes-toggle botao-sutil"
+              aria-expanded={detalhesAbertos}
+              aria-controls="painel-meta-detalhes"
+              onClick={() => setDetalhesAbertos((v) => !v)}
+            >
+              {detalhesAbertos ? 'Ocultar detalhes' : 'Detalhes'}
+            </button>
           </div>
 
           {dados.pedido && (
@@ -1047,15 +1057,6 @@ function Conteudo({
             </div>
           )}
 
-          <button
-            type="button"
-            className="painel-detalhes-toggle botao-sutil"
-            aria-expanded={detalhesAbertos}
-            aria-controls="painel-meta-detalhes"
-            onClick={() => setDetalhesAbertos((v) => !v)}
-          >
-            {detalhesAbertos ? 'Ocultar detalhes' : 'Ver detalhes'}
-          </button>
           <div className="painel-meta-linha" id="painel-meta-detalhes" hidden={!detalhesAbertos}>
             <div className="chave-linha">
               <p className="chave mono">
@@ -1131,9 +1132,15 @@ function Conteudo({
                   typeof window !== 'undefined' &&
                   typeof window.matchMedia === 'function' &&
                   window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-                document.getElementById('torre-titulo-tarefas')?.scrollIntoView({
-                  behavior: reduzido ? 'auto' : 'smooth',
-                  block: 'start',
+                const toggle = document.querySelector<HTMLButtonElement>(
+                  '[data-torre-card="tarefas"][data-recolhido="true"] .torre-toggle',
+                );
+                toggle?.click();
+                window.requestAnimationFrame(() => {
+                  document.getElementById('torre-titulo-tarefas')?.scrollIntoView({
+                    behavior: reduzido ? 'auto' : 'smooth',
+                    block: 'start',
+                  });
                 });
               }}
             >
@@ -1341,7 +1348,7 @@ export function PainelPedido({
           <h1 id="pedido-titulo" className="so-leitor">
             Pedido {chaveCurta(id)}
           </h1>
-          <p className="dica">Carregando o pedido…</p>
+          <SkeletonPedido rotulo={`Carregando pedido ${chaveCurta(id)}…`} />
         </>
       )}
       {projecao.estado === 'erro' && (
