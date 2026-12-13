@@ -25,6 +25,7 @@ import { rotuloCanalContato, rotuloParte } from '../format.ts';
 import { usePresencaAnimada } from '../usePresencaAnimada.ts';
 import { useFocoInicialDialogo } from '../useFocoInicialDialogo.ts';
 import { IconeAviso, IconeConfere, IconeErro, IconeFechar, IconeOk } from './icones.tsx';
+import { SkeletonCard } from './Skeleton.tsx';
 
 export interface DrawerAgendaProps {
   aberto: boolean;
@@ -369,10 +370,7 @@ export function DrawerAgenda({
           )}
 
           {carregando && contatos.length === 0 && (
-            <div className="palco-cab-linha" role="status">
-              <span className="cmd-spinner" aria-hidden="true" />
-              <span className="dica">Carregando contatos dos 5 setores…</span>
-            </div>
+            <SkeletonCard linhas={3} rotulo="Carregando contatos dos 5 setores…" />
           )}
 
           <section aria-label="Contatos por papel e canal" style={{ display: 'grid', gap: '0.5rem' }}>

@@ -27,6 +27,7 @@ import {
 } from '../format.ts';
 import { usePresencaAnimada } from '../usePresencaAnimada.ts';
 import { useFocoInicialDialogo } from '../useFocoInicialDialogo.ts';
+import { SkeletonLinhas } from './Skeleton.tsx';
 import {
   IconeConfere,
   IconeCopiar,
@@ -323,7 +324,9 @@ export function DrawerAuditoria({
             <div className="palco-bloco-cab">
               <div className="palco-cab-linha">
                 {!auditoria ? (
-                  <span className="pilula-sutil">Aguardando verificação</span>
+                  <span className="pilula-sutil">
+                    {carregando ? 'Verificando…' : 'Aguardando verificação'}
+                  </span>
                 ) : auditoria.valida ? (
                   <span className="pilula-ok">
                     <IconeOk />
@@ -353,6 +356,10 @@ export function DrawerAuditoria({
                 </button>
               )}
             </div>
+
+            {carregando && !auditoria && (
+              <SkeletonLinhas linhas={3} rotulo="Verificando cadeia de eventos…" />
+            )}
 
             {auditoria && !auditoria.valida && (
               <div role="alert" style={{ display: 'grid', gap: '0.375rem' }}>

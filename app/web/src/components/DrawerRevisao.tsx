@@ -31,6 +31,7 @@ import { useFocoInicialDialogo } from '../useFocoInicialDialogo.ts';
 import { EvidenciaBotao, EvidenciaHash } from '../operacao/LinhaTempoCaso.tsx';
 import { obterEvidenciaRevisao } from '../operacao/api.ts';
 import { IconeConfere, IconeDiverge, IconeErro, IconeFechar, IconeOk } from './icones.tsx';
+import { SkeletonCard } from './Skeleton.tsx';
 
 // Quem chamou a revisão (spec 0019, RF16): o caso/pedido em contexto sobe na
 // fila e itemId rola até o item exato do deep link. Só ids — nada de token.
@@ -966,8 +967,8 @@ export function DrawerRevisao({
             </div>
             <p className="meta">
               {contexto?.pedidoId
-                ? `Declarações do pedido ${chaveCurta(contexto.pedidoId)} em primeiro; o restante da fila segue abaixo.`
-                : 'Planilhas com layout desconhecido, PDFs incertos ou documentos sem pedido.'}
+                ? `Pedido ${chaveCurta(contexto.pedidoId)} em primeiro.`
+                : 'Itens aguardando sua decisão.'}
             </p>
           </div>
 
@@ -1022,10 +1023,7 @@ export function DrawerRevisao({
           )}
 
           {carregando && itens.length === 0 && (
-            <div className="palco-cab-linha" role="status">
-              <span className="cmd-spinner" aria-hidden="true" />
-              <span className="dica">Carregando itens da fila de revisão…</span>
-            </div>
+            <SkeletonCard linhas={3} rotulo="Carregando fila de revisão…" />
           )}
 
           {!carregando && !erroCarga && itens.length === 0 && (
@@ -1034,10 +1032,7 @@ export function DrawerRevisao({
                 <IconeConfere />
                 Fila limpa
               </span>
-              <p className="dica">
-                Nenhum documento aguardando revisão. Envie uma planilha fora do padrão ou um PDF
-                para testar a triagem assistida.
-              </p>
+              <p className="dica">Nenhum documento aguardando revisão.</p>
             </div>
           )}
 
