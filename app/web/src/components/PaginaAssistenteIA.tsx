@@ -99,6 +99,7 @@ import { despacharComandoAssistente } from './assistente/intencaoMandato.ts';
 import { PalcoGenUI } from './PalcoGenUI.tsx';
 import { SuperficieMineralIA, type EstadoSuperficieIA } from './SuperficieMineralIA.tsx';
 import { VisualizadorVoz } from './VisualizadorVoz.tsx';
+import { VisualizadorAudioShader, type VisualizadorAudioHandle } from './VisualizadorAudioShader.tsx';
 
 function iconeDaPartida(tipo: TipoPartida) {
   switch (tipo) {
@@ -190,6 +191,7 @@ export function PaginaAssistenteIA({
   const abortRef = useRef<AbortController | null>(null);
   const sairSantuarioTimerRef = useRef<number | null>(null);
   const turnoSeqRef = useRef(0);
+  const vizAudioRef = useRef<VisualizadorAudioHandle | null>(null);
   const turnosCountRef = useRef(0);
   const turnosRef = useRef<TurnoIA[]>([]);
   const comandoInicialConsumidoRef = useRef<string | null>(null);
@@ -328,6 +330,21 @@ export function PaginaAssistenteIA({
   });
 
   const cancelarReconhecimento = voz.cancelar;
+
+  // A pill inferior mobile recolhe durante a escuta (spec 0037): o sinal
+  // desce por evento de janela porque esta página carrega sob demanda e
+  // fica fora da árvore de props do App.
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent('forseti:ia-voz', { detail: { ouvindo: voz.ouvindo } }));
+  }, [voz.ouvindo]);
+
+  useEffect(
+    () => () => {
+      window.dispatchEvent(new CustomEvent('forseti:ia-voz', { detail: { ouvindo: false } }));
+    },
+    [],
+  );
+
   const cancelarVoz = useCallback(() => {
     concluiuComFocoRef.current = true;
     cancelarReconhecimento();
@@ -697,11 +714,13 @@ export function PaginaAssistenteIA({
             tools: acumularToolTurno(t.tools, ev),
           }));
         } else if (ev.tipo === 'texto_delta') {
+          vizAudioRef.current?.pulse(Math.min(1, 0.55 + (ev.delta?.length ?? 8) * 0.03));
           atualizarTurno(turnoId, (t) => ({
             ...t,
             textoAgente: t.textoAgente + ev.delta,
           }));
         } else if (ev.tipo === 'bloco') {
+          vizAudioRef.current?.pulse(0.85);
           setForjaSeq((s) => s + 1);
           atualizarTurno(turnoId, (t) => ({
             ...t,
@@ -1028,6 +1047,19 @@ export function PaginaAssistenteIA({
     : algumTurnoStreaming
       ? 'processando'
       : 'ocioso';
+
+  // Estado do visualizador de áudio em 4 estágios (spec 0037): thinking
+  // enquanto o turno ativo ainda não emitiu texto nem bloco; streaming
+  // quando a resposta já está fluindo.
+  const turnoEmVoo = turnos.find((t) => t.carregando);
+  const estadoVisualizador: 'idle' | 'listening' | 'thinking' | 'streaming' = voz.ouvindo
+    ? 'listening'
+    : turnoEmVoo
+      ? turnoEmVoo.textoAgente || turnoEmVoo.blocosStream.length > 0
+        ? 'streaming'
+        : 'thinking'
+      : 'idle';
+  const visualizadorPalcoAtivo = voz.ouvindo || algumTurnoStreaming;
 
   const textoTempoVoz =
     voz.fase === 'iniciando'
@@ -1441,6 +1473,18 @@ export function PaginaAssistenteIA({
           }}
         >
           <div className="ia-composer-shell">
+            {visualizadorPalcoAtivo && (
+              <div className="ia-voz-palco" data-estado={estadoVisualizador}>
+                <VisualizadorAudioShader
+                  ref={vizAudioRef}
+                  estado={estadoVisualizador}
+                  enquadramento="stage"
+                  analyserRef={voz.analyserRef}
+                  energiaRef={voz.energiaRef}
+                  movimentoReduzido={voz.movimentoReduzido}
+                />
+              </div>
+            )}
             {(voz.erro || erroInput) && (
               <div className="ia-composer-alertas">
                 {voz.erro && (

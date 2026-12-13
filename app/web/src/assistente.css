@@ -1849,6 +1849,22 @@ main[data-rota='assistente'] {
   opacity: 1;
 }
 
+/* Palco do visualizador de áudio reativo (spec 0037, prancha 06): faixa
+   localizada acima do composer, nunca fullscreen — substitui as barrinhas
+   de 128x32 por um palco óptico de ~340x112 quando voz ou stream estão
+   ativos. */
+.ia-voz-palco {
+  width: 100%;
+  max-width: 21.25rem;
+  margin-inline: auto;
+  aspect-ratio: 340 / 112;
+  border-radius: var(--r-md);
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px var(--border);
+  background: color-mix(in srgb, var(--surface) 72%, transparent);
+  animation: fade-simples 200ms var(--ease-out) both;
+}
+
 .ia-composer-shell {
   width: 100%;
   max-width: 48rem;

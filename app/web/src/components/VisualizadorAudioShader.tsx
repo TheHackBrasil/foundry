@@ -2,7 +2,7 @@
 // quadro — o componente monta o motor uma vez e passa estado/tema/movimento
 // por refs de instância. Fallback SVG estático em prefers-reduced-motion e
 // quando o WebGL não sobe ou o contexto se perde.
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type RefObject } from 'react';
 import {
   criarVisualizadorAudio,
   type EstadoVisualizadorAudio,
@@ -66,14 +66,20 @@ function FallbackEstatico({ enquadramento }: { enquadramento: EnquadramentoVisua
   );
 }
 
-export function VisualizadorAudioShader({
+export interface VisualizadorAudioHandle {
+  /** Pulso de stream (chunk de texto/bloco chegando): alimenta a correnteza
+      de gotículas sem provocar re-render. */
+  pulse: (forca?: number) => void;
+}
+
+export const VisualizadorAudioShader = forwardRef<VisualizadorAudioHandle, VisualizadorAudioShaderProps>(function VisualizadorAudioShader({
   estado,
   enquadramento,
   analyserRef,
   energiaRef,
   movimentoReduzido = false,
   className,
-}: VisualizadorAudioShaderProps) {
+}: VisualizadorAudioShaderProps, ref) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const instanciaRef = useRef<VisualizadorAudioInstancia | null>(null);
   const [semWebgl, setSemWebgl] = useState(false);
@@ -104,6 +110,10 @@ export function VisualizadorAudioShader({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [movimentoReduzido]);
+
+  useImperativeHandle(ref, () => ({
+    pulse: (forca?: number) => instanciaRef.current?.pulseStream(forca),
+  }));
 
   // Mudanças de estado/tema chegam por instância, sem re-render.
   useEffect(() => {
@@ -137,4 +147,4 @@ export function VisualizadorAudioShader({
       <canvas ref={canvasRef} className="vas-canvas" aria-hidden="true" />
     </div>
   );
-}
+});
