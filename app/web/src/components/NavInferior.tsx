@@ -20,7 +20,10 @@ interface Props {
   abaAtiva: AbaNavInferior;
   revisaoPendentes: number;
   aoAbrirMenu: () => void;
-  aoAbrirModalIA: () => void;
+  // Recebe o centro X (viewport) da esfera da IA: é a origem real de onde
+  // o sheet do ModalIA nasce (re-remedição P2); sem medida, o modal usa o
+  // fallback 50% 100% do CSS.
+  aoAbrirModalIA: (origemX?: number) => void;
   recolhida: boolean;
   menuAberto: boolean;
   menuBtnRef?: RefObject<HTMLButtonElement | null>;
@@ -147,7 +150,10 @@ export function NavInferior({
             data-ativo={iaAtiva ? 'true' : 'false'}
             aria-current={iaAtiva ? 'page' : undefined}
             aria-label="Assistente IA"
-            onClick={aoAbrirModalIA}
+            onClick={(e) => {
+              const ret = e.currentTarget.getBoundingClientRect();
+              aoAbrirModalIA(ret.left + ret.width / 2);
+            }}
           >
             <IconePrismaIA />
           </button>

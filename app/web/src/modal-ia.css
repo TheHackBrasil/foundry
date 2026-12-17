@@ -37,13 +37,15 @@
   border-radius: var(--r-lg) var(--r-lg) 0 0;
   box-shadow: var(--shadow-float);
   opacity: 0;
-  /* Nav v3 §7: o modal nasce do eixo da esfera da IA (50% 100%). */
-  transform-origin: 50% 100%;
-  transform: translate3d(0, 18px, 0);
+  /* Nav v3 §7 + P2: o sheet nasce do eixo da esfera da IA. A origem real
+     chega em --mia-origin-x (px dentro do painel, medida do gatilho); sem
+     gatilho medido, o fallback é o centro da base (50% 100%). */
+  transform-origin: var(--mia-origin-x, 50%) 100%;
+  transform: translate3d(0, 18px, 0) scale(0.97);
 }
 .mia[data-fase='aberto'] {
   opacity: 1;
-  transform: translate3d(0, 0, 0);
+  transform: translate3d(0, 0, 0) scale(1);
   transition:
     opacity 160ms var(--ease-out),
     transform 180ms var(--ease-enter);
@@ -319,5 +321,11 @@
   .mia-veu,
   .mia {
     transition: none;
+  }
+  /* Só opacidade: nada de translate/scale animado nem parado fora do lugar. */
+  .mia,
+  .mia[data-fase='aberto'],
+  .mia[data-fase='saindo'] {
+    transform: none;
   }
 }

@@ -4,7 +4,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { ModalIA, prepararEnvioModalIA } from './ModalIA.tsx';
+import { ModalIA, origemRelativaModalIA, prepararEnvioModalIA } from './ModalIA.tsx';
 
 describe('prepararEnvioModalIA (contrato puro de envio)', () => {
   it('texto aparado vira comando com o pedido em contexto', () => {
@@ -23,6 +23,27 @@ describe('prepararEnvioModalIA (contrato puro de envio)', () => {
   it('texto vazio ou só espaços não envia nada', () => {
     expect(prepararEnvioModalIA('', 'PED-9')).toBeNull();
     expect(prepararEnvioModalIA('   ', null)).toBeNull();
+  });
+});
+
+describe('origemRelativaModalIA (origem do sheet a partir do gatilho)', () => {
+  it('desconta a borda do painel: centro da esfera vira X local', () => {
+    // Painel em tela cheia (mobile): X da viewport é o X local do sheet.
+    expect(origemRelativaModalIA(166, 0, 390)).toBe(166);
+    expect(origemRelativaModalIA(134, 0, 320)).toBe(134);
+    // Painel deslocado (cartão desktop/offset): desconta a borda esquerda.
+    expect(origemRelativaModalIA(166, 16, 390)).toBe(150);
+  });
+
+  it('prende a origem à largura do painel quando o gatilho está fora dele', () => {
+    expect(origemRelativaModalIA(1000, 200, 480)).toBe(480);
+    expect(origemRelativaModalIA(50, 200, 480)).toBe(0);
+  });
+
+  it('sem gatilho medido (ou medida inválida) volta undefined para o fallback 50%', () => {
+    expect(origemRelativaModalIA(undefined, 0, 390)).toBeUndefined();
+    expect(origemRelativaModalIA(Number.NaN, 0, 390)).toBeUndefined();
+    expect(origemRelativaModalIA(166, 0, 0)).toBeUndefined();
   });
 });
 
@@ -100,6 +121,27 @@ describe('ModalIA: wiring do envio e estrutura (contrato de fonte)', () => {
   it('M2: sair da aba Falar interrompe a escuta, não só fechar o modal', () => {
     expect(src).toContain("(!aberto || modo !== 'falar') && voz.ouvindo");
     expect(src).toContain('[aberto, modo]');
+  });
+
+  it('P2: origem real do gatilho via --mia-origin-x, com fallback e scale só na entrada', () => {
+    // ModalIA recebe originX (viewport), mede o painel em layout e injeta a variável.
+    expect(src).toContain('originX?: number');
+    expect(src).toContain('origemRelativaModalIA(originX, veuLeft + painel.offsetLeft, painel.offsetWidth)');
+    expect(src).toContain("'--mia-origin-x': `${origemRelativa}px`");
+    const css = readFileSync(new URL('../modal-ia.css', import.meta.url), 'utf8');
+    expect(css).toContain('transform-origin: var(--mia-origin-x, 50%) 100%;');
+    expect(css).toContain('transform: translate3d(0, 18px, 0) scale(0.97);');
+    expect(css).toContain('transform: translate3d(0, 0, 0) scale(1);');
+    // Reduced-motion: só opacidade, sem translate/scale em nenhum estado.
+    const reduzido = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce)'));
+    expect(reduzido).toContain('transform: none;');
+    // Fio completo: a esfera mede o próprio centro e o App guarda e repassa.
+    const nav = readFileSync(new URL('./NavInferior.tsx', import.meta.url), 'utf8');
+    expect(nav).toContain('e.currentTarget.getBoundingClientRect()');
+    expect(nav).toContain('aoAbrirModalIA(ret.left + ret.width / 2)');
+    const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
+    expect(app).toContain('setModalIAOrigemX(origemX)');
+    expect(app).toContain('originX={modalIAOrigemX}');
   });
 
   it('B3-final: atalhos da paleta suspensos enquanto o modal está aberto', () => {

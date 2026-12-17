@@ -181,6 +181,8 @@ export function App() {
   // Pill inferior mobile (spec 0037): modal de IA próprio + sinais de
   // recolhimento na rota #/ia (composer focado ou escuta de voz ativa).
   const [modalIAAberto, setModalIAAberto] = useState(false);
+  // Centro X (viewport) do gatilho que abriu o modal: origem do sheet.
+  const [modalIAOrigemX, setModalIAOrigemX] = useState<number | undefined>(undefined);
   const [iaVozAtiva, setIaVozAtiva] = useState(false);
   const [iaComposerFocado, setIaComposerFocado] = useState(false);
   const [focoPendenteTorre, setFocoPendenteTorre] = useState<AlvoFocoGenUI | null>(null);
@@ -865,7 +867,10 @@ export function App() {
             abaAtiva={abaNavInferior}
             revisaoPendentes={torre.revisaoPendentes}
             aoAbrirMenu={() => setMenuMobileAberto((a) => !a)}
-            aoAbrirModalIA={() => setModalIAAberto(true)}
+            aoAbrirModalIA={(origemX) => {
+              setModalIAOrigemX(origemX);
+              setModalIAAberto(true);
+            }}
             recolhida={navInferiorRecolhida}
             menuAberto={menuMobileAberto}
             menuBtnRef={menuBtnRef}
@@ -875,6 +880,7 @@ export function App() {
 
       <ModalIA
         aberto={modalIAAberto}
+        originX={modalIAOrigemX}
         aoFechar={() => setModalIAAberto(false)}
         pedidos={listaPedidos}
         pedidoId={torre.selecionado}

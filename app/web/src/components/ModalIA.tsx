@@ -2,7 +2,7 @@
 // da paleta de busca. Digitar ou Falar terminam no mesmo caminho já
 // existente — abrirAssistente(comando, pedidoId) navega para #/ia e
 // auto-executa; o modal é só o portão de entrada polegar-friendly.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import type { PedidoResumo } from '../api.ts';
 import { useVoz } from '../useVoz.ts';
@@ -15,6 +15,9 @@ import { VisualizadorAudioShader } from './VisualizadorAudioShader.tsx';
 
 interface Props {
   aberto: boolean;
+  // Centro X (viewport, px) do botão que abriu o modal, quando há gatilho
+  // medido (esfera da pill). Ausente, o sheet usa o fallback 50% 100%.
+  originX?: number;
   aoFechar: () => void;
   pedidos: readonly PedidoResumo[];
   pedidoId: string | null;
@@ -34,6 +37,21 @@ export function prepararEnvioModalIA(
   return { comando: limpo, ...(pedidoId ? { pedidoId } : {}) };
 }
 
+// Origem do sheet dentro do próprio painel: o gatilho chega em X da
+// viewport e o transform-origin do .mia é relativo à caixa do .mia, então
+// desconta a borda esquerda do painel e prende o resultado à largura dele
+// (cartão desktop centrado é mais estreito que a viewport).
+export function origemRelativaModalIA(
+  origemViewportX: number | undefined,
+  painelLeft: number,
+  painelWidth: number,
+): number | undefined {
+  if (origemViewportX === undefined || !Number.isFinite(origemViewportX) || !(painelWidth > 0)) {
+    return undefined;
+  }
+  return Math.min(Math.max(origemViewportX - painelLeft, 0), painelWidth);
+}
+
 const CHIPS_SUGESTAO = [
   'Resumir a situação do pedido',
   'Quais são as pendências agora?',
@@ -43,10 +61,24 @@ const CHIPS_SUGESTAO = [
 
 const SAIDA_MS = 180;
 
-export function ModalIA({ aberto, aoFechar, pedidos, pedidoId, aoAbrirAssistente }: Props) {
+export function ModalIA({ aberto, originX, aoFechar, pedidos, pedidoId, aoAbrirAssistente }: Props) {
   const presenca = usePresencaAnimada(aberto, SAIDA_MS);
   const painelRef = useRef<HTMLDivElement | null>(null);
   const campoRef = useRef<HTMLTextAreaElement | null>(null);
+  const [origemRelativa, setOrigemRelativa] = useState<number | undefined>(undefined);
+
+  // Mede o painel em layout (offset*, sem o transform da entrada) antes da
+  // pintura: converte o X do gatilho em origem local do sheet. Sem gatilho,
+  // a variável fica ausente e o CSS cai no fallback 50% 100%.
+  useLayoutEffect(() => {
+    const painel = painelRef.current;
+    if (!aberto || !presenca.montado || !painel || originX === undefined) {
+      setOrigemRelativa(undefined);
+      return;
+    }
+    const veuLeft = painel.offsetParent?.getBoundingClientRect().left ?? 0;
+    setOrigemRelativa(origemRelativaModalIA(originX, veuLeft + painel.offsetLeft, painel.offsetWidth));
+  }, [aberto, presenca.montado, originX]);
   useFocoInicialDialogo(aberto && presenca.montado, painelRef, campoRef);
 
   const [modo, setModo] = useState<ModoModal>('digitar');
@@ -156,6 +188,11 @@ export function ModalIA({ aberto, aoFechar, pedidos, pedidoId, aoAbrirAssistente
         aria-label="Perguntar ao assistente IA"
         className="mia"
         data-fase={presenca.fase}
+        style={
+          origemRelativa !== undefined
+            ? ({ '--mia-origin-x': `${origemRelativa}px` } as CSSProperties)
+            : undefined
+        }
       >
         <div className="mia-topo">
           <span className="mia-contexto" title={rotuloContexto}>
