@@ -1,10 +1,14 @@
-// Pill inferior mobile (spec 0037): label visível só na aba ativa, slots de
-// largura fixa e igual, IA neutra sem roxo, ponto lavanda de revisão no menu.
+// Pill inferior mobile (spec 0037, nav v3 positiva): icon-only sem label
+// fantasma (estado por peso regular<->fill do Phosphor), ordem 2+1+2 com
+// Mandatos na pill, esfera da IA em ametista dentro do relevo positivo,
+// menu como FAB flutuante fora da pill, recolhimento conjunto (M1), fim do
+// fundo azul ao clicar (Seção 8) e reduced-motion sem deslocamento.
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { NavInferior } from './NavInferior.tsx';
+import { IconeNavPedidos } from './icones.tsx';
 
 const base = {
   abaAtiva: null,
@@ -15,53 +19,83 @@ const base = {
   menuAberto: false,
 };
 
-describe('NavInferior (pill mobile)', () => {
-  it('label real aparece só na aba ativa; inativas levam label fantasma oculto', () => {
+const lerCssNav = () => readFileSync(new URL('../nav-inferior.css', import.meta.url), 'utf8');
+const lerStyles = () => readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+const lerApp = () => readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
+const caminhoDoPath = (html: string) => html.match(/<path d="([^"]+)"/)?.[1];
+
+describe('NavInferior (pill mobile v3 positiva)', () => {
+  it('(a) icon-only: nenhum label fantasma nem texto de aba na pill', () => {
     const html = renderToStaticMarkup(createElement(NavInferior, { ...base, abaAtiva: 'casos' }));
-    // Aba ativa: label visível sem a classe fantasma.
-    expect(html).toContain('navi-label">Casos</span>');
-    // Inativas: o rótulo existe só como fantasma aria-hidden (mesma geometria).
-    expect(html).toContain('navi-label-fantasma" aria-hidden="true">Início</span>');
-    expect(html).toContain('navi-label-fantasma" aria-hidden="true">Pedidos</span>');
-    expect(html).not.toContain('navi-label">Início</span>');
-    expect(html).not.toContain('navi-label">Pedidos</span>');
+    expect(html).not.toContain('navi-label');
+    expect(html).not.toContain('fantasma');
+    expect(html).not.toContain('>Casos<');
+    expect(html).not.toContain('>Pedidos<');
+    // Grade fixa por slot: ícone centrado sem linha reservada de texto.
+    expect(lerCssNav()).toContain('place-items: center');
   });
 
-  it('aria-current=page só no destino ativo', () => {
-    const html = renderToStaticMarkup(createElement(NavInferior, { ...base, abaAtiva: 'pedidos' }));
-    const correntes = html.match(/aria-current="page"/g) ?? [];
-    expect(correntes).toHaveLength(1);
-    expect(html).toContain('navi-label">Pedidos</span>');
+  it('(a) estado ativo é peso fill; inativo é regular (Phosphor)', () => {
+    const fill = caminhoDoPath(
+      renderToStaticMarkup(createElement(IconeNavPedidos, { ativo: true })),
+    );
+    const regular = caminhoDoPath(
+      renderToStaticMarkup(createElement(IconeNavPedidos, { ativo: false })),
+    );
+    expect(fill).toBeTruthy();
+    expect(regular).toBeTruthy();
+    expect(fill).not.toBe(regular);
+    const ativo = renderToStaticMarkup(createElement(NavInferior, { ...base, abaAtiva: 'pedidos' }));
+    expect(ativo).toContain(`d="${fill}"`);
+    expect(ativo).not.toContain(`d="${regular}"`);
+    const inativo = renderToStaticMarkup(createElement(NavInferior, { ...base, abaAtiva: 'inicio' }));
+    expect(inativo).toContain(`d="${regular}"`);
+    expect(inativo).not.toContain(`d="${fill}"`);
   });
 
-  it('todo item da pill tem nome acessível mesmo inativo (B1, WCAG 4.1.2)', () => {
-    const html = renderToStaticMarkup(createElement(NavInferior, { ...base, abaAtiva: null }));
-    // Inativos: ícone é decorativo e o único texto é fantasma aria-hidden,
-    // então o nome vem do aria-label do próprio link/botão.
-    expect(html).toContain('aria-label="Início"');
-    expect(html).toContain('aria-label="Casos"');
-    expect(html).toContain('aria-label="Pedidos"');
-    expect(html).toContain('aria-label="Assistente IA"');
-    expect(html).toContain('aria-label="Abrir menu"');
-  });
-
-  it('sem aba ativa nenhum slot acende (rotas fora dos 4 destinos)', () => {
-    const html = renderToStaticMarkup(createElement(NavInferior, { ...base, abaAtiva: null }));
-    expect(html).not.toContain('aria-current="page"');
-    expect(html).not.toContain('data-ativo="true"');
-  });
-
-  it('os 5 slots usam a mesma classe de largura fixa navi-slot', () => {
+  it('(c) ordem 2+1+2 na pill: Início · Pedidos · IA · Mandatos · Casos', () => {
     const html = renderToStaticMarkup(createElement(NavInferior, { ...base, abaAtiva: 'inicio' }));
-    const slots = html.match(/navi-slot/g) ?? [];
-    // 3 destinos + IA + menu (menu tem classe extra navi-menu)
-    expect(slots.length).toBeGreaterThanOrEqual(5);
+    const ordem = ['aria-label="Início"', 'aria-label="Pedidos"', 'aria-label="Assistente IA"', 'aria-label="Mandatos"', 'aria-label="Casos"'];
+    const posicoes = ordem.map((alvo) => html.indexOf(alvo));
+    expect(posicoes.every((p) => p >= 0)).toBe(true);
+    expect(posicoes).toEqual([...posicoes].sort((a, b) => a - b));
     expect(html).toContain('href="#/"');
-    expect(html).toContain('href="#/casos"');
     expect(html).toContain('href="#/pedidos"');
+    expect(html).toContain('href="#/mandatos"');
+    expect(html).toContain('href="#/casos"');
   });
 
-  it('ponto lavanda de revisão aparece no menu só quando há pendência', () => {
+  it('(c) menu é FAB fora da pill, com aria-expanded/aria-controls do drawer', () => {
+    const html = renderToStaticMarkup(createElement(NavInferior, { ...base, abaAtiva: 'inicio' }));
+    expect(html).toContain('navi-menu-fab');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('aria-controls="painel-lateral"');
+    // FAB depois da pill, mas dentro do mesmo <nav> (recolhe junto).
+    expect(html.indexOf('navi-menu-fab')).toBeGreaterThan(html.indexOf('href="#/casos"'));
+    expect(html.indexOf('navi-menu-fab')).toBeLessThan(html.indexOf('</nav>'));
+    const aberto = renderToStaticMarkup(createElement(NavInferior, { ...base, menuAberto: true }));
+    expect(aberto).toContain('aria-expanded="true"');
+    expect(aberto).toContain('aria-label="Fechar menu"');
+  });
+
+  it('aria-current=page só no destino ativo (inclui Mandatos)', () => {
+    for (const aba of ['inicio', 'pedidos', 'ia', 'mandatos', 'casos'] as const) {
+      const html = renderToStaticMarkup(createElement(NavInferior, { ...base, abaAtiva: aba }));
+      expect(html.match(/aria-current="page"/g) ?? [], aba).toHaveLength(1);
+    }
+    const sem = renderToStaticMarkup(createElement(NavInferior, { ...base, abaAtiva: null }));
+    expect(sem).not.toContain('aria-current="page"');
+    expect(sem).not.toContain('data-ativo="true"');
+  });
+
+  it('todo item icon-only tem nome acessível mesmo inativo (B1, WCAG 4.1.2)', () => {
+    const html = renderToStaticMarkup(createElement(NavInferior, { ...base, abaAtiva: null }));
+    for (const rotulo of ['Início', 'Pedidos', 'Assistente IA', 'Mandatos', 'Casos', 'Abrir menu']) {
+      expect(html).toContain(`aria-label="${rotulo}"`);
+    }
+  });
+
+  it('ponto de revisão aparece no FAB só quando há pendência', () => {
     const sem = renderToStaticMarkup(createElement(NavInferior, { ...base, revisaoPendentes: 0 }));
     expect(sem).not.toContain('navi-ponto');
     const com = renderToStaticMarkup(
@@ -71,43 +105,72 @@ describe('NavInferior (pill mobile)', () => {
     expect(com).toContain('3 revisões pendentes');
   });
 
-  it('aba IA é botão neutro (não link) e não carrega tint nem borda roxa no CSS', () => {
+  it('esfera da IA: ametista da spec v3 (contrato antigo de neutralidade revertido)', () => {
     const html = renderToStaticMarkup(createElement(NavInferior, { ...base, abaAtiva: 'ia' }));
+    expect(html).toContain('navi-ia');
     expect(html).toContain('aria-label="Assistente IA"');
-    expect(html).toContain('navi-label">IA</span>');
-    const css = readFileSync(new URL('../nav-inferior.css', import.meta.url), 'utf8');
-    // Neutro por contrato: nenhuma regra da pill usa a cor de mudança/roxo.
-    expect(css).not.toContain('--change');
-    expect(css).not.toContain('rgba(101,65,153');
+    const css = lerCssNav();
+    expect(css).toContain('#754fae');
+    expect(css).toContain('#59358b');
+    expect(css).toContain('brightness(0.92)');
   });
 
-  it('recolhida marca data-recolhida para o CSS esconder na rota da IA', () => {
+  it('(d) recolhida marca data-recolhida no nav inteiro (pill + FAB juntos)', () => {
     const html = renderToStaticMarkup(createElement(NavInferior, { ...base, recolhida: true }));
     expect(html).toContain('data-recolhida="true"');
+    expect(lerCssNav()).toContain(".navi[data-recolhida='true']");
+    // M1 no App: só recolhe na rota da IA com voz ativa ou composer focado.
+    expect(lerApp()).toContain("tarefaAtual === 'assistente' && (iaVozAtiva || iaComposerFocado)");
   });
 
-  it('CSS garante slots fixos, alvo >=44px e pill só no mobile', () => {
-    const css = readFileSync(new URL('../nav-inferior.css', import.meta.url), 'utf8');
-    // Base mobile-first estreita; degrau pleno de 60px entra por min-width
-    // (spec 0036: zero max-width no app/web).
-    expect(css).toContain('width: 3.25rem');
+  it('(b) Seção 8: tap-highlight transparente e :active sem azul na nav e na base', () => {
+    const css = lerCssNav();
+    expect(css).toContain('-webkit-tap-highlight-color: transparent');
+    expect(css).toContain('-webkit-user-select: none');
+    expect(css).toContain('-webkit-touch-callout: none');
+    expect(css).toContain('.navi-slot:active');
+    expect(css).toContain('scale(0.94)');
+    expect(css).toContain('.navi-ia:active');
+    expect(css).toContain('.navi-menu-fab:active');
+    expect(css).not.toMatch(/background:\s*blue/);
+    expect(css).not.toContain('#0000ff');
+    expect(lerStyles()).toContain('button, a { -webkit-tap-highlight-color: transparent');
+    // Clique nunca desenha anel; teclado (focus-visible) mantém o anel.
+    expect(css).toContain(':focus:not(:focus-visible)');
+    expect(css).toContain('.navi-slot:focus-visible');
+    expect(css).toContain('outline: 2px solid var(--focus)');
+  });
+
+  it('(e) reduced-motion: cross-fade de opacidade, sem deslocamento animado', () => {
+    const css = lerCssNav();
+    expect(css).toContain('@media (prefers-reduced-motion: reduce)');
+    expect(css).toContain('transition: opacity 100ms ease');
+    expect(lerStyles()).toContain(".rota-palco[data-dir='1']");
+    expect(lerStyles()).toContain('entrar-rota-prox');
+    expect(lerApp()).toContain('data-dir={palcoDir.dir}');
+  });
+
+  it('geometria positiva: grades 320/390, domo travado e indicador por data-aba', () => {
+    const css = lerCssNav();
+    expect(css).toContain('grid-template-columns: 4px 44px 2px 44px 8px 44px 8px 44px 2px 44px 4px');
+    expect(css).toContain('grid-template-columns: 8px 52px 2px 52px 12px 48px 12px 52px 2px 52px 8px');
     expect(css).toContain('@media (min-width: 22.5625rem)');
-    expect(css).toContain('width: 3.75rem');
-    expect(css).toContain('min-height: 3rem');
+    expect(css).toContain('padding-bottom: max(8px, env(safe-area-inset-bottom, 0px))');
+    expect(css).toContain(".navi-pill[data-aba='pedidos'] .navi-indicador");
+    expect(css).toContain('transform 220ms cubic-bezier(0.22, 1, 0.36, 1)');
+    expect(css).toContain('blur(18px)');
+    expect(css).toContain('@supports not');
+    expect(css).not.toContain('@media (max-' + 'width');
+    const html = renderToStaticMarkup(createElement(NavInferior, { ...base, abaAtiva: 'mandatos' }));
+    expect(html).toContain('data-aba="mandatos"');
+    expect(html).toContain('navi-indicador');
+  });
+
+  it('CSS garante alvos >=44px nos dois degraus e pill só no mobile', () => {
+    const css = lerCssNav();
+    expect(css).toContain('width: 44px');
+    expect(css).toContain('width: 52px');
     expect(css).toContain('@media (min-width: 60rem)');
     expect(css).toContain('.navi { display: none; }');
-    // Liquid Glass com blur contido e fallback sem backdrop-filter
-    expect(css).toContain('blur(16px)');
-    expect(css).toContain('@supports not');
-    // Zero max-width: mobile-first estrito em todo o arquivo
-    expect(css).not.toContain('@media (max-' + 'width');
-  });
-
-  it('geometria de linhas fixas (D3) e label de 12px (D7)', () => {
-    const css = readFileSync(new URL('../nav-inferior.css', import.meta.url), 'utf8');
-    expect(css).toContain('grid-template-rows: 1.1875rem 0.75rem');
-    expect(css).toContain('font-size: 0.75rem');
-    // focus-visible acompanha a forma de pill nos slots
-    expect(css).toContain('.navi-slot:focus-visible');
   });
 });

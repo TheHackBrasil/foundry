@@ -17,7 +17,16 @@ main[data-rota='assistente'] {
   display: flex;
   flex-direction: column;
   min-height: 100%;
-  animation: none;
+  /* Nav v3 §7: na IA o canvas WebGL fica estável — só o conteúdo entra em
+     opacidade (keyframes em styles.css), sem deslize do palco. */
+  animation: entrar-rota-opacidade 220ms var(--ease-out) backwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rota-palco[data-rota='ia'],
+  .rota-palco[data-rota='assistente'] {
+    animation: fade-simples 100ms ease both;
+  }
 }
 
 .ia-estudio {

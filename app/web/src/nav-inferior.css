@@ -1,7 +1,11 @@
-/* Pill inferior de navegação mobile (spec 0037).
-   Liquid Glass em CSS puro — backdrop-filter com blur contido, fio
-   especular no topo e fallback sólido translúcido. Nada de WebGL contínuo:
-   a pill é composited-only (transform/opacity) e vive fora do fluxo. */
+/* Pill inferior de navegação mobile (spec 0037, nav v3 positiva).
+   Relevo positivo convexo em Liquid Glass (backdrop-filter recortado pelo
+   contorno SVG do domo, zero recorte negativo), ordem 2+1+2 icon-only,
+   esfera da IA em ametista abraçada pelo domo e menu como FAB flutuante
+   fora da pill. Base mobile-first de 320px; o degrau pleno de 390px entra
+   por min-width (spec 0036: zero max-width). padding-bottom de 8px trava o
+   topo do domo em y=772 (390px) e preserva o gap D2 de 12px até o composer
+   da IA sem tocar no padding do dock. */
 
 .navi {
   position: fixed;
@@ -10,61 +14,151 @@
   z-index: 30;
   display: flex;
   justify-content: center;
-  padding-bottom: max(0.625rem, env(safe-area-inset-bottom, 0px));
+  align-items: flex-end;
+  gap: 8px;
+  padding-bottom: max(8px, env(safe-area-inset-bottom, 0px));
   pointer-events: none;
   transform: translate3d(0, 0, 0);
-  transition: transform 240ms var(--ease-out), opacity 200ms var(--ease-out);
+  transition:
+    transform 240ms var(--ease-out),
+    opacity 200ms var(--ease-out),
+    visibility 0s linear 0s;
 }
+/* Recolhimento conjunto (M1): pill e FAB somem juntos — só quando o App
+   marca data-recolhida (voz ativa ou composer focado na rota da IA). */
 .navi[data-recolhida='true'] {
-  transform: translate3d(0, calc(100% + 1rem), 0);
+  transform: translate3d(0, calc(100% + 28px), 0);
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
+  transition:
+    transform 240ms var(--ease-out),
+    opacity 200ms var(--ease-out),
+    visibility 0s linear 240ms;
+}
+
+/* Seção 8: fim do fundo azul ao clicar/tocar em toda a nav — sem flash
+   nativo do navegador, sem seleção e sem callout de pressão longa. */
+.navi a,
+.navi button {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .navi-pill {
+  position: relative;
+  width: 248px;
+  height: 60px;
+  flex: none;
   pointer-events: auto;
-  display: flex;
-  align-items: stretch;
-  gap: 0;
-  padding: 0.375rem;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--surface) 68%, transparent);
-  -webkit-backdrop-filter: blur(16px) saturate(1.5);
-  backdrop-filter: blur(16px) saturate(1.5);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.55),
-    inset 0 -0.5px 0 rgba(22, 60, 56, 0.1),
-    0 8px 28px -10px rgba(9, 23, 21, 0.3),
-    0 1px 6px -2px rgba(9, 23, 21, 0.16);
-  border: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
 }
-:root[data-tema='dark'] .navi-pill {
-  background: color-mix(in srgb, var(--surface) 58%, transparent);
-  box-shadow:
-    inset 0 1px 0 rgba(232, 240, 238, 0.14),
-    inset 0 -0.5px 0 rgba(0, 0, 0, 0.3),
-    0 10px 32px -10px rgba(0, 0, 0, 0.6),
-    0 1px 6px -2px rgba(0, 0, 0, 0.4);
+.navi-sombra {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 2px;
+  height: 42px;
+  border-radius: 999px;
+  box-shadow: 0 10px 28px -4px rgba(9, 23, 21, 0.24);
+  pointer-events: none;
 }
 
-/* Sem backdrop-filter (ou transparência reduzida): vidro vira pedra —
-   quase opaco, mesma geometria. */
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .navi-pill {
-    background: color-mix(in srgb, var(--surface) 94%, var(--bg));
-  }
+/* Vidro recortado pelo contorno do relevo positivo (clip-path SVG inline
+   em NavInferior.tsx); o degrau visível troca por min-width. */
+.navi-vidro {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(1.6);
+  backdrop-filter: blur(18px) saturate(1.6);
 }
+.navi-vidro-390 { display: none; }
+.navi-rim {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.navi-rim-390 { display: none; }
+.navi-rim-externo {
+  fill: none;
+  stroke: color-mix(in srgb, var(--border) 82%, transparent);
+  stroke-width: 1;
+}
+.navi-rim-espec {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.82);
+  stroke-width: 1;
+}
+:root[data-tema='dark'] .navi-vidro {
+  background: color-mix(in srgb, var(--surface) 76%, transparent);
+}
+:root[data-tema='dark'] .navi-rim-externo {
+  stroke: color-mix(in srgb, var(--text2) 24%, transparent);
+}
+:root[data-tema='dark'] .navi-rim-espec {
+  stroke: color-mix(in srgb, var(--text) 16%, transparent);
+}
+
+/* Faixa dos slots: grade fixa sobre as asas, ícone centrado por
+   place-items (sem linha de label: deltaX/deltaY zero nos dois degraus). */
+.navi-faixa {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 48px;
+  display: grid;
+  grid-template-columns: 4px 44px 2px 44px 8px 44px 8px 44px 2px 44px 4px;
+  align-items: center;
+  justify-items: center;
+}
+
+/* Indicador deslizante atrás da IA (z 1 < slots z 2 < esfera z 3);
+   o deslocamento por aba vive no CSS via data-aba da pill. */
+.navi-indicador {
+  position: absolute;
+  left: 0;
+  top: 2px;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.65),
+    inset 0 0 0 1px color-mix(in srgb, var(--text) 12%, transparent);
+  opacity: 1;
+  transform: translate3d(4px, 0, 0);
+  transition:
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 150ms ease;
+  pointer-events: none;
+  z-index: 1;
+}
+:root[data-tema='dark'] .navi-indicador {
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--text) 14%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--text) 16%, transparent);
+}
+.navi-pill[data-aba='pedidos'] .navi-indicador { transform: translate3d(50px, 0, 0); }
+.navi-pill[data-aba='mandatos'] .navi-indicador { transform: translate3d(154px, 0, 0); }
+.navi-pill[data-aba='casos'] .navi-indicador { transform: translate3d(200px, 0, 0); }
+.navi-pill[data-aba='ia'] .navi-indicador,
+.navi-pill[data-aba='nenhuma'] .navi-indicador { opacity: 0; }
 
 .navi-slot {
   position: relative;
+  z-index: 2;
   display: grid;
-  grid-template-rows: 1.1875rem 0.75rem;
-  justify-items: center;
-  align-content: center;
-  gap: 0.1875rem;
-  width: 3.25rem;
-  min-height: 3rem;
-  padding: 0.25rem 0 0.3125rem;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
   border: 0;
   border-radius: 999px;
   background: transparent;
@@ -72,68 +166,205 @@
   font-family: var(--font-ui);
   text-decoration: none;
   cursor: pointer;
-  transition: background-color var(--dur-micro) ease, color var(--dur-micro) ease;
+  transition:
+    transform 100ms cubic-bezier(0.25, 0.46, 0.45, 0.94),
+    color 150ms ease,
+    background-color 100ms ease,
+    opacity 100ms ease;
 }
 .navi-slot svg {
-  width: 1.1875rem;
-  height: 1.1875rem;
+  width: 20px;
+  height: 20px;
+  display: block;
   flex: none;
 }
-.navi-slot:focus-visible {
-  border-radius: 999px;
-}
 .navi-slot[data-ativo='true'] {
-  background: color-mix(in srgb, var(--text) 7%, transparent);
   color: var(--text);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--border) 50%, transparent);
 }
 @media (hover: hover) and (pointer: fine) {
   .navi-slot:hover {
     color: var(--text);
     background: color-mix(in srgb, var(--text) 5%, transparent);
   }
+  .navi-menu-fab:hover {
+    background: color-mix(in srgb, var(--text) 5%, var(--surface));
+  }
+}
+/* Pressão na paleta (sem azul): scale + tint neutro + opacidade. */
+.navi-slot:active {
+  transform: scale(0.94);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  opacity: 0.84;
+}
+:root[data-tema='dark'] .navi-slot:active {
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+}
+.navi-slot:focus:not(:focus-visible),
+.navi-ia:focus:not(:focus-visible),
+.navi-menu-fab:focus:not(:focus-visible) {
+  outline: none;
+}
+.navi-slot:focus-visible,
+.navi-menu-fab:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 999px;
 }
 
-.navi-label {
-  font-size: 0.75rem;
-  font-weight: 600;
-  line-height: 1;
-  letter-spacing: 0.01em;
-  text-align: center;
+/* Esfera da IA: ametista sobre o token de mudança (#654199), Prisma Mineral
+   em osso. Repouso elevada dentro do domo; ativa sobe sutil sem passar o
+   topo do relevo. Pressão escurece a ametista, nunca azul. */
+.navi-ia {
+  position: relative;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.44);
+  border-radius: 999px;
+  background: linear-gradient(155deg, #754fae 0%, #59358b 100%);
+  color: #fcfaf6;
+  cursor: pointer;
+  transform: translate3d(0, -9.5px, 0);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.42),
+    0 6px 14px -4px rgba(101, 65, 153, 0.42),
+    0 2px 5px -1px rgba(9, 23, 21, 0.22);
+  transition:
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 180ms ease,
+    filter 100ms ease;
 }
-/* Slot fantasma: invisível mas ocupa a mesma linha — a altura do slot
-   nunca muda quando a aba ativa troca de lugar. */
-.navi-label-fantasma {
-  visibility: hidden;
+.navi-ia svg {
+  width: 22px;
+  height: 22px;
+  display: block;
+  flex: none;
+}
+:root[data-tema='dark'] .navi-ia {
+  background: linear-gradient(155deg, #835dc2 0%, #5c3b91 100%);
+}
+.navi-ia[data-ativo='true'] {
+  transform: translate3d(0, -11px, 0) scale(1.06);
+  border: 1.5px solid #fcfaf6;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.52),
+    0 0 0 1.5px rgba(101, 65, 153, 0.65),
+    0 8px 18px -4px rgba(101, 65, 153, 0.52);
+}
+.navi-ia:active {
+  transform: translate3d(0, -8.5px, 0) scale(0.95);
+  filter: brightness(0.92);
+}
+.navi-ia:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+  border-radius: 999px;
 }
 
-.navi-divisor {
-  align-self: center;
-  width: 1px;
-  height: 1.5rem;
-  margin-inline: 0.125rem;
-  background: color-mix(in srgb, var(--border) 70%, transparent);
+/* Menu fora da pill: FAB circular flutuante no mesmo vidro, alinhado ao
+   eixo das asas (margin-bottom 2px); ponto de pendência no ombro externo,
+   longe das barras do ícone. */
+.navi-menu-fab {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  align-self: flex-end;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 2px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--border) 78%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 78%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(1.6);
+  backdrop-filter: blur(18px) saturate(1.6);
+  color: var(--text);
+  cursor: pointer;
+  pointer-events: auto;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.78),
+    0 8px 20px -6px rgba(9, 23, 21, 0.2);
+  transition:
+    transform 100ms cubic-bezier(0.25, 0.46, 0.45, 0.94),
+    background-color 100ms ease,
+    opacity 100ms ease;
 }
-
-/* Ponto lavanda de revisão pendente no botão de menu: 7px, canto
-   superior direito do slot, sem texto (a contagem mora no drawer). */
+.navi-menu-fab svg {
+  width: 21px;
+  height: 21px;
+  display: block;
+  flex: none;
+}
+:root[data-tema='dark'] .navi-menu-fab {
+  background: color-mix(in srgb, var(--surface) 76%, transparent);
+  border-color: color-mix(in srgb, var(--text2) 24%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--text) 14%, transparent),
+    0 8px 20px -6px rgba(0, 0, 0, 0.45);
+}
+.navi-menu-fab:active {
+  transform: scale(0.94);
+  background: color-mix(in srgb, var(--text) 8%, var(--surface));
+  opacity: 0.84;
+}
 .navi-ponto {
   position: absolute;
-  top: 0.375rem;
-  inset-inline-end: 0.625rem;
-  width: 0.4375rem;
-  height: 0.4375rem;
+  top: 1px;
+  right: 1px;
+  width: 9px;
+  height: 9px;
   border-radius: 50%;
-  background: var(--cord);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--surface) 72%, transparent);
+  background: var(--change);
+  box-shadow: 0 0 0 2px var(--surface);
 }
 :root[data-tema='dark'] .navi-ponto {
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--surface) 60%, transparent);
+  background: var(--cord);
 }
 
-/* Respiro do conteúdo: a base mobile-first já garante 4.75rem + safe-area
-   no fim do main (styles.css). Na rota da IA o composer tem dock próprio e
-   a pill se recolhe, então o respiro extra é desnecessário. */
+/* Sem backdrop-filter (ou transparência reduzida): vidro vira pedra —
+   quase opaco, mesma geometria. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .navi-vidro { background: color-mix(in srgb, var(--surface) 94%, var(--bg)); }
+  .navi-menu-fab { background: color-mix(in srgb, var(--surface) 94%, var(--bg)); }
+}
+
+/* Degrau pleno (a partir de 361px): asas 300x52, domo R=29/G2=16, esfera
+   48px com colar de 5px e 11px de vidro abaixo, slots 52x44, FAB 48px. */
+@media (min-width: 22.5625rem) {
+  .navi { gap: 10px; }
+  .navi-pill { width: 300px; height: 64px; }
+  .navi-vidro-320 { display: none; }
+  .navi-vidro-390 { display: block; }
+  .navi-rim-320 { display: none; }
+  .navi-rim-390 { display: block; }
+  .navi-faixa {
+    height: 52px;
+    grid-template-columns: 8px 52px 2px 52px 12px 48px 12px 52px 2px 52px 8px;
+  }
+  .navi-indicador {
+    top: 4px;
+    width: 52px;
+    transform: translate3d(8px, 0, 0);
+  }
+  .navi-pill[data-aba='pedidos'] .navi-indicador { transform: translate3d(62px, 0, 0); }
+  .navi-pill[data-aba='mandatos'] .navi-indicador { transform: translate3d(186px, 0, 0); }
+  .navi-pill[data-aba='casos'] .navi-indicador { transform: translate3d(240px, 0, 0); }
+  .navi-slot { width: 52px; height: 44px; }
+  .navi-slot svg { width: 21px; height: 21px; }
+  .navi-ia {
+    width: 48px;
+    height: 48px;
+    transform: translate3d(0, -9px, 0);
+  }
+  .navi-ia[data-ativo='true'] { transform: translate3d(0, -10.5px, 0) scale(1.06); }
+  .navi-ia:active { transform: translate3d(0, -8px, 0) scale(0.95); }
+  .navi-menu-fab { width: 48px; height: 48px; }
+}
 
 /* A pill é uma criatura mobile: a partir de 60rem o rail e o topo
    clássico assumem e ela sai de cena por completo. */
@@ -141,25 +372,26 @@
   .navi { display: none; }
 }
 
-/* Acima de 361px os slots ganham o degrau pleno de 60px; na base mobile
-   (320-360px) ficam no degrau estreito — mesma renderização de antes, sem
-   nenhuma mídia max-width (spec 0036). */
-@media (min-width: 22.5625rem) {
-  .navi-slot { width: 3.75rem; }
-  .navi-pill { gap: 0.125rem; }
-}
-
+/* Reduced motion: zero deslocamento animado — só cross-fade de opacidade
+   de 100ms; posição/estado final e a troca regular<->fill permanecem. */
 @media (prefers-reduced-motion: reduce) {
   .navi {
-    transition: none;
+    transition: opacity 100ms ease, visibility 0s linear 0s;
   }
-  .navi-slot {
-    transition: none;
+  .navi[data-recolhida='true'] {
+    transition: opacity 100ms ease, visibility 0s linear 100ms;
+  }
+  .navi-indicador,
+  .navi-slot,
+  .navi-ia,
+  .navi-menu-fab {
+    transition: opacity 100ms ease;
   }
 }
 
 @media (prefers-reduced-transparency: reduce) {
-  .navi-pill {
+  .navi-vidro,
+  .navi-menu-fab {
     background: color-mix(in srgb, var(--surface) 94%, var(--bg));
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
@@ -167,14 +399,23 @@
 }
 
 @media (forced-colors: active) {
-  .navi-pill {
-    border: 1px solid CanvasText;
+  .navi-vidro,
+  .navi-menu-fab {
     background: Canvas;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
+  .navi-menu-fab { border-color: CanvasText; }
+  .navi-rim-externo,
+  .navi-rim-espec { stroke: CanvasText; }
+  .navi-indicador { background: Highlight; }
   .navi-slot[data-ativo='true'] {
     box-shadow: inset 0 0 0 2px CanvasText;
+  }
+  .navi-ia {
+    background: Canvas;
+    color: CanvasText;
+    border-color: CanvasText;
   }
   .navi-ponto {
     background: CanvasText;

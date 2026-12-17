@@ -37,6 +37,8 @@
   border-radius: var(--r-lg) var(--r-lg) 0 0;
   box-shadow: var(--shadow-float);
   opacity: 0;
+  /* Nav v3 §7: o modal nasce do eixo da esfera da IA (50% 100%). */
+  transform-origin: 50% 100%;
   transform: translate3d(0, 18px, 0);
 }
 .mia[data-fase='aberto'] {

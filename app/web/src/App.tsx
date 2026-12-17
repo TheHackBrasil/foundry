@@ -119,6 +119,25 @@ function RotaSobDemanda<T extends object>({
   );
 }
 
+// Ordem da barra inferior (nav v3): posição de cada tarefa para a direção
+// da troca de tela do palco. Fora da barra (detalhe, drawer, admin) ou na
+// entrada da IA direção zero — vale a entrada vertical/opacidade de sempre.
+const ORDEM_BARRA_INFERIOR: Partial<Record<string, number>> = {
+  visao: 0,
+  pedidos: 1,
+  assistente: 2,
+  mandatos: 3,
+  casos: 4,
+};
+
+function direcaoBarra(de: string | null, para: string | null): number {
+  if (!de || !para || para === 'assistente') return 0;
+  const a = ORDEM_BARRA_INFERIOR[de];
+  const b = ORDEM_BARRA_INFERIOR[para];
+  if (a === undefined || b === undefined) return 0;
+  return b > a ? 1 : b < a ? -1 : 0;
+}
+
 export function App() {
   const torre = useTorre();
   // Rotas por hash (specs 0011/0017/0019): o hash inteiro vive neste
@@ -128,6 +147,12 @@ export function App() {
   const [hashAtual, setHashAtual] = useState(() => window.location.hash);
   const pagina = useMemo(() => paginaDoHash(hashAtual), [hashAtual]);
   const tarefaAtual = useMemo(() => tarefaDoHash(hashAtual), [hashAtual]);
+  // Direção da troca de tela (nav v3): nasce da tarefa anterior já no
+  // render da troca, para o data-dir do palco entrar junto da remontagem.
+  const [palcoDir, setPalcoDir] = useState({ tarefa: tarefaAtual, dir: 0 });
+  if (palcoDir.tarefa !== tarefaAtual) {
+    setPalcoDir({ tarefa: tarefaAtual, dir: direcaoBarra(palcoDir.tarefa, tarefaAtual) });
+  }
   const rotaCaso = useMemo(() => lerRotaOperacao(hashAtual), [hashAtual]);
   const rotaEfetiva = pagina === 'torre' ? torre.rota : pagina;
   const rotaPalco = pagina === 'assistente' ? 'ia' : rotaEfetiva;
@@ -488,19 +513,21 @@ export function App() {
   const drawerModalAberto =
     revisaoAberto || agendaEstado.aberto || auditoriaAberto || envioAberto || modalIAAberto;
 
-  // Aba ativa da pill inferior segue a tarefa resolvida do hash; rotas fora
-  // dos 4 destinos (mandatos, parceiros, laboratório, admin) não acendem
-  // nada — a pill segue neutra, como manda a regra do label só-ativo.
+  // Aba ativa da pill inferior segue a tarefa resolvida do hash na ordem
+  // 2+1+2 da nav v3 (Início · Pedidos · IA · Mandatos · Casos); rotas fora
+  // dos 5 destinos (parceiros, laboratório, admin) não acendem nada.
   const abaNavInferior: AbaNavInferior =
     tarefaAtual === 'visao'
       ? 'inicio'
-      : tarefaAtual === 'casos'
-        ? 'casos'
-        : tarefaAtual === 'pedidos'
-          ? 'pedidos'
-          : tarefaAtual === 'assistente'
-            ? 'ia'
-            : null;
+      : tarefaAtual === 'pedidos'
+        ? 'pedidos'
+        : tarefaAtual === 'assistente'
+          ? 'ia'
+          : tarefaAtual === 'mandatos'
+            ? 'mandatos'
+            : tarefaAtual === 'casos'
+              ? 'casos'
+              : null;
   const navInferiorRecolhida =
     tarefaAtual === 'assistente' && (iaVozAtiva || iaComposerFocado);
   const hrefTorre = '#/';
@@ -745,7 +772,7 @@ export function App() {
           />
 
           <main id="conteudo" tabIndex={-1} data-rota={rotaPalco}>
-            <div key={rotaPalco} className="rota-palco" data-rota={rotaPalco}>
+            <div key={rotaPalco} className="rota-palco" data-rota={rotaPalco} data-dir={palcoDir.dir}>
               {pagina === 'admin' ? (
                 <PaginaAdmin />
               ) : pagina === 'casos' ? (

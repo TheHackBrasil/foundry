@@ -179,6 +179,9 @@ h1, h2, h3, h4, p, ul, ol, fieldset, figure { margin: 0; padding: 0; }
 h1, h2, h3 { text-wrap: balance; }
 p { text-wrap: pretty; }
 ul, ol { list-style: none; }
+/* Seção 8 (nav v3): toque nunca pinta fundo azul do navegador — sem
+   tap-highlight, sem seleção e sem callout em botão/link no caminho. */
+button, a { -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 button { font: inherit; color: inherit; touch-action: manipulation; }
 a { color: inherit; text-decoration-thickness: from-font; text-underline-offset: 0.2em; text-decoration-skip-ink: auto; }
 s { text-decoration-thickness: 1px; }
@@ -1259,6 +1262,12 @@ main[data-rota='assistente'] {
   width: 100%;
   animation: entrar-rota 240ms var(--ease-enter) backwards;
 }
+/* Troca de tela direcional (nav v3): entre abas da barra inferior, o palco
+   desliza ±14px na direção da ordem (App marca data-dir); detalhe e drawer
+   mantêm a entrada vertical acima. Na IA quem manda é assistente.css
+   (só opacidade, canvas WebGL estável). */
+.rota-palco[data-dir='1'] { animation: entrar-rota-prox 220ms var(--ease-out) backwards; }
+.rota-palco[data-dir='-1'] { animation: entrar-rota-ant 220ms var(--ease-out) backwards; }
 .rota-palco[data-rota='ia'],
 .rota-palco[data-rota='assistente'] {
   flex: 1 1 auto;
@@ -3541,6 +3550,21 @@ main[data-rota='assistente'] {
   to { opacity: 1; transform: none; }
 }
 
+@keyframes entrar-rota-prox {
+  from { opacity: 0.35; transform: translate3d(14px, 0, 0); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes entrar-rota-ant {
+  from { opacity: 0.35; transform: translate3d(-14px, 0, 0); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes entrar-rota-opacidade {
+  from { opacity: 0.35; }
+  to { opacity: 1; }
+}
+
 @keyframes entrar-kpi {
   from { opacity: 0; transform: translate3d(0, 8px, 0); }
   to { opacity: 1; transform: none; }
@@ -4121,6 +4145,8 @@ main[data-rota='assistente'] {
     transition: opacity 120ms ease;
   }
   .rota-palco,
+  .rota-palco[data-dir='1'],
+  .rota-palco[data-dir='-1'],
   .kpi-hero-item,
   .tarefas-grupo,
   .palco-genui,
