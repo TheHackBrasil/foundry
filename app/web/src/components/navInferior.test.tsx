@@ -65,6 +65,38 @@ describe('NavInferior (pill mobile v3 positiva)', () => {
     expect(html).toContain('href="#/casos"');
   });
 
+  it('grade de 11 colunas: 6 espaçadores alternados com os 5 itens, sem sobrepor', () => {
+    const html = renderToStaticMarkup(createElement(NavInferior, { ...base, abaAtiva: 'inicio' }));
+    const faixa = html.slice(html.indexOf('navi-faixa'), html.indexOf('navi-menu-fab'));
+    const espaco = '<span aria-hidden="true"></span>';
+    expect(faixa.match(/<span aria-hidden="true"><\/span>/g) ?? []).toHaveLength(6);
+    // Ordem alternada exata: espaçador terminal, Início, 2px, Pedidos, respiro,
+    // IA, respiro, Mandatos, 2px, Casos, espaçador terminal. Remover qualquer
+    // espaçador quebra a sequência e a contagem acima.
+    const sequencia = [
+      espaco,
+      'aria-label="Início"',
+      espaco,
+      'aria-label="Pedidos"',
+      espaco,
+      'aria-label="Assistente IA"',
+      espaco,
+      'aria-label="Mandatos"',
+      espaco,
+      'aria-label="Casos"',
+      espaco,
+    ];
+    let cursor = 0;
+    for (const token of sequencia) {
+      const pos = faixa.indexOf(token, cursor);
+      expect(pos, token).toBeGreaterThanOrEqual(0);
+      cursor = pos + token.length;
+    }
+    // A grade CSS segue com 11 trilhas nas duas geometrias (contrato de (a)).
+    expect(lerCssNav()).toContain('grid-template-columns: 4px 44px 2px 44px 8px 44px 8px 44px 2px 44px 4px');
+    expect(lerCssNav()).toContain('grid-template-columns: 8px 52px 2px 52px 12px 48px 12px 52px 2px 52px 8px');
+  });
+
   it('(c) menu é FAB fora da pill, com aria-expanded/aria-controls do drawer', () => {
     const html = renderToStaticMarkup(createElement(NavInferior, { ...base, abaAtiva: 'inicio' }));
     expect(html).toContain('navi-menu-fab');

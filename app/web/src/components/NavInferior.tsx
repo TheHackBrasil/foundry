@@ -4,7 +4,7 @@
 // da IA e botão de menu como FAB circular flutuante fora da pill. Só existe
 // abaixo de 60rem — no desktop a folha a esconde e o topo clássico segue.
 import '../nav-inferior.css';
-import { useId, type ComponentType, type RefObject } from 'react';
+import { Fragment, useId, type ComponentType, type RefObject } from 'react';
 import {
   IconeNavCasos,
   IconeNavInicio,
@@ -134,8 +134,11 @@ export function NavInferior({
         <div className="navi-faixa">
           <span className="navi-indicador" aria-hidden="true" />
           <span aria-hidden="true" />
-          {ESQUERDA.map((destino) => (
-            <SlotLink key={destino.chave} destino={destino} ativo={abaAtiva === destino.chave} />
+          {ESQUERDA.map((destino, indice) => (
+            <Fragment key={destino.chave}>
+              <SlotLink destino={destino} ativo={abaAtiva === destino.chave} />
+              {indice === 0 ? <span aria-hidden="true" /> : null}
+            </Fragment>
           ))}
           <span aria-hidden="true" />
           <button
@@ -149,8 +152,11 @@ export function NavInferior({
             <IconePrismaIA />
           </button>
           <span aria-hidden="true" />
-          {DIREITA.map((destino) => (
-            <SlotLink key={destino.chave} destino={destino} ativo={abaAtiva === destino.chave} />
+          {DIREITA.map((destino, indice) => (
+            <Fragment key={destino.chave}>
+              <SlotLink destino={destino} ativo={abaAtiva === destino.chave} />
+              {indice === 0 ? <span aria-hidden="true" /> : null}
+            </Fragment>
           ))}
           <span aria-hidden="true" />
         </div>
